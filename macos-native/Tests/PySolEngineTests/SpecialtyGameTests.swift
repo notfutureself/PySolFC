@@ -186,7 +186,7 @@ import Testing
 @Test func specialtyHintsAreLegalAndUndoThroughTheCatalog() {
     let ids = ["pyramid", "golf", "tripeaks", "aces-up", "accordion"]
     for id in ids {
-        var game = GameCatalog.make(id: id, dealNumber: 6)
+        let game = GameCatalog.make(id: id, dealNumber: 6)
         #expect(game != nil)
         guard var game else { continue }
         let start = game.state.checkpoint

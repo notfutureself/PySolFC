@@ -39,3 +39,5 @@ public struct UndoRedoStack<Element: Codable & Sendable>: Codable, Sendable {
         redoStack.removeAll(keepingCapacity: true)
     }
 }
+
+extension UndoRedoStack: Equatable where Element: Equatable {}
