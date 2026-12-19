@@ -54,7 +54,11 @@ public enum RulePrimitives {
     }
 
     /// Foundation build up by suit. `base` nil means Aces start empty foundations.
+    /// A foundation holds at most thirteen cards, so a wrapping build cannot lap itself.
     public static func buildsUpFoundation(_ card: Card, onto pile: Pile, base: Rank?, wrap: Bool) -> Bool {
+        if pile.cards.count >= 13 {
+            return false
+        }
         if let suit = pile.suit, card.suit != suit {
             return false
         }

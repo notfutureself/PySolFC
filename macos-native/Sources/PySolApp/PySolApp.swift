@@ -18,6 +18,8 @@ struct EngineReadyView: View {
                 .font(.largeTitle)
             Text("Engine \(PySolNative.engineVersion)")
                 .foregroundStyle(.secondary)
+            Text("\(GameCatalog.allMetadata.count) tableau games ready")
+                .foregroundStyle(.secondary)
             Text(PySolNative.targetTriple)
                 .font(.caption)
                 .foregroundStyle(.tertiary)

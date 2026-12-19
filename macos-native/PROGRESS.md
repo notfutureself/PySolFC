@@ -27,13 +27,18 @@ swift build -c release
 - `SolitaireGame` protocol plus `RulePrimitives`, `HintEngine`, and `AutoComplete` so later games share one move, hint, undo, and safe-foundation path.
 - App shell builds and links the engine. The playing table arrives with the games.
 
+### Milestone 2a — Tableau games
+
+Klondike (draw 1 and draw 3), FreeCell, Spider (1, 2, and 4 suits), Yukon, Baker's Dozen, Forty Thieves, and Canfield. Shared deal, move checks, hints, safe auto-complete, Spider suit removal, and undo/redo.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 9 tests, 0 failures (Swift Testing). The package manager sandbox is unavailable in this environment, so tests are run with `--disable-sandbox`. `swift build` links an `arm64` Mach-O executable.
+- `swift test --disable-sandbox`: passed, 26 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 
 ## Backlog
 
-1. Milestone 2 — Classic games (Klondike draw 1 and draw 3, FreeCell, Spider 1/2/4, Yukon, Pyramid, Golf, TriPeaks, Baker's Dozen, Forty Thieves, Canfield, Aces Up, Accordion) with legal moves, hints, auto-complete, and unit tests.
+1. Milestone 2b — Pyramid, Golf, TriPeaks, Aces Up, and Accordion, with the same test bar.
 2. Milestone 3 — JSON save/load, deal-number picker, per-game statistics, favorites.
 3. Milestone 4 — SwiftUI game browser, Retina card table, drag and drop, menus, keyboard shortcuts.
 4. Milestone 5 — `scripts/build-app.sh`, `PySolNative.app`, README, final verification.

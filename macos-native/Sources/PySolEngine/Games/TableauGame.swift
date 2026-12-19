@@ -1,0 +1,546 @@
+import Foundation
+
+/// Klondike, FreeCell, Spider, Yukon, Baker's Dozen, Forty Thieves, and Canfield.
+public struct TableauGame: SolitaireGame {
+    public let variant: TableauVariant
+    public var state: GameState
+    public var history: UndoRedoStack<Move>
+    public var nextMoveID: Int
+
+    private var spec: TableauSpec { variant.spec }
+
+    public init(variant: TableauVariant, dealNumber: Int = 1) {
+        self.variant = variant
+        self.state = .empty
+        self.history = UndoRedoStack()
+        self.nextMoveID = 1
+        newDeal(number: dealNumber)
+    }
+
+    public var metadata: GameMetadata { variant.metadata }
+    public var layout: LayoutMap { variant.layout }
+
+    public mutating func dealFresh(seed: UInt64, number: Int) {
+        let spec = spec
+        var deck = spec.makeDeck()
+        var rng = SeededRNG(seed: seed)
+        rng.shuffle(&deck)
+        var (piles, map) = spec.makeLayout()
+
+        func draw(faceUp: Bool) -> Card {
+            precondition(!deck.isEmpty, "Deal ran out of cards")
+            var card = deck.removeLast()
+            card.faceUp = faceUp
+            return card
+        }
+
+        switch spec.deal {
+        case .klondike:
+            // Face-down cards are dealt to the longer columns first, matching PySol's reverse row deal.
+            for length in 1..<spec.columns {
+                for column in stride(from: spec.columns - 1, through: length, by: -1) {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: false))
+                }
+            }
+            for column in stride(from: spec.columns - 1, through: 0, by: -1) {
+                piles[map.tableau[column]].cards.append(draw(faceUp: true))
+            }
+        case .freecell:
+            let total = deck.count
+            for index in 0..<total {
+                piles[map.tableau[index % spec.columns]].cards.append(draw(faceUp: true))
+            }
+        case .yukon:
+            for column in 1..<spec.columns {
+                for _ in 0..<column {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: false))
+                }
+            }
+            for _ in 0..<4 {
+                for column in 1..<spec.columns {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: true))
+                }
+            }
+            for column in 0..<spec.columns {
+                piles[map.tableau[column]].cards.append(draw(faceUp: true))
+            }
+        case .spider:
+            for _ in 0..<4 {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: false))
+                }
+            }
+            for column in [0, 3, 6, 9] {
+                piles[map.tableau[column]].cards.append(draw(faceUp: false))
+            }
+            for column in map.tableau {
+                piles[column].cards.append(draw(faceUp: true))
+            }
+        case .fortyThieves:
+            for _ in 0..<4 {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: true))
+                }
+            }
+        case .bakersDozen:
+            for _ in 0..<4 {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: true))
+                }
+            }
+            for column in map.tableau {
+                let cards = piles[column].cards
+                let kings = cards.filter { $0.rank == .king }
+                let others = cards.filter { $0.rank != .king }
+                piles[column].cards = kings + others
+            }
+        case .canfield:
+            let base = draw(faceUp: true)
+            if let slot = map.foundations.first(where: { piles[$0].suit == base.suit }) {
+                piles[slot].cards.append(base)
+            }
+            for _ in 0..<13 {
+                piles[map.reserves[0]].cards.append(draw(faceUp: false))
+            }
+            let reserveTop = piles[map.reserves[0]].cards.count - 1
+            piles[map.reserves[0]].cards[reserveTop].faceUp = true
+            for column in map.tableau {
+                piles[column].cards.append(draw(faceUp: true))
+            }
+            state = GameState(
+                piles: piles,
+                seed: seed,
+                dealNumber: number,
+                round: 1,
+                maxRounds: spec.maxRounds,
+                baseRank: base.rank
+            )
+            // The opening waste is dealt below, after `state` exists.
+            TableauDealing.park(deck, into: &state, talon: map.talon.first)
+            dealOpeningWaste()
+            recomputeScore()
+            return
+        }
+
+        state = GameState(
+            piles: piles,
+            seed: seed,
+            dealNumber: number,
+            round: 1,
+            maxRounds: spec.maxRounds,
+            baseRank: nil
+        )
+        TableauDealing.park(deck, into: &state, talon: map.talon.first)
+        if spec.hasWaste && spec.drawCount > 0 && spec.deal != .spider {
+            dealOpeningWaste()
+        }
+        recomputeScore()
+    }
+
+    public func canDealStock() -> Bool {
+        guard spec.hasStock, let talon = layout.talon.first else { return false }
+        if spec.deal == .spider {
+            guard state.piles[talon].cards.count >= spec.columns else { return false }
+            return layout.tableau.allSatisfy { !state.piles[$0].isEmpty }
+        }
+        if !state.piles[talon].cards.isEmpty {
+            return true
+        }
+        guard spec.hasWaste, let waste = layout.waste.first else { return false }
+        guard !state.piles[waste].cards.isEmpty else { return false }
+        return state.maxRounds < 0 || state.round < state.maxRounds
+    }
+
+    public mutating func performStockDeal() {
+        if spec.deal == .spider {
+            dealSpiderRow()
+        } else {
+            cycleWaste()
+        }
+        removeCompletedSuits()
+        recomputeScore()
+    }
+
+    public func proposedMoves() -> [Move] {
+        var moves: [Move] = []
+        for sourceID in sourcePiles {
+            let source = state.piles[sourceID]
+            for count in movableCounts(source) {
+                let moving = source.suffix(count)
+                guard moving.count == count else { continue }
+                for destinationID in destinationPiles where destinationID != sourceID {
+                    guard accepts(moving: moving, from: source, onto: state.piles[destinationID]) else { continue }
+                    let score = hintScore(moving: moving, from: source, onto: state.piles[destinationID], count: count)
+                    moves.append(Move(
+                        action: .transfer(from: sourceID, to: destinationID, count: count),
+                        label: transferLabel(moving: moving, onto: state.piles[destinationID], count: count),
+                        hintScore: score
+                    ))
+                }
+            }
+        }
+        if canDealStock() {
+            let recycling = layout.talon.first.map { state.piles[$0].cards.isEmpty } ?? false
+            moves.append(Move(
+                action: .stockDeal,
+                label: recycling ? "Turn the waste" : "Deal from the stock",
+                hintScore: 40
+            ))
+        }
+        return moves
+    }
+
+    public mutating func performProposed(_ move: Move) {
+        switch move.action {
+        case .stockDeal:
+            performStockDeal()
+        case .transfer(let from, let to, let count):
+            moveCards(from: from, to: to, count: count)
+            flipTopIfNeeded(from)
+            fillEmptiesFromReserve()
+            removeCompletedSuits()
+            recomputeScore()
+        default:
+            break
+        }
+    }
+
+    public func isWonState() -> Bool {
+        let total = state.allCards.count
+        guard total > 0 else { return false }
+        let housed = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
+        return housed == total
+    }
+
+    public mutating func autoComplete() -> [Move] {
+        var performed = AutoComplete.collect {
+            guard !state.won else { return nil }
+            guard let move = proposedMoves().first(where: { $0.hintScore >= HintEngine.safeFoundationScore }) else {
+                return nil
+            }
+            return apply(move) ? move : nil
+        }
+        if spec.spiderRemove {
+            performed.append(contentsOf: finishVisibleSpider())
+        }
+        return performed
+    }
+}
+
+extension TableauGame {
+    private var sourcePiles: [Int] {
+        layout.tableau + layout.waste + layout.freeCells + layout.reserves + layout.foundations
+    }
+
+    private var destinationPiles: [Int] {
+        layout.tableau + layout.freeCells + layout.foundations
+    }
+
+    private func movableCounts(_ pile: Pile) -> [Int] {
+        switch pile.kind {
+        case .waste, .freeCell, .reserve:
+            return pile.cards.last?.faceUp == true ? [1] : []
+        case .foundation:
+            guard spec.moveOffFoundation, pile.cards.last?.faceUp == true else { return [] }
+            return [1]
+        case .tableau:
+            return tableauCounts(pile)
+        case .talon:
+            return []
+        }
+    }
+
+    private func tableauCounts(_ pile: Pile) -> [Int] {
+        let faceUp = RulePrimitives.faceUpSuffixCount(pile.cards)
+        guard faceUp > 0 else { return [] }
+        switch spec.group {
+        case .single:
+            return [1]
+        case .yukon:
+            return Array(1...faceUp)
+        case .run, .freeCell:
+            return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: false)
+        case .sameSuitRun:
+            return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: true)
+        case .canfield:
+            var counts = [1]
+            if faceUp == pile.cards.count, faceUp > 1, isOrdered(pile.cards) {
+                counts.append(faceUp)
+            }
+            return counts
+        }
+    }
+
+    private func runLengths(in cards: [Card], limit: Int, sameSuitOnly: Bool) -> [Int] {
+        var counts: [Int] = []
+        for count in 1...limit {
+            let suffix = Array(cards.suffix(count))
+            let ordered = sameSuitOnly
+                ? RulePrimitives.isSameSuitDescending(suffix)
+                : isOrdered(suffix)
+            if ordered {
+                counts.append(count)
+            } else {
+                break
+            }
+        }
+        return counts
+    }
+
+    private func isOrdered(_ cards: [Card]) -> Bool {
+        RulePrimitives.isDescendingRun(cards, suits: spec.suitMatch, wrap: spec.wrap)
+    }
+
+    private func accepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
+        guard let bottom = moving.first, moving.allSatisfy(\.faceUp) else { return false }
+        switch destination.kind {
+        case .foundation:
+            guard moving.count == 1, !spec.spiderRemove else { return false }
+            return RulePrimitives.buildsUpFoundation(
+                bottom,
+                onto: destination,
+                base: state.baseRank,
+                wrap: spec.wrap
+            )
+        case .freeCell:
+            return destination.cards.isEmpty && moving.count == 1
+        case .tableau:
+            return tableauAccepts(moving: moving, from: source, onto: destination)
+        case .waste, .reserve, .talon:
+            return false
+        }
+    }
+
+    private func tableauAccepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
+        guard let bottom = moving.first else { return false }
+        switch spec.group {
+        case .canfield where source.kind == .tableau:
+            let wholePile = moving.count == source.cards.count
+            if moving.count != 1 && !wholePile { return false }
+            if moving.count > 1 && !isOrdered(moving) { return false }
+        case .freeCell:
+            guard isOrdered(moving) else { return false }
+            let cells = layout.freeCells.filter { state.piles[$0].isEmpty }.count
+            var empties = layout.tableau.filter { state.piles[$0].isEmpty }.count
+            if destination.cards.isEmpty { empties -= 1 }
+            if moving.count > RulePrimitives.freeCellCapacity(freeCells: cells, emptyColumns: empties) {
+                return false
+            }
+        case .sameSuitRun:
+            guard RulePrimitives.isSameSuitDescending(moving) else { return false }
+        case .run:
+            guard isOrdered(moving) else { return false }
+        case .single:
+            guard moving.count == 1 else { return false }
+        case .yukon, .canfield:
+            break
+        }
+        if destination.cards.isEmpty {
+            if spec.autoFillReserve, let reserve = layout.reserves.first, !state.piles[reserve].cards.isEmpty {
+                return false
+            }
+            switch spec.empty {
+            case .none: return false
+            case .any: return true
+            case .kings: return bottom.rank == .king
+            }
+        }
+        guard let top = destination.top else { return false }
+        return RulePrimitives.buildsDown(bottom, onto: top, suits: spec.suitMatch, wrap: spec.wrap)
+    }
+
+    private func hintScore(moving: [Card], from source: Pile, onto destination: Pile, count: Int) -> Int {
+        let reveals = source.kind == .tableau
+            && count == RulePrimitives.faceUpSuffixCount(source.cards)
+            && source.cards.count > count
+        if spec.spiderRemove, destination.kind == .tableau, completesSuit(moving: moving, onto: destination) {
+            return 1_200
+        }
+        if destination.kind == .foundation, let card = moving.first {
+            let foundations = layout.foundations.map { state.piles[$0] }
+            if RulePrimitives.isSafeFoundationMove(card, foundations: foundations, base: state.baseRank, wrap: spec.wrap) {
+                return HintEngine.safeFoundationScore
+            }
+            return reveals ? 860 : 740
+        }
+        if reveals { return 840 }
+        if source.kind == .waste || source.kind == .reserve { return 650 }
+        if spec.group == .sameSuitRun, let top = destination.top, top.suit == moving[0].suit {
+            return 700
+        }
+        if destination.cards.isEmpty { return 360 }
+        if source.kind == .freeCell { return 220 }
+        if source.kind == .foundation { return -20 }
+        if reversibleTableauShuffle(moving: moving, from: source, onto: destination, count: count) {
+            return 30
+        }
+        return 420
+    }
+
+    private func completesSuit(moving: [Card], onto destination: Pile) -> Bool {
+        guard let top = destination.top, let bottom = moving.first else { return false }
+        guard bottom.suit == top.suit, top.rank.predecessor(wrap: false) == bottom.rank else { return false }
+        var cards = destination.cards
+        cards.append(contentsOf: moving)
+        guard cards.count >= 13 else { return false }
+        return RulePrimitives.isCompleteSuit(Array(cards.suffix(13)))
+    }
+
+    private func reversibleTableauShuffle(moving: [Card], from source: Pile, onto destination: Pile, count: Int) -> Bool {
+        guard source.kind == .tableau, destination.kind == .tableau, !destination.cards.isEmpty else { return false }
+        let reveals = count == RulePrimitives.faceUpSuffixCount(source.cards) && source.cards.count > count
+        guard !reveals else { return false }
+        let exposed = Array(source.cards.dropLast(count))
+        guard let exposedTop = exposed.last, exposedTop.faceUp else {
+            return exposed.isEmpty && spec.empty == .any
+        }
+        return RulePrimitives.buildsDown(moving[0], onto: exposedTop, suits: spec.suitMatch, wrap: spec.wrap)
+            && (spec.group != .sameSuitRun || moving.allSatisfy { $0.suit == exposedTop.suit })
+    }
+
+    private func transferLabel(moving: [Card], onto destination: Pile, count: Int) -> String {
+        if count == 1, let card = moving.first {
+            if destination.kind == .foundation {
+                return "Move \(card.displayName) to \(destination.label)"
+            }
+            if let top = destination.top {
+                return "Move \(card.displayName) onto \(top.displayName)"
+            }
+            return "Move \(card.displayName) to \(destination.label)"
+        }
+        if let top = destination.top {
+            return "Move \(count) cards onto \(top.displayName)"
+        }
+        return "Move \(count) cards to \(destination.label)"
+    }
+
+    private mutating func moveCards(from: Int, to: Int, count: Int) {
+        guard count > 0, state.piles[from].cards.count >= count else { return }
+        let moved = Array(state.piles[from].cards.suffix(count))
+        state.piles[from].cards.removeLast(count)
+        state.piles[to].cards.append(contentsOf: moved)
+    }
+
+    private mutating func flipTopIfNeeded(_ pile: Int) {
+        guard layout.tableau.contains(pile) else { return }
+        guard let last = state.piles[pile].cards.indices.last else { return }
+        if !state.piles[pile].cards[last].faceUp {
+            state.piles[pile].cards[last].faceUp = true
+        }
+    }
+
+    private mutating func fillEmptiesFromReserve() {
+        guard spec.autoFillReserve, let reserve = layout.reserves.first else { return }
+        for column in layout.tableau where state.piles[column].cards.isEmpty && !state.piles[reserve].cards.isEmpty {
+            moveCards(from: reserve, to: column, count: 1)
+            if let last = state.piles[column].cards.indices.last {
+                state.piles[column].cards[last].faceUp = true
+            }
+            if let reserveTop = state.piles[reserve].cards.indices.last, !state.piles[reserve].cards[reserveTop].faceUp {
+                state.piles[reserve].cards[reserveTop].faceUp = true
+            }
+        }
+    }
+
+    private mutating func removeCompletedSuits() {
+        guard spec.spiderRemove else { return }
+        var removed = true
+        while removed {
+            removed = false
+            for column in layout.tableau {
+                let cards = state.piles[column].cards
+                guard cards.count >= 13 else { continue }
+                let run = Array(cards.suffix(13))
+                guard RulePrimitives.isCompleteSuit(run) else { continue }
+                guard let destination = layout.foundations.first(where: { state.piles[$0].cards.isEmpty }) else { continue }
+                state.piles[column].cards.removeLast(13)
+                state.piles[destination].cards.append(contentsOf: run)
+                flipTopIfNeeded(column)
+                removed = true
+            }
+        }
+    }
+
+    private mutating func finishVisibleSpider() -> [Move] {
+        guard layout.talon.first.map({ state.piles[$0].cards.isEmpty }) == true else { return [] }
+        let allUp = layout.tableau.allSatisfy { pile in
+            state.piles[pile].cards.allSatisfy(\.faceUp)
+        }
+        guard allUp else { return [] }
+        return AutoComplete.collect(limit: 300) {
+            guard !state.won else { return nil }
+            let joins = proposedMoves().filter { move in
+                guard case .transfer(let from, let to, let count) = move.action else { return false }
+                guard layout.tableau.contains(from), layout.tableau.contains(to) else { return false }
+                guard let top = state.piles[to].top, let moving = state.piles[from].suffix(count).first else { return false }
+                guard top.suit == moving.suit, top.rank.predecessor(wrap: false) == moving.rank else { return false }
+                return count == Self.topSuitRunLength(state.piles[from].cards)
+            }
+            guard let move = joins.max(by: { $0.count < $1.count }) else { return nil }
+            return apply(move) ? move : nil
+        }
+    }
+
+    private static func topSuitRunLength(_ cards: [Card]) -> Int {
+        guard let top = cards.last, top.faceUp else { return 0 }
+        var length = 1
+        var upper = top
+        var index = cards.count - 2
+        while index >= 0 {
+            let lower = cards[index]
+            guard lower.faceUp, lower.suit == upper.suit, lower.rank.predecessor(wrap: false) == upper.rank else { break }
+            length += 1
+            upper = lower
+            index -= 1
+        }
+        return length
+    }
+
+    private mutating func dealSpiderRow() {
+        guard let talon = layout.talon.first else { return }
+        for column in layout.tableau where !state.piles[talon].cards.isEmpty {
+            var card = state.piles[talon].cards.removeLast()
+            card.faceUp = true
+            state.piles[column].cards.append(card)
+        }
+    }
+
+    private mutating func cycleWaste() {
+        guard let talon = layout.talon.first, let waste = layout.waste.first else { return }
+        if !state.piles[talon].cards.isEmpty {
+            let count = min(spec.drawCount, state.piles[talon].cards.count)
+            for _ in 0..<count {
+                var card = state.piles[talon].cards.removeLast()
+                card.faceUp = true
+                state.piles[waste].cards.append(card)
+            }
+        } else {
+            while !state.piles[waste].cards.isEmpty {
+                var card = state.piles[waste].cards.removeLast()
+                card.faceUp = false
+                state.piles[talon].cards.append(card)
+            }
+            state.round += 1
+        }
+    }
+
+    private mutating func dealOpeningWaste() {
+        guard spec.hasWaste, spec.drawCount > 0, let talon = layout.talon.first, !state.piles[talon].cards.isEmpty else { return }
+        cycleWaste()
+    }
+
+    private mutating func recomputeScore() {
+        state.score = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
+    }
+}
+
+enum TableauDealing {
+    static func park(_ deck: [Card], into state: inout GameState, talon: Int?) {
+        guard let talon else { return }
+        state.piles[talon].cards = deck.map { card in
+            var dealt = card
+            dealt.faceUp = false
+            return dealt
+        }
+    }
+}
