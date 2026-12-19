@@ -152,6 +152,7 @@ public enum StringCatalog {
         case "Gypsy type": "category.gypsy"
         case "Calculation type": "category.calculation"
         case "Numerica type": "category.numerica"
+        case "Montana type": "category.montana"
         default: "category.unknown.\(englishCategory)"
         }
     }

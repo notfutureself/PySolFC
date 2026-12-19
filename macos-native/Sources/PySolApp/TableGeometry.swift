@@ -70,6 +70,10 @@ struct TableGeometry: Equatable {
             return grid(game, columns: 7)
         case "royal-marriage":
             return marriage(game)
+        case "montana", "spaces", "station":
+            return grid(game, columns: 13)
+        case "blue-moon", "red-moon":
+            return grid(game, columns: 14)
         default:
             return columns(game)
         }

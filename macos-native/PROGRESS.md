@@ -206,13 +206,23 @@ Six games follow `pysollib/games/calculation.py` and `numerica.py`. English and 
 
 Still open in these files: Betsy Ross, One234, Senior Wrangler, S Patience, Appreciate, Frog, Fly, Gnat, Gloaming, and the other Numerica specials.
 
+### Montana family
+
+Five games follow `pysollib/games/montana.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. New category: Montana type / estilo Montana.
+
+- Montana, also called Gaps, removes the Aces and leaves four spaces in four rows of thirteen. A space at the start of a row takes a Two. Any other space takes the next rank of the same suit. Spaces and Station use the same deal. Spaces chooses the four redeal gaps among the broken cards. Station keeps the gap at the end of each row.
+- Blue Moon and Red Moon use four rows of fourteen and build from the Ace. Blue Moon moves the Aces to the start of each row after the deal. Red Moon deals the Aces there and leaves the second place empty.
+- Two redeals are allowed. The shuffle is seeded from the deal and the round, so undo replays the same cards.
+
+Still open in this file: Galary, Free Parking, Jungle, Spaces and Aces, Paganini, Spoilt, Double Montana, and the other Montana specials.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 88 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 90 tests, 0 failures (Swift Testing), about 14.7 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 201 games registered (173 tableau games and 28 specialty games).
+- 206 games registered (173 tableau games and 33 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Montana, Terrace, Clock, Sultan, Osmosis, and Carpet.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Terrace, Clock, Sultan, Osmosis, and Carpet.

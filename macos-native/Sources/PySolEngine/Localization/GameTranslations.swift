@@ -329,6 +329,9 @@ enum GameTranslations {
         for (id, translation) in HoldingPileGame.translations {
             map[id] = translation
         }
+        for (id, translation) in MontanaGame.translations {
+            map[id] = translation
+        }
         return map
     }()
 
@@ -349,7 +352,8 @@ enum GameTranslations {
         "Accordion type": "estilo Acordeão",
         "Gypsy type": "estilo Cigana",
         "Calculation type": "estilo Cálculo",
-        "Numerica type": "estilo Numerica"
+        "Numerica type": "estilo Numerica",
+        "Montana type": "estilo Montana"
     ]
 
     static let difficulties: [Difficulty: String] = [
