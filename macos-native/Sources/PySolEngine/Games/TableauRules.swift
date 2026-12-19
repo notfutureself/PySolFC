@@ -33,6 +33,13 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case eightOff
     case seahavenTowers
     case penguin
+    case spiderette
+    case willOTheWisp
+    case simpleSimon
+    case mrsMop
+    case scorpion
+    case wasp
+    case relaxedSpider
 
     public var id: String { metadata.id }
 
@@ -308,12 +315,75 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "The four cards of one rank are the base. Three start the foundations and the fourth is dealt into the tableau. Seven columns of seven face-up cards and seven empty free cells. Build down by suit, wrapping from Ace to King. An empty column takes the rank just below the base. Foundations build up by suit from the base and a card placed there stays.",
                 decks: 1
             )
+        case .spiderette:
+            GameMetadata(
+                id: "spiderette",
+                name: "Spiderette",
+                category: "Spider type",
+                difficulty: .medium,
+                rulesSummary: "One deck in a seven-column triangle, the last card of each column face up. Build down regardless of suit. Only a same-suit sequence may move. A King-to-Ace run of one suit leaves the table. Deal a new row when no column is empty.",
+                decks: 1
+            )
+        case .willOTheWisp:
+            GameMetadata(
+                id: "will-o-the-wisp",
+                name: "Will o' the Wisp",
+                category: "Spider type",
+                difficulty: .medium,
+                rulesSummary: "Seven columns of three cards, the last face up. Build down regardless of suit. Only a same-suit sequence may move. A King-to-Ace run of one suit leaves the table. Deal a new row when no column is empty.",
+                decks: 1
+            )
+        case .simpleSimon:
+            GameMetadata(
+                id: "simple-simon",
+                name: "Simple Simon",
+                category: "Spider type",
+                difficulty: .hard,
+                rulesSummary: "One deck, all face up: three columns of eight, then seven down to one. No stock. Build down regardless of suit. A sequence may change suit only as often as the empty columns allow, and an empty column does not count when the sequence moves there. A King-to-Ace run of one suit leaves the table.",
+                decks: 1
+            )
+        case .mrsMop:
+            GameMetadata(
+                id: "mrs-mop",
+                name: "Mrs. Mop",
+                category: "Spider type",
+                difficulty: .hard,
+                rulesSummary: "Two decks dealt face up into thirteen columns of eight. No stock. Build down regardless of suit. Only a same-suit sequence may move. A King-to-Ace run of one suit leaves the table. Any card may fill an empty column.",
+                decks: 2
+            )
+        case .scorpion:
+            GameMetadata(
+                id: "scorpion",
+                name: "Scorpion",
+                category: "Spider type",
+                difficulty: .hard,
+                rulesSummary: "The first four columns have three face-down cards. Every column then has four face-up cards, and three cards remain in the stock. Build down by suit. Moving a face-up card takes every card above it. Empty columns take a King. A King-to-Ace run of one suit leaves the table. The stock deals one face-up card onto each column it can reach.",
+                decks: 1
+            )
+        case .wasp:
+            GameMetadata(
+                id: "wasp",
+                name: "Wasp",
+                category: "Spider type",
+                difficulty: .hard,
+                rulesSummary: "Scorpion, except any card may fill an empty column. Build down by suit, and moving a face-up card takes every card above it. A King-to-Ace run of one suit leaves the table.",
+                decks: 1
+            )
+        case .relaxedSpider:
+            GameMetadata(
+                id: "relaxed-spider",
+                name: "Relaxed Spider",
+                category: "Spider type",
+                difficulty: .medium,
+                rulesSummary: "Spider with four suits. The stock deals one face-up card onto every column it can reach, including an empty column, and it may deal a short row when the stock is smaller than the tableau.",
+                decks: 2
+            )
         }
     }
 
     var cardCount: Int {
         switch self {
-        case .spider1, .spider2, .spider4, .fortyThieves, .gypsy: 104
+        case .spider1, .spider2, .spider4, .fortyThieves, .gypsy, .mrsMop, .relaxedSpider: 104
         default: 52
         }
     }
@@ -461,7 +531,49 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .sameSuit, group: .run, empty: .belowBase,
                 deal: .penguin, wrap: true, moveOffFoundation: false
             )
+        case .spiderette:
+            smallSpider(columns: 7, group: .sameSuitRun, empty: .any, deal: .klondike, stock: .spider, hasStock: true)
+        case .willOTheWisp:
+            smallSpider(
+                columns: 7, group: .sameSuitRun, empty: .any,
+                deal: .fixedRows(faceDown: 2), stock: .spider, hasStock: true
+            )
+        case .simpleSimon:
+            smallSpider(columns: 10, group: .simon, empty: .any, deal: .simpleSimon, stock: .none, hasStock: false)
+        case .mrsMop:
+            TableauSpec(
+                columns: 13, freeCells: 0, reserves: 0, foundations: 8, foundationCopies: 1,
+                drawCount: 0, hasStock: false, hasWaste: false, maxRounds: 1,
+                build: .anySuit, group: .sameSuitRun, empty: .any, wrap: false,
+                spiderRemove: true, autoFillReserve: false, moveOffFoundation: false,
+                deal: .openRows(8), stock: .none
+            )
+        case .scorpion:
+            smallSpider(columns: 7, group: .yukon, build: .sameSuit, empty: .kings, deal: .scorpion, stock: .dealRow, hasStock: true)
+        case .wasp:
+            smallSpider(columns: 7, group: .yukon, build: .sameSuit, empty: .any, deal: .scorpion, stock: .dealRow, hasStock: true)
+        case .relaxedSpider:
+            spiderSpec(suits: 4, stock: .dealRow)
         }
+    }
+
+    /// One-deck Spider relatives. Foundations receive the four completed suits.
+    private func smallSpider(
+        columns: Int,
+        group: TableauSpec.Group,
+        build: TableauSpec.Build = .anySuit,
+        empty: TableauSpec.EmptyPolicy,
+        deal: TableauSpec.Deal,
+        stock: TableauSpec.StockPlay,
+        hasStock: Bool
+    ) -> TableauSpec {
+        TableauSpec(
+            columns: columns, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+            drawCount: 1, hasStock: hasStock, hasWaste: false, maxRounds: 1,
+            build: build, group: group, empty: empty, wrap: false,
+            spiderRemove: true, autoFillReserve: false, moveOffFoundation: false,
+            deal: deal, stock: stock
+        )
     }
 
     private func cellSpec(
@@ -504,13 +616,13 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
         )
     }
 
-    private func spiderSpec(suits: Int) -> TableauSpec {
+    private func spiderSpec(suits: Int, stock: TableauSpec.StockPlay = .spider) -> TableauSpec {
         TableauSpec(
             columns: 10, freeCells: 0, reserves: 0, foundations: 8, foundationCopies: 1,
             drawCount: 1, hasStock: true, hasWaste: false, maxRounds: 1,
             build: .anySuit, group: .sameSuitRun, empty: .any, wrap: false,
             spiderRemove: true, autoFillReserve: false, moveOffFoundation: false,
-            deal: .spider, stock: .spider, spiderSuits: suits
+            deal: .spider, stock: stock, spiderSuits: suits
         )
     }
 
@@ -521,7 +633,7 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
 
 struct TableauSpec: Sendable, Equatable {
     enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit, sameColor, otherSuit }
-    enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, cellRun, canfield, single }
+    enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, cellRun, canfield, single, simon }
     enum EmptyPolicy: Sendable, Equatable { case any, kings, none, belowBase }
     enum Deal: Sendable, Equatable {
         case klondike
@@ -534,6 +646,12 @@ struct TableauSpec: Sendable, Equatable {
         case rowsThenCells(rows: Int, cells: [Int])
         /// Four cards of the top rank move to the top of the deck. Three open the foundations.
         case penguin
+        /// Every card face up, `rows` on every column. Mrs. Mop deals eight.
+        case openRows(Int)
+        /// Simple Simon: face-up cards on the first 9, 8, 7, 6, 5, 4, and 3 columns, then one on every column.
+        case simpleSimon
+        /// Scorpion and Wasp: three passes covering four columns face down, three passes face up, then one face-up row.
+        case scorpion
         case yukon
         case spider
         case fortyThieves

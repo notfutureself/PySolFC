@@ -147,6 +147,34 @@ enum GameTranslations {
         "penguin": GameTranslation(
             name: "Pinguim",
             rules: "As quatro cartas de um valor formam a base. Três abrem as fundações e a quarta entra no tabuleiro. Sete colunas de sete cartas viradas para cima e sete células livres vazias. Monte em ordem decrescente por naipe, e o Ás encontra o Rei. Uma coluna vazia recebe o valor logo abaixo da base. As fundações sobem por naipe a partir da base, e uma carta colocada ali permanece."
+        ),
+        "spiderette": GameTranslation(
+            name: "Aranita",
+            rules: "Um baralho em um triângulo de sete colunas, a última carta de cada coluna virada para cima. Monte em ordem decrescente, de qualquer naipe. Só uma sequência do mesmo naipe pode ser movida. Uma sequência de Rei a Ás de um naipe sai da mesa. Distribua uma nova fileira quando nenhuma coluna estiver vazia."
+        ),
+        "will-o-the-wisp": GameTranslation(
+            name: "Fogo-fátuo",
+            rules: "Sete colunas de três cartas, a última virada para cima. Monte em ordem decrescente, de qualquer naipe. Só uma sequência do mesmo naipe pode ser movida. Uma sequência de Rei a Ás de um naipe sai da mesa. Distribua uma nova fileira quando nenhuma coluna estiver vazia."
+        ),
+        "simple-simon": GameTranslation(
+            name: "Simão Simples",
+            rules: "Um baralho, tudo virado para cima: três colunas de oito, depois de sete até uma. Sem monte. Monte em ordem decrescente, de qualquer naipe. Uma sequência só pode trocar de naipe tantas vezes quantas as colunas vazias permitem, e a coluna vazia de destino não conta. Uma sequência de Rei a Ás de um naipe sai da mesa."
+        ),
+        "mrs-mop": GameTranslation(
+            name: "Dona Mop",
+            rules: "Dois baralhos distribuídos virados para cima em treze colunas de oito. Sem monte. Monte em ordem decrescente, de qualquer naipe. Só uma sequência do mesmo naipe pode ser movida. Uma sequência de Rei a Ás de um naipe sai da mesa. Qualquer carta pode ocupar uma coluna vazia."
+        ),
+        "scorpion": GameTranslation(
+            name: "Escorpião",
+            rules: "As quatro primeiras colunas têm três cartas viradas para baixo. Cada coluna fica com quatro cartas viradas para cima, e três cartas permanecem no monte. Monte em ordem decrescente por naipe. Mover uma carta virada leva todas as cartas acima dela. Colunas vazias recebem um Rei. Uma sequência de Rei a Ás de um naipe sai da mesa. O monte distribui uma carta virada para cima em cada coluna que alcançar."
+        ),
+        "wasp": GameTranslation(
+            name: "Vespa",
+            rules: "Escorpião, mas qualquer carta pode ocupar uma coluna vazia. Monte em ordem decrescente por naipe, e mover uma carta virada leva todas as cartas acima dela. Uma sequência de Rei a Ás de um naipe sai da mesa."
+        ),
+        "relaxed-spider": GameTranslation(
+            name: "Spider Relaxado",
+            rules: "Spider com quatro naipes. O monte distribui uma carta virada para cima em cada coluna que alcançar, inclusive numa coluna vazia, e pode distribuir uma fileira curta quando o monte for menor que o tabuleiro."
         )
     ]
 

@@ -96,6 +96,33 @@ public struct TableauGame: SolitaireGame {
                     piles[column].cards.append(draw(faceUp: true))
                 }
             }
+        case .openRows(let rows):
+            for _ in 0..<rows {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: true))
+                }
+            }
+        case .simpleSimon:
+            for limit in [9, 8, 7, 6, 5, 4, 3] {
+                for column in 0..<limit {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: true))
+                }
+            }
+            for column in map.tableau {
+                piles[column].cards.append(draw(faceUp: true))
+            }
+        case .scorpion:
+            for limit in [4, 4, 4, 0, 0, 0] {
+                for column in 0..<limit {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: false))
+                }
+                for column in limit..<spec.columns {
+                    piles[map.tableau[column]].cards.append(draw(faceUp: true))
+                }
+            }
+            for column in map.tableau {
+                piles[column].cards.append(draw(faceUp: true))
+            }
         case .yukon:
             for column in 1..<spec.columns {
                 for _ in 0..<column {
@@ -313,7 +340,7 @@ extension TableauGame {
             return [1]
         case .yukon:
             return Array(1...faceUp)
-        case .run, .freeCell, .cellRun:
+        case .run, .freeCell, .cellRun, .simon:
             return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: false)
         case .sameSuitRun:
             return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: true)
@@ -344,6 +371,19 @@ extension TableauGame {
 
     private func isOrdered(_ cards: [Card]) -> Bool {
         RulePrimitives.isDescendingRun(cards, suits: spec.suitMatch, wrap: spec.wrap)
+    }
+
+    /// How many same-suit pieces a descending sequence contains. Simple Simon's supermove counts these.
+    private func suitGroups(_ cards: [Card]) -> Int {
+        guard var suit = cards.first?.suit else { return 0 }
+        var groups = 1
+        for card in cards.dropFirst() {
+            if card.suit != suit {
+                suit = card.suit
+                groups += 1
+            }
+        }
+        return groups
     }
 
     private func accepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
@@ -385,6 +425,12 @@ extension TableauGame {
             guard isOrdered(moving) else { return false }
             let cells = layout.freeCells.filter { state.piles[$0].isEmpty }.count
             if moving.count > cells + 1 { return false }
+        case .simon:
+            guard isOrdered(moving) else { return false }
+            var empties = layout.tableau.filter { state.piles[$0].isEmpty }.count
+            if destination.cards.isEmpty { empties -= 1 }
+            let room = RulePrimitives.freeCellCapacity(freeCells: 0, emptyColumns: max(empties, 0))
+            if suitGroups(moving) > room { return false }
         case .sameSuitRun:
             guard RulePrimitives.isSameSuitDescending(moving) else { return false }
         case .run:

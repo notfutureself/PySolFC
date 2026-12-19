@@ -124,14 +124,26 @@ Seven games follow `pysollib/games/freecell.py` and `bakersgame.py`:
 - Seahaven Towers: five cards on ten columns, four free cells with the two middle cells filled, same suit, Kings only.
 - Penguin: one rank is the base. Three of those cards open the foundations and the fourth is dealt. Seven columns of seven, seven empty free cells. Build down in suit, wrapping from Ace onto King. An empty column takes the rank below the base. Foundation cards stay.
 
+### Spider family
+
+Seven games follow `pysollib/games/spider.py`. A completed King-to-Ace run of one suit leaves the tableau.
+
+- Spiderette: one deck, seven-column triangle, deal a row only when no column is empty.
+- Will o' the Wisp: seven columns of three, the last face up, with the same row deal.
+- Simple Simon: one deck, all face up, columns of 8, 8, 8, 7, 6, 5, 4, 3, 2, and 1. No stock. A descending sequence may change suit only as often as the empty columns allow, and the destination column does not count when it is empty.
+- Mrs. Mop: two decks, thirteen columns of eight face-up cards, no stock. Only a same-suit sequence moves.
+- Scorpion: three face-down cards on the first four columns, four face-up cards on every column, three cards left in the stock. Build down in suit. Moving a face-up card takes the cards above it. Empty columns take a King. The stock deals as far as it can, including a short row.
+- Wasp: Scorpion, except any card may fill an empty column.
+- Relaxed Spider: the four-suit Spider deal, and the stock deals onto an empty column.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 57 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 62 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 35 games registered.
+- 42 games registered.
 
 ## Backlog
 
 1. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-2. Port the remaining PySolFC families, one tested batch at a time. Still open inside Klondike and Gypsy: Thoughtful, Double Klondike, and the rest of `klondike.py` and `gypsy.py`. Still open inside FreeCell: the rest of `freecell.py` and `bakersgame.py` (Double FreeCell, Relaxed Seahaven, and the larger cell games). Next families: Spider, Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
+2. Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, and `spider.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, and the larger spider deals). Next families: Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
