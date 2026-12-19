@@ -1,77 +1,66 @@
 import Foundation
 
-/// A stored game. The enum keeps each ruleset a value type and still lets the app
-/// hold one variable for whichever game the player picked.
-public enum PlayableGame: SolitaireGame {
-    case tableau(TableauGame)
+/// One value the interface can store, whichever ruleset is in play.
+/// Requirements forward to the inner game. Undo and hints come from the protocol defaults,
+/// which write state and history back through these setters.
+public struct PlayableGame: SolitaireGame {
+    private var game: any SolitaireGame
 
-    public static func make(id: String, dealNumber: Int = 1) -> PlayableGame? {
-        if let variant = TableauVariant.allCases.first(where: { $0.metadata.id == id }) {
-            return .tableau(TableauGame(variant: variant, dealNumber: dealNumber))
-        }
-        return nil
+    public init(game: any SolitaireGame) {
+        self.game = game
     }
 
-    public var metadata: GameMetadata { read(\.metadata) }
+    public var metadata: GameMetadata { game.metadata }
 
     public var state: GameState {
-        get { read(\.state) }
-        set { update { $0.state = newValue } }
+        get { game.state }
+        set { game.state = newValue }
     }
 
     public var history: UndoRedoStack<Move> {
-        get { read(\.history) }
-        set { update { $0.history = newValue } }
+        get { game.history }
+        set { game.history = newValue }
     }
 
     public var nextMoveID: Int {
-        get { read(\.nextMoveID) }
-        set { update { $0.nextMoveID = newValue } }
+        get { game.nextMoveID }
+        set { game.nextMoveID = newValue }
     }
 
-    public var layout: LayoutMap { read(\.layout) }
+    public var layout: LayoutMap { game.layout }
 
     public mutating func dealFresh(seed: UInt64, number: Int) {
-        update { $0.dealFresh(seed: seed, number: number) }
+        game.dealFresh(seed: seed, number: number)
     }
 
-    public func canDealStock() -> Bool { read { $0.canDealStock() } }
+    public func canDealStock() -> Bool { game.canDealStock() }
 
     public mutating func performStockDeal() {
-        update { $0.performStockDeal() }
+        game.performStockDeal()
     }
 
-    public func proposedMoves() -> [Move] { read { $0.proposedMoves() } }
+    public func proposedMoves() -> [Move] { game.proposedMoves() }
 
     public mutating func performProposed(_ move: Move) {
-        update { $0.performProposed(move) }
+        game.performProposed(move)
     }
 
-    public func isWonState() -> Bool { read { $0.isWonState() } }
+    public func isWonState() -> Bool { game.isWonState() }
 
     public mutating func autoComplete() -> [Move] {
-        update { $0.autoComplete() }
-    }
-
-    private func read<T>(_ body: (any SolitaireGame) -> T) -> T {
-        switch self {
-        case .tableau(let game): return body(game)
-        }
-    }
-
-    private mutating func update<T>(_ body: (inout TableauGame) -> T) -> T {
-        switch self {
-        case .tableau(var game):
-            let value = body(&game)
-            self = .tableau(game)
-            return value
-        }
+        game.autoComplete()
     }
 }
 
 public enum GameCatalog {
     public static var allMetadata: [GameMetadata] {
-        TableauVariant.allCases.map(\.metadata)
+        TableauVariant.allCases.map(\.metadata) + [
+            PyramidGame.metadata,
+            GolfGame.metadata,
+            TriPeaksGame.metadata,
+            AcesUpGame.metadata,
+            AccordionGame.metadata
+        ]
     }
 
     public static func metadata(id: String) -> GameMetadata? {
@@ -79,6 +68,22 @@ public enum GameCatalog {
     }
 
     public static func make(id: String, dealNumber: Int = 1) -> PlayableGame? {
-        PlayableGame.make(id: id, dealNumber: dealNumber)
+        if let variant = TableauVariant.allCases.first(where: { $0.metadata.id == id }) {
+            return PlayableGame(game: TableauGame(variant: variant, dealNumber: dealNumber))
+        }
+        switch id {
+        case PyramidGame.metadata.id:
+            return PlayableGame(game: PyramidGame(dealNumber: dealNumber))
+        case GolfGame.metadata.id:
+            return PlayableGame(game: GolfGame(dealNumber: dealNumber))
+        case TriPeaksGame.metadata.id:
+            return PlayableGame(game: TriPeaksGame(dealNumber: dealNumber))
+        case AcesUpGame.metadata.id:
+            return PlayableGame(game: AcesUpGame(dealNumber: dealNumber))
+        case AccordionGame.metadata.id:
+            return PlayableGame(game: AccordionGame(dealNumber: dealNumber))
+        default:
+            return nil
+        }
     }
 }
