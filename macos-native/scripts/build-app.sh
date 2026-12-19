@@ -1,0 +1,104 @@
+#!/bin/bash
+# Build a double-clickable PySolNative.app for Apple Silicon.
+# The executable is a native arm64 Mach-O binary. This script does not produce an x86_64 slice.
+
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+swift build -c release --arch arm64 --disable-sandbox
+
+bin_dir="$(swift build -c release --arch arm64 --disable-sandbox --show-bin-path)"
+source_bin="$bin_dir/PySolApp"
+if [[ ! -x "$source_bin" ]]; then
+    echo "Release executable was not produced." >&2
+    exit 1
+fi
+
+app="PySolNative.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+cp "$source_bin" "$app/Contents/MacOS/PySolNative"
+chmod 755 "$app/Contents/MacOS/PySolNative"
+
+cat > "$app/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>PySol Native</string>
+	<key>CFBundleExecutable</key>
+	<string>PySolNative</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.pysolfc.native</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>PySol Native</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.board-games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>
+EOF
+printf 'APPL????' > "$app/Contents/PkgInfo"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+swiftc -target arm64-apple-macos14.0 -O "$root/scripts/draw-icon.swift" -o "$work/draw-icon"
+"$work/draw-icon" "$work/icon-1024.png"
+
+iconset="$work/AppIcon.iconset"
+mkdir -p "$iconset"
+# iconutil wants the standard set. @2x files are the next pixel size up.
+sips -z 16 16 "$work/icon-1024.png" --out "$iconset/icon_16x16.png" >/dev/null
+sips -z 32 32 "$work/icon-1024.png" --out "$iconset/icon_16x16@2x.png" >/dev/null
+sips -z 32 32 "$work/icon-1024.png" --out "$iconset/icon_32x32.png" >/dev/null
+sips -z 64 64 "$work/icon-1024.png" --out "$iconset/icon_32x32@2x.png" >/dev/null
+sips -z 128 128 "$work/icon-1024.png" --out "$iconset/icon_128x128.png" >/dev/null
+sips -z 256 256 "$work/icon-1024.png" --out "$iconset/icon_128x128@2x.png" >/dev/null
+sips -z 256 256 "$work/icon-1024.png" --out "$iconset/icon_256x256.png" >/dev/null
+sips -z 512 512 "$work/icon-1024.png" --out "$iconset/icon_256x256@2x.png" >/dev/null
+sips -z 512 512 "$work/icon-1024.png" --out "$iconset/icon_512x512.png" >/dev/null
+cp "$work/icon-1024.png" "$iconset/icon_512x512@2x.png"
+iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" "$iconset"
+
+# Ad-hoc signature so Finder can launch the local bundle.
+codesign --force --sign - --identifier org.pysolfc.native "$app"
+
+description="$(file "$app/Contents/MacOS/PySolNative")"
+echo "$description"
+case "$description" in
+    *"x86_64"*)
+        echo "The executable contains x86_64. This port is arm64 only." >&2
+        exit 1
+        ;;
+esac
+case "$description" in
+    *"Mach-O 64-bit executable arm64"*) ;;
+    *)
+        echo "The executable is not a native arm64 Mach-O binary." >&2
+        exit 1
+        ;;
+esac
+
+echo "Built $app"

@@ -16,7 +16,16 @@ swift build
 swift build -c release
 ```
 
-`swift test` runs `PySolEngineTests`. `swift build` produces the `PySolApp` executable and the `PySolEngine` library. A double-clickable `.app` bundle is added in a later milestone.
+`swift test` runs `PySolEngineTests`. `swift build` produces the `PySolApp` executable and the `PySolEngine` library.
+
+A double-clickable bundle:
+
+```sh
+./scripts/build-app.sh
+open PySolNative.app
+```
+
+See `README.md` for the full steps. The script builds the release binary, draws the icon, and checks that the executable is a Mach-O 64-bit `arm64` binary.
 
 ## Completed milestones
 
@@ -70,15 +79,22 @@ Switching from a game with more piles to a game with fewer piles crashed in the 
 - Every `state.piles[...]` read in the table and the app model checks `piles.indices.contains` first.
 - `LayoutMap.isConsistent(pileCount:)` checks that a deal names every pile once. Tests cover every registered game, a redeal, the widest layout switched onto the narrowest, and every ordered pair of games.
 
+### Milestone 5 — Native app bundle
+
+- `scripts/build-app.sh` runs `swift build -c release --arch arm64`, packs `PySolNative.app` (`Info.plist`, `PkgInfo`, ad-hoc signature), and draws `AppIcon.icns` with CoreGraphics, `sips`, and `iconutil`.
+- The script refuses a binary that is not `Mach-O 64-bit executable arm64`, including any `x86_64` slice.
+- `README.md` covers tests, `swift run`, packaging, and where saves go.
+- Running the script on this Mac produced `PySolNative.app`. `file` reported `Mach-O 64-bit executable arm64`. `codesign` reported `Mach-O thin (arm64)`.
+
 ### Latest verification
 
 - `swift test --disable-sandbox`: passed, 40 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
+- `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`.
 - 15 games registered.
 
 ## Backlog
 
-1. Milestone 5 — `scripts/build-app.sh`, `PySolNative.app`, README, final verification.
-2. English and Brazilian Portuguese only, with a language setting stored in `profile.json`.
-3. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-4. Port the remaining PySolFC families, one tested batch at a time.
+1. English and Brazilian Portuguese only, with a language setting stored in `profile.json`.
+2. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
+3. Port the remaining PySolFC families, one tested batch at a time.
