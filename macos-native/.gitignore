@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+PySolNative.app/
+build/
+*.dSYM/

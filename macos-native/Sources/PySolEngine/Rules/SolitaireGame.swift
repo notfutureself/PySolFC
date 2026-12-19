@@ -1,0 +1,131 @@
+import Foundation
+
+/// One solitaire ruleset. Implementations are value types so a move can be
+/// simulated by copying the game. The interface stores a `PlayableGame`.
+///
+/// Adding a game means conforming to this protocol, registering metadata in
+/// `GameCatalog`, and describing a `LayoutMap`. Rule predicates live in
+/// `RulePrimitives` so new games reuse the same building blocks.
+public protocol SolitaireGame {
+    var metadata: GameMetadata { get }
+    var state: GameState { get set }
+    var history: UndoRedoStack<Move> { get set }
+    var nextMoveID: Int { get set }
+    var layout: LayoutMap { get }
+
+    /// Replace the position with a fresh shuffle. Implementations do not touch history;
+    /// `newDeal` clears it.
+    mutating func dealFresh(seed: UInt64, number: Int)
+
+    func canDealStock() -> Bool
+    mutating func performStockDeal()
+
+    /// Every legal action except the ones the game performs by itself (flips, Spider
+    /// suit removal, Canfield reserve fills). Checkpoints are nil.
+    func proposedMoves() -> [Move]
+
+    /// Apply `move` to `state`. History, move count, and the won flag are filled by `apply`.
+    mutating func performProposed(_ move: Move)
+
+    func isWonState() -> Bool
+
+    /// Safe automatic moves. The default plays hint scores of 1000 and above.
+    mutating func autoComplete() -> [Move]
+}
+
+extension SolitaireGame {
+    public mutating func newDeal(number: Int) {
+        newDeal(seed: UInt64(max(0, number)), number: number)
+    }
+
+    public mutating func newDeal(seed: UInt64, number: Int) {
+        dealFresh(seed: seed, number: number)
+        history.clear()
+        nextMoveID = 1
+        state.won = isWonState()
+    }
+
+    public mutating func restartDeal() {
+        newDeal(seed: state.seed, number: state.dealNumber)
+    }
+
+    public func legalMoves() -> [Move] {
+        HintEngine.rank(proposedMoves())
+    }
+
+    public func hints() -> [Move] {
+        HintEngine.playerHints(proposedMoves())
+    }
+
+    public func hint() -> Move? {
+        hints().first
+    }
+
+    public func isLegal(_ move: Move) -> Bool {
+        if state.won {
+            return false
+        }
+        switch move.action {
+        case .stockDeal:
+            return canDealStock()
+        default:
+            return proposedMoves().contains { $0.action == move.action }
+        }
+    }
+
+    /// Commit a move if it is legal. One call is one undo step.
+    @discardableResult
+    public mutating func apply(_ move: Move) -> Bool {
+        guard isLegal(move) else { return false }
+        let before = state.checkpoint
+        var committed = move
+        committed.id = nextMoveID
+        nextMoveID += 1
+        committed.checkpointBefore = before
+        performProposed(committed)
+        state.moveCount += 1
+        state.won = isWonState()
+        committed.checkpointAfter = state.checkpoint
+        history.push(committed)
+        return true
+    }
+
+    @discardableResult
+    public mutating func undo() -> Bool {
+        guard let move = history.undo(), let before = move.checkpointBefore else { return false }
+        state.restore(before)
+        return true
+    }
+
+    @discardableResult
+    public mutating func redo() -> Bool {
+        guard let move = history.redo(), let after = move.checkpointAfter else { return false }
+        state.restore(after)
+        return true
+    }
+
+    public mutating func autoComplete() -> [Move] {
+        AutoComplete.collect {
+            guard !state.won, let move = proposedMoves().first(where: { $0.hintScore >= HintEngine.safeFoundationScore }) else {
+                return nil
+            }
+            return apply(move) ? move : nil
+        }
+    }
+
+    /// Top card of `pile` to a foundation, preferring a safe build. Used by double-click.
+    public func quickFoundationMove(from pile: Int) -> Move? {
+        proposedMoves().filter { move in
+            guard case .transfer(let from, let to, let count) = move.action else { return false }
+            return from == pile && count == 1 && layout.foundations.contains(to)
+        }
+        .max { $0.hintScore < $1.hintScore }
+    }
+
+    public func destinations(from pile: Int, count: Int) -> [Int] {
+        proposedMoves().compactMap { move in
+            guard case .transfer(let from, let to, let cards) = move.action else { return nil }
+            return (from == pile && cards == count) ? to : nil
+        }
+    }
+}

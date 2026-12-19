@@ -1,0 +1,39 @@
+// swift-tools-version: 6.0
+
+import PackageDescription
+
+let package = Package(
+    name: "PySolNative",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .library(name: "PySolEngine", targets: ["PySolEngine"]),
+        .executable(name: "PySolApp", targets: ["PySolApp"])
+    ],
+    targets: [
+        .target(
+            name: "PySolEngine",
+            path: "Sources/PySolEngine",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "PySolApp",
+            dependencies: ["PySolEngine"],
+            path: "Sources/PySolApp",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "PySolEngineTests",
+            dependencies: ["PySolEngine"],
+            path: "Tests/PySolEngineTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        )
+    ]
+)
