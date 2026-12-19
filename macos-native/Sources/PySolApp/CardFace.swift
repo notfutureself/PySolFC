@@ -5,6 +5,7 @@ import PySolEngine
 struct CardFace: View {
     var card: Card
     var theme: FeltTheme
+    var language: CatalogLanguage
 
     var body: some View {
         Canvas { context, size in
@@ -17,7 +18,7 @@ struct CardFace: View {
             }
         }
         .frame(width: CardMetrics.width, height: CardMetrics.height)
-        .accessibilityLabel(card.faceUp ? card.displayName : "Face-down card")
+        .accessibilityLabel(card.faceUp ? card.named(language) : StringCatalog.text("card.faceDown", language))
     }
 
     private var ink: Color {

@@ -1,0 +1,93 @@
+import Foundation
+
+struct GameTranslation: Sendable {
+    var name: String
+    var rules: String
+}
+
+/// Brazilian Portuguese names and rules. English display text stays on `GameMetadata`.
+enum GameTranslations {
+    static let games: [String: GameTranslation] = [
+        "klondike": GameTranslation(
+            name: "Klondike paciência",
+            rules: "Distribua sete colunas, com uma carta a mais em cada uma. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta do monte. O descarte pode ser virado sem limite."
+        ),
+        "klondike-draw3": GameTranslation(
+            name: "Klondike paciência (Comprar 3)",
+            rules: "A mesma distribuição do Klondike, mas o monte vira três cartas de cada vez. Só a carta de cima do descarte entra em jogo. O descarte pode ser virado sem limite."
+        ),
+        "freecell": GameTranslation(
+            name: "FreeCell",
+            rules: "Todas as cartas são distribuídas viradas para cima em oito colunas. Quatro células livres guardam uma carta cada. Monte em ordem decrescente, alternando as cores. Mova uma sequência quando as células livres e as colunas vazias puderem recebê-la. As fundações sobem por naipe, a partir do Ás. Qualquer carta pode ocupar uma coluna vazia."
+        ),
+        "spider-1": GameTranslation(
+            name: "Paciência Spider (1 naipe)",
+            rules: "Dois baralhos de Espadas e dez colunas. Monte em ordem decrescente, de qualquer naipe. Só uma sequência do mesmo naipe pode ser movida. Uma sequência de Rei a Ás do mesmo naipe sai da mesa. Distribua uma nova fileira quando nenhuma coluna estiver vazia."
+        ),
+        "spider-2": GameTranslation(
+            name: "Paciência Spider (2 naipes)",
+            rules: "Spider jogado com Copas e Espadas. Monte em ordem decrescente. Mova apenas uma sequência do mesmo naipe. Naipes completos, de Rei a Ás, são removidos. Distribua uma fileira somente quando todas as colunas tiverem carta."
+        ),
+        "spider-4": GameTranslation(
+            name: "Paciência Spider (4 naipes)",
+            rules: "Spider clássico com dois baralhos completos. Monte em ordem decrescente e mova apenas sequências do mesmo naipe. Oito naipes completos vencem o jogo. O monte distribui uma carta para cada coluna."
+        ),
+        "yukon": GameTranslation(
+            name: "Paciência Yukon",
+            rules: "Sete colunas. A carta virada que você pega leva todas as cartas acima dela, mesmo fora de sequência. A carta pega precisa montar em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Não há monte."
+        ),
+        "bakers-dozen": GameTranslation(
+            name: "Dúzia do Padeiro",
+            rules: "Treze colunas de quatro cartas viradas para cima. Os Reis vão para baixo das outras cartas da coluna. Monte em ordem decrescente, uma carta de cada vez. Colunas vazias continuam vazias. As fundações sobem por naipe, a partir do Ás."
+        ),
+        "forty-thieves": GameTranslation(
+            name: "40 Ladrões",
+            rules: "Dois baralhos e dez colunas de quatro cartas viradas para cima. Monte em ordem decrescente por naipe, uma carta de cada vez. Qualquer carta pode ocupar uma coluna vazia. Oito fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "canfield": GameTranslation(
+            name: "Canfield",
+            rules: "A primeira carta define a base das fundações. Treze cartas formam a reserva. Quatro cartas do tabuleiro montam em ordem decrescente, alternando as cores, e o Ás continua no Rei. Mova uma carta, ou a coluna inteira quando ela for uma sequência correta. Colunas vazias são preenchidas pela reserva. Compre três cartas, com novas distribuições ilimitadas."
+        ),
+        "pyramid": GameTranslation(
+            name: "Pirâmide",
+            rules: "Vinte e oito cartas formam uma pirâmide. Uma carta fica livre quando nada a cobre. Remova um Rei sozinho, ou duas cartas livres cujos valores somem 13, inclusive o descarte e a carta virada do monte. Compre o monte uma carta de cada vez. O descarte pode ser virado mais duas vezes, em três passagens no total. Retire todas as cartas."
+        ),
+        "golf": GameTranslation(
+            name: "Golf",
+            rules: "Sete colunas de cinco cartas, todas viradas para cima. Só a carta de cima de uma coluna joga, e apenas sobre o descarte, um valor acima ou abaixo, de qualquer naipe. O Rei não encontra o Ás. Compre uma carta. Sem nova distribuição. Esvazie as colunas."
+        ),
+        "tripeaks": GameTranslation(
+            name: "Três Picos",
+            rules: "Três picos ficam sobre uma fileira de dez cartas. Uma carta joga quando as duas cartas que a cobrem saíram. Ela precisa ser um valor acima ou abaixo do descarte, de qualquer naipe, e o Rei encontra o Ás. Cartas descobertas viram para cima. Compre uma carta. Sem nova distribuição. Esvazie os picos."
+        ),
+        "aces-up": GameTranslation(
+            name: "Ases para cima",
+            rules: "Distribua quatro cartas. Descarte uma carta de cima quando outra carta de cima do mesmo naipe for maior. Os Ases são altos e não podem ser descartados. Mova uma carta de cima para uma coluna vazia. Distribua uma nova fileira de quatro. Termine com um Ás em cada coluna."
+        ),
+        "accordion": GameTranslation(
+            name: "Acordeão",
+            rules: "Distribua três cartas e depois uma de cada vez no fim da fileira. Mova uma carta uma ou três posições para a esquerda sobre uma carta do mesmo naipe ou do mesmo valor. A carta coberta sai e o espaço se fecha. Termine com uma única carta."
+        )
+    ]
+
+    static let categories: [String: String] = [
+        "Klondike type": "estilo Klondike",
+        "FreeCell type": "estilo FreeCell",
+        "Spider type": "estilo Spider",
+        "Yukon type": "estilo Yukon",
+        "Baker's Dozen type": "estilo Dúzia do Padeiro",
+        "Forty Thieves type": "estilo 40 Ladrões",
+        "Canfield type": "estilo Canfield",
+        "Pairing type": "estilo Emparelhar",
+        "Golf type": "estilo Golf",
+        "Aces Up type": "estilo Ases para cima",
+        "Accordion type": "estilo Acordeão"
+    ]
+
+    static let difficulties: [Difficulty: String] = [
+        .easy: "Fácil",
+        .medium: "Médio",
+        .hard: "Difícil",
+        .veryHard: "Muito difícil"
+    ]
+}

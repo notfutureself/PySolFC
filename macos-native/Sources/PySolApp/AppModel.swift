@@ -82,13 +82,72 @@ final class AppModel {
     var canDealStock: Bool { game.canDealStock() && !game.state.won && !isReplaying }
     var timeText: String { ClockFormat.string(seconds: elapsed) }
 
+    var catalogLanguage: CatalogLanguage {
+        profile.language.resolved()
+    }
+
+    func text(_ key: String) -> String {
+        StringCatalog.text(key, catalogLanguage)
+    }
+
+    func gameTitle(_ meta: GameMetadata) -> String {
+        StringCatalog.text("game.\(meta.id).name", catalogLanguage)
+    }
+
+    func categoryTitle(_ category: String) -> String {
+        StringCatalog.text(StringCatalog.categoryKey(for: category), catalogLanguage)
+    }
+
+    func difficultyTitle(_ difficulty: Difficulty) -> String {
+        StringCatalog.text(difficulty.localizationKey, catalogLanguage)
+    }
+
+    func rulesText(_ meta: GameMetadata) -> String {
+        StringCatalog.text("game.\(meta.id).rules", catalogLanguage)
+    }
+
+    func languageTitle(_ language: AppLanguage) -> String {
+        StringCatalog.languageTitle(language, displayedIn: catalogLanguage)
+    }
+
+    func feltTitle(_ theme: FeltTheme) -> String {
+        text(theme.localizationKey)
+    }
+
+    func movesLabel(_ count: Int) -> String {
+        StringCatalog.format(count == 1 ? "toolbar.move.one" : "toolbar.move.many", catalogLanguage, count)
+    }
+
+    func passLabel(_ round: Int) -> String {
+        StringCatalog.format("toolbar.pass", catalogLanguage, round)
+    }
+
+    func scoreLabel(_ score: Int) -> String {
+        StringCatalog.format("toolbar.score", catalogLanguage, score)
+    }
+
+    func winDetail() -> String {
+        StringCatalog.format("win.detail", catalogLanguage, movesLabel(game.state.moveCount), timeText)
+    }
+
+    func phrase(_ move: Move) -> String {
+        MovePhrases.describe(move, state: game.state, language: catalogLanguage)
+    }
+
+    func setLanguage(_ language: AppLanguage) {
+        profile.language = language
+        if let hintMove {
+            statusNote = phrase(hintMove)
+        }
+        persist()
+    }
+
     var visibleGames: [GameMetadata] {
         let query = searchText.lowercased().filter { !$0.isWhitespace }
         return GameCatalog.allMetadata.filter { meta in
             if favoritesOnly && !profile.isFavorite(meta.id) { return false }
             if query.isEmpty { return true }
-            let haystack = (meta.name + meta.category + meta.difficulty.label).lowercased().filter { !$0.isWhitespace }
-            return haystack.contains(query)
+            return searchBlob(meta).contains(query)
         }
     }
 
@@ -194,13 +253,13 @@ final class AppModel {
         guard !isReplaying, !game.state.won else { return }
         if let hint = game.hint() {
             hintMove = hint
-            statusNote = hint.label
+            statusNote = phrase(hint)
         } else if game.canDealStock() {
             hintMove = Move(action: .stockDeal, label: "Deal from the stock")
-            statusNote = "Deal from the stock."
+            statusNote = text("status.dealFromStock")
         } else {
             hintMove = nil
-            statusNote = "No moves."
+            statusNote = text("status.noMoves")
         }
         hintTask?.cancel()
         hintTask = Task { @MainActor [weak self] in
@@ -228,7 +287,7 @@ final class AppModel {
         reloadMoves()
         guard !moves.isEmpty else {
             isReplaying = false
-            statusNote = "Nothing to finish automatically."
+            statusNote = text("status.nothingToFinish")
             return
         }
         replayTask = Task { @MainActor [weak self] in
@@ -393,6 +452,18 @@ final class AppModel {
 
     var rulesMetadata: GameMetadata {
         GameCatalog.metadata(id: rulesTarget) ?? game.metadata
+    }
+
+    private func searchBlob(_ meta: GameMetadata) -> String {
+        let parts = CatalogLanguage.allCases.flatMap { language in
+            [
+                StringCatalog.text("game.\(meta.id).name", language),
+                StringCatalog.text("game.\(meta.id).rules", language),
+                StringCatalog.text(StringCatalog.categoryKey(for: meta.category), language),
+                StringCatalog.text(meta.difficulty.localizationKey, language)
+            ]
+        }
+        return parts.joined(separator: "\n").lowercased().filter { !$0.isWhitespace }
     }
 
     private static let themeKey = "PySolNative.felt"

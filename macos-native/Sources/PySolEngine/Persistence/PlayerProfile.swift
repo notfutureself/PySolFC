@@ -1,19 +1,45 @@
 import Foundation
 
-/// Statistics, favorites, and the deal number last chosen for each game.
+/// Statistics, favorites, the deal number last chosen for each game, and the interface language.
 public struct PlayerProfile: Codable, Equatable, Sendable {
     public var stats: [String: GameStats]
     public var favorites: [String]
     public var dealNumbers: [String: Int]
+    public var language: AppLanguage
 
     public init(
         stats: [String: GameStats] = [:],
         favorites: [String] = [],
-        dealNumbers: [String: Int] = [:]
+        dealNumbers: [String: Int] = [:],
+        language: AppLanguage = .system
     ) {
         self.stats = stats
         self.favorites = favorites
         self.dealNumbers = dealNumbers
+        self.language = language
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case stats
+        case favorites
+        case dealNumbers
+        case language
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        stats = try container.decodeIfPresent([String: GameStats].self, forKey: .stats) ?? [:]
+        favorites = try container.decodeIfPresent([String].self, forKey: .favorites) ?? []
+        dealNumbers = try container.decodeIfPresent([String: Int].self, forKey: .dealNumbers) ?? [:]
+        language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(stats, forKey: .stats)
+        try container.encode(favorites, forKey: .favorites)
+        try container.encode(dealNumbers, forKey: .dealNumbers)
+        try container.encode(language, forKey: .language)
     }
 
     public func isFavorite(_ gameID: String) -> Bool {

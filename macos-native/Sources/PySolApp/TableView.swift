@@ -31,7 +31,7 @@ struct TableScreen: View {
                 WinOverlay(model: model)
             }
         }
-        .navigationTitle(model.game.metadata.name)
+        .navigationTitle(model.gameTitle(model.game.metadata))
         .toolbar { TableToolbar(model: model) }
     }
 }
@@ -44,19 +44,19 @@ private struct TableToolbar: ToolbarContent {
             Button {
                 model.newDeal()
             } label: {
-                Label("New Deal", systemImage: "plus.rectangle.on.rectangle")
+                Label(model.text("toolbar.newDeal"), systemImage: "plus.rectangle.on.rectangle")
             }
-            .help("New Deal")
+            .help(model.text("toolbar.newDeal"))
             Button {
                 model.restartDeal()
             } label: {
-                Label("Restart Deal", systemImage: "arrow.counterclockwise")
+                Label(model.text("toolbar.restartDeal"), systemImage: "arrow.counterclockwise")
             }
-            .help("Restart Deal")
+            .help(model.text("toolbar.restartDeal"))
             HStack(spacing: 4) {
-                Text("Deal")
+                Text(model.text("toolbar.deal"))
                     .foregroundStyle(.secondary)
-                TextField("Deal", text: $model.dealField)
+                TextField(model.text("toolbar.deal"), text: $model.dealField)
                     .frame(width: 64)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { model.commitDealField() }
@@ -64,13 +64,13 @@ private struct TableToolbar: ToolbarContent {
         }
         ToolbarItem(placement: .principal) {
             HStack(spacing: 14) {
-                Text("\(model.game.state.moveCount) moves")
+                Text(model.movesLabel(model.game.state.moveCount))
                 Text(model.timeText)
                     .monospacedDigit()
                 if model.game.state.maxRounds != 1 {
-                    Text("Pass \(model.game.state.round)")
+                    Text(model.passLabel(model.game.state.round))
                 }
-                Text("Score \(model.game.state.score)")
+                Text(model.scoreLabel(model.game.state.score))
             }
             .font(.callout)
         }
@@ -78,62 +78,62 @@ private struct TableToolbar: ToolbarContent {
             Button {
                 model.undo()
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
+                Label(model.text("toolbar.undo"), systemImage: "arrow.uturn.backward")
             }
-            .help("Undo")
+            .help(model.text("toolbar.undo"))
             .disabled(!model.canUndo)
             Button {
                 model.redo()
             } label: {
-                Label("Redo", systemImage: "arrow.uturn.forward")
+                Label(model.text("toolbar.redo"), systemImage: "arrow.uturn.forward")
             }
-            .help("Redo")
+            .help(model.text("toolbar.redo"))
             .disabled(!model.canRedo)
             Button {
                 model.showHint()
             } label: {
-                Label("Hint", systemImage: "lightbulb")
+                Label(model.text("toolbar.hint"), systemImage: "lightbulb")
             }
-            .help("Hint")
+            .help(model.text("toolbar.hint"))
             .disabled(model.isReplaying || model.game.state.won)
             Button {
                 model.autoComplete()
             } label: {
-                Label("Auto-Complete", systemImage: "checkmark.circle")
+                Label(model.text("toolbar.autoComplete"), systemImage: "checkmark.circle")
             }
-            .help("Auto-Complete")
+            .help(model.text("toolbar.autoComplete"))
             .disabled(model.isReplaying || model.game.state.won)
             Button {
                 model.presentRules()
             } label: {
-                Label("Rules", systemImage: "text.book.closed")
+                Label(model.text("toolbar.rules"), systemImage: "text.book.closed")
             }
-            .help("Rules")
+            .help(model.text("toolbar.rules"))
             .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
-                RulesPopover(meta: model.rulesMetadata)
+                RulesPopover(model: model, meta: model.rulesMetadata)
             }
             Button {
                 model.showStats = true
             } label: {
-                Label("Statistics", systemImage: "chart.bar")
+                Label(model.text("toolbar.statistics"), systemImage: "chart.bar")
             }
-            .help("Statistics")
+            .help(model.text("toolbar.statistics"))
             Menu {
                 ForEach(FeltTheme.allCases) { theme in
                     Button {
                         model.theme = theme
                     } label: {
                         if theme == model.theme {
-                            Label(theme.label, systemImage: "checkmark")
+                            Label(model.feltTitle(theme), systemImage: "checkmark")
                         } else {
-                            Text(theme.label)
+                            Text(model.feltTitle(theme))
                         }
                     }
                 }
             } label: {
-                Label("Felt", systemImage: "paintpalette")
+                Label(model.text("toolbar.felt"), systemImage: "paintpalette")
             }
-            .help("Table color")
+            .help(model.text("toolbar.tableColor"))
         }
     }
 }
@@ -169,6 +169,7 @@ private struct TableCanvas: View {
                     CardChrome(
                         card: card,
                         theme: model.theme,
+                        language: model.catalogLanguage,
                         selected: model.isSelected(pile: frame.pile, index: frame.index),
                         hinted: model.isHinted(pile: frame.pile, index: frame.index),
                         destination: model.isDestination(pile: frame.pile, index: frame.index),
@@ -212,13 +213,14 @@ private struct TableCanvas: View {
 private struct CardChrome: View {
     var card: Card
     var theme: FeltTheme
+    var language: CatalogLanguage
     var selected: Bool
     var hinted: Bool
     var destination: Bool
     var lifted: Bool
 
     var body: some View {
-        CardFace(card: card, theme: theme)
+        CardFace(card: card, theme: theme, language: language)
             .overlay {
                 RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
                     .strokeBorder(ring ?? .clear, lineWidth: ring == nil ? 0 : 3)
@@ -277,12 +279,12 @@ private struct WinOverlay: View {
             WinSparkle()
                 .allowsHitTesting(false)
             VStack(spacing: 8) {
-                Text("Won")
+                Text(model.text("win.title"))
                     .font(.system(size: 36, weight: .semibold, design: .serif))
-                Text("\(model.game.state.moveCount) moves · \(model.timeText)")
+                Text(model.winDetail())
                     .font(.title3.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Button("New Deal") { model.newDeal() }
+                Button(model.text("toolbar.newDeal")) { model.newDeal() }
                     .keyboardShortcut(.defaultAction)
                     .padding(.top, 4)
             }

@@ -41,35 +41,48 @@ struct GameCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Deal") { model.newDeal() }
+            Button(model.text("toolbar.newDeal")) { model.newDeal() }
                 .keyboardShortcut("n")
-            Button("Restart Deal") { model.restartDeal() }
+            Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
                 .keyboardShortcut("r")
         }
         CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { model.undo() }
+            Button(model.text("toolbar.undo")) { model.undo() }
                 .keyboardShortcut("z")
                 .disabled(!model.canUndo)
-            Button("Redo") { model.redo() }
+            Button(model.text("toolbar.redo")) { model.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!model.canRedo)
         }
-        CommandMenu("Game") {
-            Button("Hint") { model.showHint() }
+        CommandMenu(model.text("menu.game")) {
+            Button(model.text("toolbar.hint")) { model.showHint() }
                 .keyboardShortcut("h", modifiers: [])
                 .disabled(model.isReplaying || model.game.state.won)
-            Button("Auto-Complete") { model.autoComplete() }
+            Button(model.text("toolbar.autoComplete")) { model.autoComplete() }
                 .disabled(model.isReplaying || model.game.state.won)
-            Button("Deal from Stock") { model.dealStock() }
+            Button(model.text("menu.dealFromStock")) { model.dealStock() }
                 .keyboardShortcut(.space, modifiers: [])
                 .disabled(!model.canDealStock)
             Divider()
-            Button("Rules") { model.presentRules() }
-            Button("Statistics") { model.showStats = true }
+            Button(model.text("toolbar.rules")) { model.presentRules() }
+            Button(model.text("toolbar.statistics")) { model.showStats = true }
             Divider()
-            Menu("Felt") {
+            Menu(model.text("language.menu")) {
+                ForEach(AppLanguage.allCases, id: \.self) { language in
+                    Button {
+                        model.setLanguage(language)
+                    } label: {
+                        if language == model.profile.language {
+                            Label(model.languageTitle(language), systemImage: "checkmark")
+                        } else {
+                            Text(model.languageTitle(language))
+                        }
+                    }
+                }
+            }
+            Menu(model.text("toolbar.felt")) {
                 ForEach(FeltTheme.allCases) { theme in
-                    Button(theme.label) { model.theme = theme }
+                    Button(model.feltTitle(theme)) { model.theme = theme }
                 }
             }
         }

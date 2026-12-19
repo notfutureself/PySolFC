@@ -1,0 +1,93 @@
+import Foundation
+import Testing
+@testable import PySolEngine
+
+@Test func englishAndPortugueseHaveTheSameKeysAndNoEmptyStrings() {
+    let english = StringCatalog.table(.en)
+    let portuguese = StringCatalog.table(.ptBR)
+    #expect(Set(english.keys) == Set(portuguese.keys))
+    #expect(!english.isEmpty)
+    let interfaceKeys = InterfaceCopy.lines.map(\.key)
+    #expect(Set(interfaceKeys).count == interfaceKeys.count)
+    for key in english.keys {
+        let en = english[key] ?? ""
+        let pt = portuguese[key] ?? ""
+        #expect(!en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        #expect(!pt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+}
+
+@Test func everyGameCategoryAndDifficultyIsTranslated() {
+    var categories: Set<String> = []
+    for meta in GameCatalog.allMetadata {
+        let name = "game.\(meta.id).name"
+        let rules = "game.\(meta.id).rules"
+        #expect(StringCatalog.table(.en)[name] == meta.name)
+        #expect(StringCatalog.table(.en)[rules] == meta.rulesSummary)
+        #expect(!(StringCatalog.table(.ptBR)[name] ?? "").isEmpty)
+        #expect(!(StringCatalog.table(.ptBR)[rules] ?? "").isEmpty)
+        let category = StringCatalog.categoryKey(for: meta.category)
+        #expect(StringCatalog.table(.en)[category] == meta.category)
+        #expect(!(StringCatalog.table(.ptBR)[category] ?? "").isEmpty)
+        categories.insert(meta.category)
+    }
+    #expect(categories.count >= 8)
+    #expect(StringCatalog.table(.ptBR)["game.klondike.name"] == "Klondike paciência")
+    #expect(StringCatalog.table(.ptBR)["category.klondike"] == "estilo Klondike")
+    #expect(StringCatalog.table(.ptBR)["difficulty.veryHard"] == "Muito difícil")
+    for difficulty in Difficulty.allCases {
+        #expect(StringCatalog.table(.en)[difficulty.localizationKey] == difficulty.label)
+        #expect(!(StringCatalog.table(.ptBR)[difficulty.localizationKey] ?? "").isEmpty)
+    }
+}
+
+@Test func cardNamesSuitsAndHintsFollowTheLanguage() throws {
+    let ace = Card(id: 1, suit: .spades, rank: .ace, faceUp: true)
+    #expect(ace.named(.en) == "Ace of Spades")
+    #expect(ace.named(.ptBR) == "Ás de Espadas")
+    #expect(PileTitle.localized("Column 3", language: .ptBR) == "Coluna 3")
+    #expect(PileTitle.localized("Foundation Hearts", language: .ptBR) == "Fundação de Copas")
+    #expect(PileTitle.localized("Free Cell 2", language: .en) == "Free Cell 2")
+
+    let game = try #require(GameCatalog.make(id: "klondike", dealNumber: 1))
+    let move = game.hint() ?? Move(action: .stockDeal, label: "Deal from the stock")
+    let english = MovePhrases.describe(move, state: game.state, language: .en)
+    let portuguese = MovePhrases.describe(move, state: game.state, language: .ptBR)
+    #expect(!english.isEmpty)
+    #expect(!portuguese.isEmpty)
+    #expect(english != portuguese)
+    #expect(!portuguese.contains("Move "))
+}
+
+@Test func systemLanguagePicksEnglishOrBrazilianPortugueseOnly() {
+    #expect(AppLanguage.system.resolved(preferredLanguages: ["pt-BR"]) == .ptBR)
+    #expect(AppLanguage.system.resolved(preferredLanguages: ["pt-PT", "en-US"]) == .ptBR)
+    #expect(AppLanguage.system.resolved(preferredLanguages: ["en-GB"]) == .en)
+    #expect(AppLanguage.system.resolved(preferredLanguages: ["fr-FR", "pt-BR"]) == .ptBR)
+    #expect(AppLanguage.system.resolved(preferredLanguages: ["de-DE"]) == .en)
+    #expect(AppLanguage.en.resolved(preferredLanguages: ["pt-BR"]) == .en)
+    #expect(AppLanguage.ptBR.resolved(preferredLanguages: ["en"]) == .ptBR)
+    #expect(CatalogLanguage.allCases.count == 2)
+}
+
+@Test func profileStoresLanguageAndStillReadsOlderFiles() throws {
+    let older = #"{"stats":{},"favorites":["golf"],"dealNumbers":{"golf":4}}"#
+    let profile = try JSONDecoder().decode(PlayerProfile.self, from: Data(older.utf8))
+    #expect(profile.language == .system)
+    #expect(profile.isFavorite("golf"))
+    #expect(profile.dealNumber(for: "golf") == 4)
+
+    var chosen = profile
+    chosen.language = .ptBR
+    let data = try JSONEncoder().encode(chosen)
+    let again = try JSONDecoder().decode(PlayerProfile.self, from: data)
+    #expect(again == chosen)
+    #expect(String(decoding: data, as: UTF8.self).contains("pt-BR"))
+
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("pysol-native-lang-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = GameStore(directory: directory)
+    try store.saveProfile(chosen)
+    #expect(try store.loadProfile() == chosen)
+}

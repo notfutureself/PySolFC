@@ -86,15 +86,22 @@ Switching from a game with more piles to a game with fewer piles crashed in the 
 - `README.md` covers tests, `swift run`, packaging, and where saves go.
 - Running the script on this Mac produced `PySolNative.app`. `file` reported `Mach-O 64-bit executable arm64`. `codesign` reported `Mach-O thin (arm64)`.
 
+### Localization — English and Brazilian Portuguese
+
+- The only display languages are English (`en`) and Brazilian Portuguese (`pt-BR`). Other upstream translations are not included.
+- The Game menu and the sidebar offer System Default, English, and Português do Brasil. The value is `language` in `profile.json`. A profile written before this field still loads, and the language defaults to System Default.
+- System Default walks the preferred language list. Portuguese of any region uses `pt-BR`. Anything else uses English.
+- Catalog strings cover the browser, menus, toolbar, felt names, statistics, rules, categories, difficulties, game names, empty states, the win banner, hint sentences, and card names.
+- Tests require the English and Portuguese tables to have the same keys, with no empty values, and every registered game, category, and difficulty to be present in both.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 40 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 45 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`.
 - 15 games registered.
 
 ## Backlog
 
-1. English and Brazilian Portuguese only, with a language setting stored in `profile.json`.
-2. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-3. Port the remaining PySolFC families, one tested batch at a time.
+1. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
+2. Port the remaining PySolFC families, one tested batch at a time.

@@ -17,6 +17,15 @@ enum FeltTheme: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    var localizationKey: String {
+        switch self {
+        case .classicGreen: "felt.classicGreen"
+        case .royalBlue: "felt.royalBlue"
+        case .burgundy: "felt.burgundy"
+        case .slate: "felt.slate"
+        }
+    }
+
     var base: Color {
         switch self {
         case .classicGreen: Color(red: 0.04, green: 0.33, blue: 0.22)

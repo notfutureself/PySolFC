@@ -1,0 +1,248 @@
+import Foundation
+
+struct LocalizedLine: Sendable {
+    var key: String
+    var en: String
+    var ptBR: String
+}
+
+/// Every interface string, in English and Brazilian Portuguese.
+enum InterfaceCopy {
+    static let lines: [LocalizedLine] = [
+        LocalizedLine(key: "app.title", en: "PySol Native", ptBR: "PySol Native"),
+        LocalizedLine(key: "browser.favorites", en: "Favorites", ptBR: "Favoritos"),
+        LocalizedLine(key: "browser.noFavorites", en: "No favorites", ptBR: "Nenhum favorito"),
+        LocalizedLine(key: "browser.noFavoritesDetail", en: "Star a game to keep it here.", ptBR: "Marque um jogo com estrela para guardá-lo aqui."),
+        LocalizedLine(key: "browser.noMatches", en: "No matches", ptBR: "Nenhum resultado"),
+        LocalizedLine(key: "browser.noMatchesDetail", en: "Try another name.", ptBR: "Tente outro nome."),
+        LocalizedLine(key: "browser.search", en: "Search games", ptBR: "Buscar jogos"),
+        LocalizedLine(key: "favorite.add", en: "Add favorite", ptBR: "Adicionar favorito"),
+        LocalizedLine(key: "favorite.remove", en: "Remove favorite", ptBR: "Remover favorito"),
+        LocalizedLine(key: "menu.play", en: "Play", ptBR: "Jogar"),
+        LocalizedLine(key: "menu.rules", en: "Rules", ptBR: "Regras"),
+        LocalizedLine(key: "menu.addFavorite", en: "Add Favorite", ptBR: "Adicionar favorito"),
+        LocalizedLine(key: "menu.removeFavorite", en: "Remove Favorite", ptBR: "Remover favorito"),
+        LocalizedLine(key: "menu.game", en: "Game", ptBR: "Jogo"),
+        LocalizedLine(key: "menu.dealFromStock", en: "Deal from Stock", ptBR: "Comprar do monte"),
+        LocalizedLine(key: "rules.sameDeal", en: "A deal number always deals the same cards in this app.", ptBR: "Um número de distribuição sempre reparte as mesmas cartas neste aplicativo."),
+        LocalizedLine(key: "stats.title", en: "Statistics", ptBR: "Estatísticas"),
+        LocalizedLine(key: "stats.game", en: "Game", ptBR: "Jogo"),
+        LocalizedLine(key: "stats.played", en: "Played", ptBR: "Jogadas"),
+        LocalizedLine(key: "stats.won", en: "Won", ptBR: "Vitórias"),
+        LocalizedLine(key: "stats.winRate", en: "Win rate", ptBR: "Aproveitamento"),
+        LocalizedLine(key: "stats.bestTime", en: "Best time", ptBR: "Melhor tempo"),
+        LocalizedLine(key: "stats.fewestMoves", en: "Fewest moves", ptBR: "Menos jogadas"),
+        LocalizedLine(key: "stats.streak", en: "Streak", ptBR: "Sequência"),
+        LocalizedLine(key: "stats.bestStreak", en: "Best streak", ptBR: "Melhor sequência"),
+        LocalizedLine(key: "stats.done", en: "Done", ptBR: "OK"),
+        LocalizedLine(key: "toolbar.newDeal", en: "New Deal", ptBR: "Nova distribuição"),
+        LocalizedLine(key: "toolbar.restartDeal", en: "Restart Deal", ptBR: "Recomeçar distribuição"),
+        LocalizedLine(key: "toolbar.deal", en: "Deal", ptBR: "Distribuição"),
+        LocalizedLine(key: "toolbar.move.one", en: "%d move", ptBR: "%d jogada"),
+        LocalizedLine(key: "toolbar.move.many", en: "%d moves", ptBR: "%d jogadas"),
+        LocalizedLine(key: "toolbar.pass", en: "Pass %d", ptBR: "Passagem %d"),
+        LocalizedLine(key: "toolbar.score", en: "Score %d", ptBR: "Pontos %d"),
+        LocalizedLine(key: "toolbar.undo", en: "Undo", ptBR: "Desfazer"),
+        LocalizedLine(key: "toolbar.redo", en: "Redo", ptBR: "Refazer"),
+        LocalizedLine(key: "toolbar.hint", en: "Hint", ptBR: "Dica"),
+        LocalizedLine(key: "toolbar.autoComplete", en: "Auto-Complete", ptBR: "Conclusão automática"),
+        LocalizedLine(key: "toolbar.rules", en: "Rules", ptBR: "Regras"),
+        LocalizedLine(key: "toolbar.statistics", en: "Statistics", ptBR: "Estatísticas"),
+        LocalizedLine(key: "toolbar.felt", en: "Felt", ptBR: "Feltro"),
+        LocalizedLine(key: "toolbar.tableColor", en: "Table color", ptBR: "Cor da mesa"),
+        LocalizedLine(key: "felt.classicGreen", en: "Classic Green", ptBR: "Verde clássico"),
+        LocalizedLine(key: "felt.royalBlue", en: "Royal Blue", ptBR: "Azul real"),
+        LocalizedLine(key: "felt.burgundy", en: "Burgundy", ptBR: "Bordô"),
+        LocalizedLine(key: "felt.slate", en: "Slate", ptBR: "Ardósia"),
+        LocalizedLine(key: "win.title", en: "Won", ptBR: "Vitória"),
+        LocalizedLine(key: "win.detail", en: "%1$@ · %2$@", ptBR: "%1$@ · %2$@"),
+        LocalizedLine(key: "status.noMoves", en: "No moves.", ptBR: "Não há jogadas."),
+        LocalizedLine(key: "status.nothingToFinish", en: "Nothing to finish automatically.", ptBR: "Nada para concluir automaticamente."),
+        LocalizedLine(key: "status.dealFromStock", en: "Deal from the stock.", ptBR: "Compre do monte."),
+        LocalizedLine(key: "card.faceDown", en: "Face-down card", ptBR: "Carta virada"),
+        LocalizedLine(key: "card.name", en: "%1$@ of %2$@", ptBR: "%1$@ de %2$@"),
+        LocalizedLine(key: "language.menu", en: "Language", ptBR: "Idioma"),
+        LocalizedLine(key: "language.system", en: "System Default", ptBR: "Padrão do sistema"),
+        LocalizedLine(key: "language.english", en: "English", ptBR: "Inglês"),
+        LocalizedLine(key: "language.portuguese", en: "Português do Brasil", ptBR: "Português do Brasil"),
+        LocalizedLine(key: "hint.dealStock", en: "Deal from the stock", ptBR: "Comprar do monte"),
+        LocalizedLine(key: "hint.turnWaste", en: "Turn the waste", ptBR: "Virar o descarte"),
+        LocalizedLine(key: "hint.dealCard", en: "Deal a card", ptBR: "Comprar uma carta"),
+        LocalizedLine(key: "hint.dealRow", en: "Deal a row", ptBR: "Distribuir uma fileira"),
+        LocalizedLine(key: "hint.moveOnto", en: "Move %1$@ onto %2$@", ptBR: "Mover %1$@ sobre %2$@"),
+        LocalizedLine(key: "hint.moveTo", en: "Move %1$@ to %2$@", ptBR: "Mover %1$@ para %2$@"),
+        LocalizedLine(key: "hint.moveCountOnto", en: "Move %1$d cards onto %2$@", ptBR: "Mover %1$d cartas sobre %2$@"),
+        LocalizedLine(key: "hint.moveCountTo", en: "Move %1$d cards to %2$@", ptBR: "Mover %1$d cartas para %2$@"),
+        LocalizedLine(key: "hint.playOnto", en: "Play %1$@ onto %2$@", ptBR: "Jogar %1$@ sobre %2$@"),
+        LocalizedLine(key: "hint.discard", en: "Discard %1$@", ptBR: "Descartar %1$@"),
+        LocalizedLine(key: "hint.removeKing", en: "Remove the King of %1$@", ptBR: "Remover o Rei de %1$@"),
+        LocalizedLine(key: "hint.pair", en: "Pair %1$@ with %2$@", ptBR: "Formar par de %1$@ com %2$@"),
+        LocalizedLine(key: "pile.stock", en: "Stock", ptBR: "Monte"),
+        LocalizedLine(key: "pile.waste", en: "Waste", ptBR: "Descarte"),
+        LocalizedLine(key: "pile.discard", en: "Discard", ptBR: "Descarte"),
+        LocalizedLine(key: "pile.reserve", en: "Reserve", ptBR: "Reserva"),
+        LocalizedLine(key: "pile.row", en: "Row", ptBR: "Fileira"),
+        LocalizedLine(key: "pile.column", en: "Column %d", ptBR: "Coluna %d"),
+        LocalizedLine(key: "pile.freeCell", en: "Free Cell %d", ptBR: "Célula livre %d"),
+        LocalizedLine(key: "pile.foundation", en: "Foundation %d", ptBR: "Fundação %d"),
+        LocalizedLine(key: "pile.foundationSuit", en: "Foundation %1$@", ptBR: "Fundação de %1$@"),
+        LocalizedLine(key: "pile.pyramid", en: "Pyramid %d", ptBR: "Pirâmide %d"),
+        LocalizedLine(key: "pile.peak", en: "Peak %d", ptBR: "Pico %d"),
+        LocalizedLine(key: "suit.clubs", en: "Clubs", ptBR: "Paus"),
+        LocalizedLine(key: "suit.diamonds", en: "Diamonds", ptBR: "Ouros"),
+        LocalizedLine(key: "suit.hearts", en: "Hearts", ptBR: "Copas"),
+        LocalizedLine(key: "suit.spades", en: "Spades", ptBR: "Espadas"),
+        LocalizedLine(key: "rank.ace", en: "Ace", ptBR: "Ás"),
+        LocalizedLine(key: "rank.jack", en: "Jack", ptBR: "Valete"),
+        LocalizedLine(key: "rank.queen", en: "Queen", ptBR: "Dama"),
+        LocalizedLine(key: "rank.king", en: "King", ptBR: "Rei")
+    ]
+}
+
+public enum StringCatalog {
+    private static let english = assemble(.en)
+    private static let portuguese = assemble(.ptBR)
+
+    public static func text(_ key: String, _ language: CatalogLanguage) -> String {
+        let table = language == .ptBR ? portuguese : english
+        if let value = table[key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return value
+        }
+        if let value = english[key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return value
+        }
+        return key
+    }
+
+    public static func format(_ key: String, _ language: CatalogLanguage, _ arguments: CVarArg...) -> String {
+        let template = text(key, language)
+        return String(format: template, locale: language.locale, arguments: arguments)
+    }
+
+    public static func table(_ language: CatalogLanguage) -> [String: String] {
+        language == .ptBR ? portuguese : english
+    }
+
+    public static func categoryKey(for englishCategory: String) -> String {
+        switch englishCategory {
+        case "Klondike type": "category.klondike"
+        case "FreeCell type": "category.freecell"
+        case "Spider type": "category.spider"
+        case "Yukon type": "category.yukon"
+        case "Baker's Dozen type": "category.bakersDozen"
+        case "Forty Thieves type": "category.fortyThieves"
+        case "Canfield type": "category.canfield"
+        case "Pairing type": "category.pairing"
+        case "Golf type": "category.golf"
+        case "Aces Up type": "category.acesUp"
+        case "Accordion type": "category.accordion"
+        default: "category.unknown.\(englishCategory)"
+        }
+    }
+
+    public static func languageTitle(_ language: AppLanguage, displayedIn ui: CatalogLanguage) -> String {
+        switch language {
+        case .system: text("language.system", ui)
+        case .en: text("language.english", ui)
+        case .ptBR: text("language.portuguese", ui)
+        }
+    }
+
+    private static func assemble(_ language: CatalogLanguage) -> [String: String] {
+        var map: [String: String] = [:]
+        for line in InterfaceCopy.lines {
+            map[line.key] = language == .en ? line.en : line.ptBR
+        }
+        for meta in GameCatalog.allMetadata {
+            let nameKey = "game.\(meta.id).name"
+            let rulesKey = "game.\(meta.id).rules"
+            let category = categoryKey(for: meta.category)
+            if language == .en {
+                map[nameKey] = meta.name
+                map[rulesKey] = meta.rulesSummary
+                map[category] = meta.category
+            } else {
+                map[nameKey] = GameTranslations.games[meta.id]?.name ?? ""
+                map[rulesKey] = GameTranslations.games[meta.id]?.rules ?? ""
+                map[category] = GameTranslations.categories[meta.category] ?? ""
+            }
+        }
+        for difficulty in Difficulty.allCases {
+            if language == .en {
+                map[difficulty.localizationKey] = difficulty.label
+            } else {
+                map[difficulty.localizationKey] = GameTranslations.difficulties[difficulty] ?? ""
+            }
+        }
+        return map
+    }
+}
+
+extension Suit {
+    public func localizedName(_ language: CatalogLanguage) -> String {
+        switch self {
+        case .clubs: StringCatalog.text("suit.clubs", language)
+        case .diamonds: StringCatalog.text("suit.diamonds", language)
+        case .hearts: StringCatalog.text("suit.hearts", language)
+        case .spades: StringCatalog.text("suit.spades", language)
+        }
+    }
+}
+
+extension Rank {
+    public func localizedName(_ language: CatalogLanguage) -> String {
+        switch self {
+        case .ace: StringCatalog.text("rank.ace", language)
+        case .jack: StringCatalog.text("rank.jack", language)
+        case .queen: StringCatalog.text("rank.queen", language)
+        case .king: StringCatalog.text("rank.king", language)
+        default: symbol
+        }
+    }
+}
+
+extension Card {
+    public func named(_ language: CatalogLanguage) -> String {
+        StringCatalog.format("card.name", language, rank.localizedName(language), suit.localizedName(language))
+    }
+}
+
+public enum PileTitle {
+    public static func localized(_ label: String, language: CatalogLanguage) -> String {
+        switch label {
+        case "Stock": return StringCatalog.text("pile.stock", language)
+        case "Waste": return StringCatalog.text("pile.waste", language)
+        case "Discard": return StringCatalog.text("pile.discard", language)
+        case "Reserve": return StringCatalog.text("pile.reserve", language)
+        case "Row": return StringCatalog.text("pile.row", language)
+        default: break
+        }
+        if let number = integer(after: "Column ", in: label) {
+            return StringCatalog.format("pile.column", language, number)
+        }
+        if let number = integer(after: "Free Cell ", in: label) {
+            return StringCatalog.format("pile.freeCell", language, number)
+        }
+        if let number = integer(after: "Pyramid ", in: label) {
+            return StringCatalog.format("pile.pyramid", language, number)
+        }
+        if let number = integer(after: "Peak ", in: label) {
+            return StringCatalog.format("pile.peak", language, number)
+        }
+        if label.hasPrefix("Foundation ") {
+            let rest = String(label.dropFirst("Foundation ".count))
+            if let suit = Suit.allCases.first(where: { $0.name == rest }) {
+                return StringCatalog.format("pile.foundationSuit", language, suit.localizedName(language))
+            }
+            if let number = Int(rest) {
+                return StringCatalog.format("pile.foundation", language, number)
+            }
+        }
+        return label
+    }
+
+    private static func integer(after prefix: String, in label: String) -> Int? {
+        guard label.hasPrefix(prefix) else { return nil }
+        return Int(label.dropFirst(prefix.count))
+    }
+}

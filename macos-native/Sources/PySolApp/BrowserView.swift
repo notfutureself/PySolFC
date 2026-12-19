@@ -7,20 +7,20 @@ struct GameBrowser: View {
     var body: some View {
         VStack(spacing: 0) {
             Toggle(isOn: $model.favoritesOnly) {
-                Label("Favorites", systemImage: model.favoritesOnly ? "star.fill" : "star")
+                Label(model.text("browser.favorites"), systemImage: model.favoritesOnly ? "star.fill" : "star")
             }
             .toggleStyle(.button)
             .padding(10)
             if model.visibleGames.isEmpty {
                 ContentUnavailableView(
-                    model.favoritesOnly ? "No favorites" : "No matches",
+                    model.favoritesOnly ? model.text("browser.noFavorites") : model.text("browser.noMatches"),
                     systemImage: model.favoritesOnly ? "star" : "magnifyingglass",
-                    description: Text(model.favoritesOnly ? "Star a game to keep it here." : "Try another name.")
+                    description: Text(model.favoritesOnly ? model.text("browser.noFavoritesDetail") : model.text("browser.noMatchesDetail"))
                 )
             } else {
                 List {
                     ForEach(model.visibleCategories, id: \.self) { category in
-                        Section(category) {
+                        Section(model.categoryTitle(category)) {
                             ForEach(model.games(in: category)) { meta in
                                 GameRow(model: model, meta: meta)
                             }
@@ -29,9 +29,23 @@ struct GameBrowser: View {
                 }
                 .listStyle(.sidebar)
             }
+            Picker(model.text("language.menu"), selection: languageBinding) {
+                ForEach(AppLanguage.allCases, id: \.self) { language in
+                    Text(model.languageTitle(language)).tag(language)
+                }
+            }
+            .pickerStyle(.menu)
+            .padding(10)
         }
-        .navigationTitle("PySol Native")
-        .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search games")
+        .navigationTitle(model.text("app.title"))
+        .searchable(text: $model.searchText, placement: .sidebar, prompt: model.text("browser.search"))
+    }
+
+    private var languageBinding: Binding<AppLanguage> {
+        Binding(
+            get: { model.profile.language },
+            set: { model.setLanguage($0) }
+        )
     }
 }
 
@@ -42,9 +56,9 @@ private struct GameRow: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(meta.name)
+                Text(model.gameTitle(meta))
                     .foregroundStyle(.primary)
-                Text(meta.difficulty.label)
+                Text(model.difficultyTitle(meta.difficulty))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -56,7 +70,7 @@ private struct GameRow: View {
                     .foregroundStyle(model.profile.isFavorite(meta.id) ? Color.yellow : Color.secondary)
             }
             .buttonStyle(.borderless)
-            .help(model.profile.isFavorite(meta.id) ? "Remove favorite" : "Add favorite")
+            .help(model.profile.isFavorite(meta.id) ? model.text("favorite.remove") : model.text("favorite.add"))
         }
         .contentShape(Rectangle())
         .padding(.vertical, 2)
@@ -67,9 +81,9 @@ private struct GameRow: View {
         )
         .onTapGesture { model.selectGame(meta.id) }
         .contextMenu {
-            Button("Play") { model.selectGame(meta.id) }
-            Button("Rules") { model.presentRules(for: meta.id) }
-            Button(model.profile.isFavorite(meta.id) ? "Remove Favorite" : "Add Favorite") {
+            Button(model.text("menu.play")) { model.selectGame(meta.id) }
+            Button(model.text("menu.rules")) { model.presentRules(for: meta.id) }
+            Button(model.profile.isFavorite(meta.id) ? model.text("menu.removeFavorite") : model.text("menu.addFavorite")) {
                 model.toggleFavorite(meta.id)
             }
         }
@@ -77,19 +91,20 @@ private struct GameRow: View {
 }
 
 struct RulesPopover: View {
+    var model: AppModel
     var meta: GameMetadata
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(meta.name)
+            Text(model.gameTitle(meta))
                 .font(.title3.weight(.semibold))
-            Text("\(meta.category) · \(meta.difficulty.label)")
+            Text("\(model.categoryTitle(meta.category)) · \(model.difficultyTitle(meta.difficulty))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(meta.rulesSummary)
+            Text(model.rulesText(meta))
                 .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("A deal number always deals the same cards in this app.")
+            Text(model.text("rules.sameDeal"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -106,7 +121,7 @@ struct StatsSheet: View {
             let stats = model.profile.stats(for: meta.id)
             return StatRow(
                 id: meta.id,
-                name: meta.name,
+                name: model.gameTitle(meta),
                 played: stats.played,
                 won: stats.won,
                 rate: stats.played == 0 ? "—" : String(format: "%.0f%%", stats.winRate * 100),
@@ -121,18 +136,18 @@ struct StatsSheet: View {
     var body: some View {
         NavigationStack {
             Table(rows) {
-                TableColumn("Game", value: \.name)
-                TableColumn("Played") { row in Text("\(row.played)") }
-                TableColumn("Won") { row in Text("\(row.won)") }
-                TableColumn("Win rate", value: \.rate)
-                TableColumn("Best time", value: \.bestTime)
-                TableColumn("Fewest moves", value: \.fewest)
-                TableColumn("Streak", value: \.streak)
-                TableColumn("Best streak", value: \.bestStreak)
+                TableColumn(model.text("stats.game"), value: \.name)
+                TableColumn(model.text("stats.played")) { row in Text("\(row.played)") }
+                TableColumn(model.text("stats.won")) { row in Text("\(row.won)") }
+                TableColumn(model.text("stats.winRate"), value: \.rate)
+                TableColumn(model.text("stats.bestTime"), value: \.bestTime)
+                TableColumn(model.text("stats.fewestMoves"), value: \.fewest)
+                TableColumn(model.text("stats.streak"), value: \.streak)
+                TableColumn(model.text("stats.bestStreak"), value: \.bestStreak)
             }
-            .navigationTitle("Statistics")
+            .navigationTitle(model.text("stats.title"))
             .toolbar {
-                Button("Done") { model.showStats = false }
+                Button(model.text("stats.done")) { model.showStats = false }
                     .keyboardShortcut(.cancelAction)
             }
         }

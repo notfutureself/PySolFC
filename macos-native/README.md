@@ -42,7 +42,11 @@ The bundle is ad-hoc signed so Finder can launch it. `PySolNative.app` is a buil
 
 ## Saves
 
-While you play, the app writes `profile.json` and `current-game.json` under Application Support, in a `PySolNative` directory for the current user. The profile holds statistics, favorites, and the last deal number of each game.
+While you play, the app writes `profile.json` and `current-game.json` under Application Support, in a `PySolNative` directory for the current user. The profile holds statistics, favorites, the last deal number of each game, and the interface language.
+
+## Language
+
+The app ships two languages: English and Brazilian Portuguese. The Game menu and the bottom of the sidebar offer System Default, English, and Português do Brasil. The choice is stored as `language` in `profile.json` (`system`, `en`, or `pt-BR`). System Default uses the first preferred language that this app supports. Any Portuguese region uses Brazilian Portuguese. Any other language uses English. Older profiles without `language` open as System Default.
 
 ## Games
 
