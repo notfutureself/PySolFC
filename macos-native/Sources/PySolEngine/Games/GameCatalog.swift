@@ -43,6 +43,10 @@ public struct PlayableGame: SolitaireGame {
 
     public func proposedMoves() -> [Move] { game.proposedMoves() }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        game.canPickUp(pile: pile, at: index)
+    }
+
     public mutating func performProposed(_ move: Move) {
         game.performProposed(move)
     }

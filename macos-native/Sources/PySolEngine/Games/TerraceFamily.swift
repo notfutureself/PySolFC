@@ -189,6 +189,13 @@ public struct TerraceGame: SolitaireGame {
         }
     }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        guard playableSources().contains(pile), state.piles.indices.contains(pile) else { return false }
+        let cards = state.piles[pile].cards
+        guard cards.indices.contains(index), index == cards.count - 1 else { return false }
+        return cards[index].faceUp
+    }
+
     public func isWonState() -> Bool {
         layout.foundations.allSatisfy { state.piles[$0].cards.count == 13 }
     }

@@ -12,6 +12,7 @@ struct CardSelection: Equatable {
 struct DragSession: Equatable {
     var pile: Int
     var anchorIndex: Int
+    var count: Int
     var translation: CGSize
 }
 
@@ -21,6 +22,7 @@ final class AppModel {
     private let store: GameStore
     private var clock: Task<Void, Never>?
     private var clickTask: Task<Void, Never>?
+    private var pendingHit: TableHit?
     private var hintTask: Task<Void, Never>?
     private var replayTask: Task<Void, Never>?
     private var lastDragEnded: Date?
@@ -46,6 +48,13 @@ final class AppModel {
     var drag: DragSession?
     var legalMoves: [Move] = []
     var isReplaying = false
+    private var settleOffsets: [Int: CGSize] = [:]
+    private var settleGeneration = 0
+    private var raisedUntil: [Int: Date] = [:]
+    private var raiseTask: Task<Void, Never>?
+
+    private static let flight = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    private static let settle = Animation.spring(response: 0.24, dampingFraction: 0.9)
 
     init() {
         let store = GameStore(directory: GameStore.applicationSupportDirectory())
@@ -234,20 +243,26 @@ final class AppModel {
         guard !isReplaying else { return }
         closeDeal()
         let number = game.state.dealNumber + 1
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        let before = TableGeometry.build(game: game)
+        clearMotion()
+        withAnimation(Self.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
     }
 
     func restartDeal() {
         guard !isReplaying else { return }
         closeDeal()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        let before = TableGeometry.build(game: game)
+        clearMotion()
+        withAnimation(Self.flight) {
             game.restartDeal()
         }
         beginFreshDeal()
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
     }
 
     func commitDealField() {
@@ -257,11 +272,14 @@ final class AppModel {
             return
         }
         closeDeal()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        let before = TableGeometry.build(game: game)
+        clearMotion()
+        withAnimation(Self.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
     }
 
     func surpriseMe() {
@@ -299,26 +317,29 @@ final class AppModel {
     func undo() {
         guard canUndo else { return }
         cancelReplay()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        let before = TableGeometry.build(game: game)
+        clearMotion()
+        withAnimation(Self.flight) {
             _ = game.undo()
         }
         selection = nil
         clearHint()
-        drag = nil
         reloadMoves()
         persist()
         play("undo")
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
     }
 
     func redo() {
         guard canRedo else { return }
         cancelReplay()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        let before = TableGeometry.build(game: game)
+        clearMotion()
+        withAnimation(Self.flight) {
             _ = game.redo()
         }
         selection = nil
         clearHint()
-        drag = nil
         reloadMoves()
         let wonBefore = game.state.won
         finishIfWon()
@@ -326,6 +347,7 @@ final class AppModel {
         if !wonBefore {
             play("redo")
         }
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
     }
 
     func showHint() {
@@ -390,57 +412,138 @@ final class AppModel {
         _ = apply(Move(action: .stockDeal, label: "Deal"))
     }
 
+    /// Stock and talon deals run on the first click. A paired `onTapGesture(count: 2)`
+    /// would make SwiftUI wait out the double-click interval before that click.
+    func dealsImmediately(_ hit: TableHit) -> Bool {
+        guard isTalon(hit) else { return false }
+        guard case .card(let frame) = hit else { return true }
+        let candidate = CardSelection(pile: frame.pile, index: frame.index, count: max(frame.count, 1))
+        return matchingMoves(candidate).isEmpty
+    }
+
+    func performClick(_ hit: TableHit?) {
+        if let lastDragEnded, Date().timeIntervalSince(lastDragEnded) < 0.25 { return }
+        cancelPendingClick()
+        handleClick(hit)
+    }
+
+    private func cancelPendingClick() {
+        clickTask?.cancel()
+        clickTask = nil
+        pendingHit = nil
+    }
+
+    /// One tap recognizer for every card. Stock deals run immediately. Other taps wait
+    /// through the system double-click interval so a second tap can auto-move instead.
+    func receiveTap(_ hit: TableHit) {
+        if dealsImmediately(hit) {
+            performClick(hit)
+            return
+        }
+        if let lastDragEnded, Date().timeIntervalSince(lastDragEnded) < 0.25 { return }
+        if let pendingHit, clickTask != nil, sameTap(pendingHit, hit) {
+            cancelPendingClick()
+            doubleClick(hit)
+            return
+        }
+        scheduleClick(hit)
+    }
+
     func scheduleClick(_ hit: TableHit?) {
+        if let hit, dealsImmediately(hit) {
+            performClick(hit)
+            return
+        }
         if let lastDragEnded, Date().timeIntervalSince(lastDragEnded) < 0.25 { return }
         clickTask?.cancel()
+        pendingHit = hit
         clickTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
             guard let self, !Task.isCancelled else { return }
+            self.pendingHit = nil
+            self.clickTask = nil
             self.handleClick(hit)
         }
     }
 
     func doubleClick(_ hit: TableHit) {
-        clickTask?.cancel()
+        cancelPendingClick()
         guard !isReplaying, !game.state.won else { return }
         guard let move = preferredDoubleClick(hit), game.isLegal(move) else { return }
         _ = apply(move)
     }
 
+    private func sameTap(_ lhs: TableHit, _ rhs: TableHit) -> Bool {
+        switch (lhs, rhs) {
+        case (.card(let left), .card(let right)):
+            return left.cardID == right.cardID && left.pile == right.pile && left.index == right.index
+        case (.slot(let left), .slot(let right)):
+            return left.pile == right.pile
+        default:
+            return false
+        }
+    }
+
+    func canDrag(_ frame: CardFrame) -> Bool {
+        guard !isReplaying, !game.state.won else { return false }
+        return game.canPickUp(pile: frame.pile, at: frame.index)
+    }
+
     func updateDrag(frame: CardFrame, translation: CGSize) {
-        guard !isReplaying, !game.state.won else { return }
-        clickTask?.cancel()
+        guard canDrag(frame) else { return }
+        cancelPendingClick()
         let candidate = CardSelection(pile: frame.pile, index: frame.index, count: frame.count)
-        guard !matchingMoves(candidate).isEmpty else { return }
-        if drag == nil {
-            drag = DragSession(pile: frame.pile, anchorIndex: frame.index, translation: translation)
-            selection = candidate
-        } else if drag?.pile == frame.pile && drag?.anchorIndex == frame.index {
-            drag?.translation = translation
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if drag == nil {
+                drag = DragSession(pile: frame.pile, anchorIndex: frame.index, count: frame.count, translation: translation)
+                selection = candidate
+            } else if drag?.pile == frame.pile && drag?.anchorIndex == frame.index {
+                drag?.translation = translation
+            }
         }
     }
 
     func endDrag(at location: CGPoint) {
         lastDragEnded = Date()
-        clickTask?.cancel()
+        cancelPendingClick()
         guard let drag else { return }
-        let current = CardSelection(pile: drag.pile, index: drag.anchorIndex, count: suffixCount(pile: drag.pile, index: drag.anchorIndex))
-        self.drag = nil
-        guard !isReplaying, !game.state.won else { return }
-        guard let hit = TableGeometry.build(game: game).hit(location, slop: 16) else { return }
-        if let move = move(from: current, to: hit) {
-            _ = apply(move)
+        let before = TableGeometry.build(game: game)
+        let moving = before.cards.filter { lifts($0, drag) }
+        let current = CardSelection(pile: drag.pile, index: drag.anchorIndex, count: drag.count)
+        if !isReplaying, !game.state.won, let hit = before.hit(location, slop: 16), let move = move(from: current, to: hit) {
+            var visuals: [Int: CGPoint] = [:]
+            for card in moving {
+                visuals[card.cardID] = CGPoint(
+                    x: card.rect.midX + drag.translation.width,
+                    y: card.rect.midY + drag.translation.height
+                )
+            }
+            if commitDrag(move, visuals: visuals) {
+                return
+            }
         }
+        returnHome(ids: Set(moving.map(\.cardID)), selection: current)
     }
 
-    func dragOffset(for frame: CardFrame) -> CGSize {
-        guard let drag, drag.pile == frame.pile, frame.index >= drag.anchorIndex else { return .zero }
-        return drag.translation
+    func presentationOffset(for frame: CardFrame) -> CGSize {
+        if let drag, lifts(frame, drag) {
+            return drag.translation
+        }
+        return settleOffsets[frame.cardID] ?? .zero
+    }
+
+    func stackOrder(for frame: CardFrame) -> Double {
+        if isLifted(frame) || raisedUntil[frame.cardID] != nil {
+            return 10_000 + frame.z
+        }
+        return frame.z
     }
 
     func isLifted(_ frame: CardFrame) -> Bool {
-        guard let drag, drag.pile == frame.pile else { return false }
-        return frame.index >= drag.anchorIndex
+        if let drag, lifts(frame, drag) { return true }
+        return settleOffsets[frame.cardID] != nil
     }
 
     func isSelected(pile: Int, index: Int) -> Bool {
@@ -564,7 +667,7 @@ final class AppModel {
         elapsed = 0
         resultRecorded = false
         selection = nil
-        drag = nil
+        clearMotion()
         clearHint()
         dealField = String(game.state.dealNumber)
         rulesTarget = game.metadata.id
@@ -601,22 +704,137 @@ final class AppModel {
 
     @discardableResult
     private func apply(_ move: Move) -> Bool {
+        let before = TableGeometry.build(game: game)
+        settleGeneration += 1
         var played = false
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        withAnimation(Self.flight) {
             played = game.apply(move)
+            if played {
+                drag = nil
+                settleOffsets = [:]
+            }
         }
         guard played else { return false }
+        recordApplied(move)
+        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        return true
+    }
+
+    /// Drop a drag on a legal pile without replaying the flight from the source.
+    /// The cards keep the release position for one frame, then ease into the slot.
+    private func commitDrag(_ move: Move, visuals: [Int: CGPoint]) -> Bool {
+        settleGeneration += 1
+        let generation = settleGeneration
+        var played = false
+        var offsets: [Int: CGSize] = [:]
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            played = game.apply(move)
+            guard played else { return }
+            let after = TableGeometry.build(game: game)
+            for card in after.cards {
+                guard let visual = visuals[card.cardID] else { continue }
+                let dx = visual.x - card.rect.midX
+                let dy = visual.y - card.rect.midY
+                if abs(dx) > 0.5 || abs(dy) > 0.5 {
+                    offsets[card.cardID] = CGSize(width: dx, height: dy)
+                }
+            }
+            drag = nil
+            settleOffsets = offsets
+            selection = nil
+        }
+        guard played else { return false }
+        recordApplied(move)
+        raise(Set(visuals.keys))
+        guard generation == settleGeneration, !settleOffsets.isEmpty else { return true }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(32))
+            guard let self, generation == self.settleGeneration, !self.settleOffsets.isEmpty else { return }
+            withAnimation(Self.settle) {
+                guard generation == self.settleGeneration else { return }
+                self.settleOffsets = [:]
+            }
+        }
+        return true
+    }
+
+    private func returnHome(ids: Set<Int>, selection: CardSelection) {
+        raise(ids)
+        let keepSelection = !matchingMoves(selection).isEmpty
+        withAnimation(Self.flight) {
+            drag = nil
+            if !keepSelection {
+                self.selection = nil
+            }
+        }
+    }
+
+    private func recordApplied(_ move: Move) {
         selection = nil
-        drag = nil
         clearHint()
         reloadMoves()
-        let wonBefore = game.state.won
-        if !wonBefore {
+        if !game.state.won {
             noteMove(move)
         }
         finishIfWon()
         persist()
-        return true
+    }
+
+    private func lifts(_ frame: CardFrame, _ drag: DragSession) -> Bool {
+        frame.pile == drag.pile && frame.index >= drag.anchorIndex && frame.index < drag.anchorIndex + drag.count
+    }
+
+    private func clearMotion() {
+        settleGeneration += 1
+        raiseTask?.cancel()
+        raiseTask = nil
+        drag = nil
+        settleOffsets = [:]
+        raisedUntil = [:]
+    }
+
+    private func movedCardIDs(from before: TableGeometry, to after: TableGeometry) -> Set<Int> {
+        var beforeRects: [Int: CGRect] = [:]
+        for card in before.cards {
+            beforeRects[card.cardID] = card.rect
+        }
+        var ids = Set<Int>()
+        for card in after.cards {
+            guard let old = beforeRects[card.cardID] else {
+                ids.insert(card.cardID)
+                continue
+            }
+            if abs(old.midX - card.rect.midX) > 0.5 || abs(old.midY - card.rect.midY) > 0.5 {
+                ids.insert(card.cardID)
+            }
+        }
+        return ids
+    }
+
+    private func raise(_ ids: Set<Int>) {
+        guard !ids.isEmpty else { return }
+        let until = Date().addingTimeInterval(0.58)
+        for id in ids {
+            raisedUntil[id] = until
+        }
+        armRaiseSweep()
+    }
+
+    private func armRaiseSweep() {
+        raiseTask?.cancel()
+        guard let soonest = raisedUntil.values.min() else { return }
+        let delay = max(0.02, soonest.timeIntervalSinceNow)
+        raiseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            let now = Date()
+            self.raisedUntil = self.raisedUntil.filter { $0.value > now }
+            if !self.raisedUntil.isEmpty {
+                self.armRaiseSweep()
+            }
+        }
     }
 
     private func noteMove(_ move: Move) {
@@ -783,11 +1001,6 @@ final class AppModel {
         guard pilesContain(pile) else { return false }
         guard let index else { return true }
         return index == game.state.piles[pile].cards.count - 1
-    }
-
-    private func suffixCount(pile: Int, index: Int) -> Int {
-        guard pilesContain(pile) else { return 1 }
-        return max(1, game.state.piles[pile].cards.count - index)
     }
 
     private func pilesContain(_ index: Int) -> Bool {

@@ -239,9 +239,15 @@ Ten games follow `pysollib/games/grandfathersclock.py`, `sultan.py`, `osmosis.py
 
 Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium, Open Peek, British Constitution, and the other sultan and osmosis specials.
 
+### Table feel — stock click, free drag, and flight order
+
+- Clicking the stock or an empty talon deals on that tap. The table no longer uses a double-tap recognizer, which held every single click for the system double-click interval. A second tap on any other card still auto-moves; that wait now lives in the model.
+- `SolitaireGame.canPickUp` decides which face-up card or run may be lifted, including a run that currently has nowhere to go. Pickup follows each pile's own rules (tableau runs, Yukon suffixes, FreeCell sequences, free Pyramid and TriPeaks cards, Accordion row cards, Golf tops, Terrace sources). An illegal drop animates home and does not change the position. A legal drop settles into the destination. Click, double-click, dealing, undo, and redo still fly across the table.
+- A card or stack that is flying or settling draws above every other pile.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 96 tests, 0 failures (Swift Testing), about 13.2 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 107 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game. `PickupTests` covers the lift rules above.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`, with no `x86_64` slice.
 - 220 games registered (173 tableau games and 47 specialty games).

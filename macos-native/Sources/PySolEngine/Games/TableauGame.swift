@@ -385,6 +385,13 @@ extension TableauGame {
         layout.tableau + layout.freeCells + layout.foundations
     }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        guard state.piles.indices.contains(pile) else { return false }
+        let model = state.piles[pile]
+        guard model.cards.indices.contains(index) else { return false }
+        return movableCounts(model).contains(model.cards.count - index)
+    }
+
     private func movableCounts(_ pile: Pile) -> [Int] {
         switch pile.kind {
         case .waste, .freeCell, .reserve:

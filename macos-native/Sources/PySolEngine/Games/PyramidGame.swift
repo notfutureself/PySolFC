@@ -172,6 +172,13 @@ public struct PyramidGame: SolitaireGame {
         return (row, index - start)
     }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        guard state.piles.indices.contains(pile) else { return false }
+        let cards = state.piles[pile].cards
+        guard cards.indices.contains(index), index == cards.count - 1 else { return false }
+        return isFree(pile)
+    }
+
     public func isFree(_ pile: Int) -> Bool {
         guard state.piles.indices.contains(pile), state.piles[pile].top?.faceUp == true else { return false }
         if pile == Self.talonIndex || pile == Self.wasteIndex {

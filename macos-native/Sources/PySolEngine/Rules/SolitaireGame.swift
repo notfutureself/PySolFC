@@ -28,6 +28,11 @@ public protocol SolitaireGame {
     /// suit removal, Canfield reserve fills). Checkpoints are nil.
     func proposedMoves() -> [Move]
 
+    /// Whether the player may lift the suffix that starts at `index`.
+    /// True even when no pile can take those cards. Face-down cards, the stock,
+    /// and a run the rules will not let you lift return false.
+    func canPickUp(pile: Int, at index: Int) -> Bool
+
     /// Apply `move` to `state`. History, move count, and the won flag are filled by `apply`.
     mutating func performProposed(_ move: Move)
 
@@ -127,6 +132,16 @@ extension SolitaireGame {
             return from == pile && count == 1 && layout.foundations.contains(to)
         }
         .max { $0.hintScore < $1.hintScore }
+    }
+
+    /// Top face-up card of a pile the player can move, other than the stock or a foundation.
+    /// Games that lift a run, a buried face-up card, or a covered card override this.
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        guard state.piles.indices.contains(pile) else { return false }
+        let model = state.piles[pile]
+        guard model.kind != .talon, model.kind != .foundation else { return false }
+        guard model.cards.indices.contains(index), index == model.cards.count - 1 else { return false }
+        return model.cards[index].faceUp
     }
 
     public func destinations(from pile: Int, count: Int) -> [Int] {

@@ -143,6 +143,13 @@ public struct TriPeaksGame: SolitaireGame {
         layout.special.allSatisfy { state.piles[$0].cards.isEmpty }
     }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        guard state.piles.indices.contains(pile) else { return false }
+        let cards = state.piles[pile].cards
+        guard cards.indices.contains(index), index == cards.count - 1 else { return false }
+        return isFree(pile)
+    }
+
     public func isFree(_ pile: Int) -> Bool {
         let index = pile - Self.peakStart
         guard (0..<Self.peakCount).contains(index), state.piles[pile].top != nil else { return false }

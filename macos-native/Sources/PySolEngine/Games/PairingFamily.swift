@@ -62,6 +62,10 @@ public struct GizaGame: SolitaireGame {
         recomputeScore()
     }
 
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        PairingDeal.canPickPyramidOrReserve(pile: pile, index: index, state: state, reserves: layout.reserves)
+    }
+
     public func isWonState() -> Bool {
         state.piles[PyramidGame.foundationIndex].cards.count == 52
     }
@@ -176,6 +180,10 @@ public struct ApophisGame: SolitaireGame {
             PairingDeal.performPyramid(move, state: &state, foundation: PyramidGame.foundationIndex)
             recomputeScore()
         }
+    }
+
+    public func canPickUp(pile: Int, at index: Int) -> Bool {
+        PairingDeal.canPickPyramidOrReserve(pile: pile, index: index, state: state, reserves: layout.reserves)
     }
 
     public func isWonState() -> Bool {
@@ -887,6 +895,14 @@ enum PairingDeal {
             piles.append(Pile(id: piles.count, kind: .reserve, label: "Reserve \(index + 1)"))
         }
         return piles
+    }
+
+    static func canPickPyramidOrReserve(pile: Int, index: Int, state: GameState, reserves: [Int]) -> Bool {
+        guard state.piles.indices.contains(pile) else { return false }
+        let cards = state.piles[pile].cards
+        guard cards.indices.contains(index), cards[index].faceUp, index == cards.count - 1 else { return false }
+        if reserves.contains(pile) { return true }
+        return pyramidFree(pile, state: state)
     }
 
     static func pyramidFree(_ pile: Int, state: GameState) -> Bool {

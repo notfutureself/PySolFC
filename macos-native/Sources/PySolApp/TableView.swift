@@ -146,40 +146,15 @@ private struct TableCanvas: View {
         return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
                 .frame(width: geometry.size.width, height: geometry.size.height)
-                .onTapGesture { model.scheduleClick(nil) }
+                .onTapGesture { model.performClick(nil) }
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), piles[slot.pile].cards.isEmpty {
-                    EmptySlot(
-                        symbol: model.placeholder(for: slot),
-                        highlighted: model.isDestination(pile: slot.pile, index: nil) || model.isHinted(pile: slot.pile, index: nil)
-                    )
-                    .frame(width: slot.rect.width, height: min(slot.rect.height, CardMetrics.height))
-                    .position(x: slot.rect.midX, y: slot.rect.minY + CardMetrics.height / 2)
-                    .zIndex(slot.z)
-                    .onTapGesture(count: 2) { model.doubleClick(.slot(slot)) }
-                    .onTapGesture(count: 1) { model.scheduleClick(.slot(slot)) }
+                    slotView(slot)
                 }
             }
             ForEach(geometry.cards) { frame in
                 if let card = model.card(at: frame) {
-                    let lifted = model.isLifted(frame)
-                    CardChrome(
-                        card: card,
-                        theme: model.theme,
-                        language: model.catalogLanguage,
-                        faceImage: model.faceImage(for: card),
-                        backImage: model.backImage(),
-                        selected: model.isSelected(pile: frame.pile, index: frame.index),
-                        hinted: model.isHinted(pile: frame.pile, index: frame.index),
-                        destination: model.isDestination(pile: frame.pile, index: frame.index),
-                        lifted: lifted
-                    )
-                    .position(x: frame.rect.midX, y: frame.rect.midY)
-                    .offset(model.dragOffset(for: frame))
-                    .zIndex(lifted ? 1_000 + frame.z : frame.z)
-                    .onTapGesture(count: 2) { model.doubleClick(.card(frame)) }
-                    .onTapGesture(count: 1) { model.scheduleClick(.card(frame)) }
-                    .highPriorityGesture(dragGesture(frame))
+                    cardView(card, frame: frame)
                 }
             }
             ForEach(geometry.slots) { slot in
@@ -198,8 +173,46 @@ private struct TableCanvas: View {
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
     }
 
+    /// Every card uses the same gesture stack so a deal can animate the view from the stock
+    /// to the waste. There is no double-tap recognizer: that waits ~250–300ms before a
+    /// single click. The stock deals inside `receiveTap` before that wait.
+    @ViewBuilder
+    private func slotView(_ slot: SlotFrame) -> some View {
+        let hit = TableHit.slot(slot)
+        EmptySlot(
+            symbol: model.placeholder(for: slot),
+            highlighted: model.isDestination(pile: slot.pile, index: nil) || model.isHinted(pile: slot.pile, index: nil)
+        )
+        .frame(width: slot.rect.width, height: min(slot.rect.height, CardMetrics.height))
+        .position(x: slot.rect.midX, y: slot.rect.minY + CardMetrics.height / 2)
+        .zIndex(slot.z)
+        .onTapGesture { model.receiveTap(hit) }
+    }
+
+    @ViewBuilder
+    private func cardView(_ card: Card, frame: CardFrame) -> some View {
+        let hit = TableHit.card(frame)
+        CardChrome(
+            card: card,
+            theme: model.theme,
+            language: model.catalogLanguage,
+            faceImage: model.faceImage(for: card),
+            backImage: model.backImage(),
+            selected: model.isSelected(pile: frame.pile, index: frame.index),
+            hinted: model.isHinted(pile: frame.pile, index: frame.index),
+            destination: model.isDestination(pile: frame.pile, index: frame.index),
+            lifted: model.isLifted(frame)
+        )
+        .position(x: frame.rect.midX, y: frame.rect.midY)
+        .offset(model.presentationOffset(for: frame))
+        .zIndex(model.stackOrder(for: frame))
+        .onTapGesture { model.receiveTap(hit) }
+        .highPriorityGesture(dragGesture(frame))
+    }
+
     private func dragGesture(_ frame: CardFrame) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named("table"))
+        // A card that cannot be lifted keeps a huge minimum so a shaky click still deals.
+        DragGesture(minimumDistance: model.canDrag(frame) ? 6 : 10_000, coordinateSpace: .named("table"))
             .onChanged { value in
                 model.updateDrag(frame: frame, translation: value.translation)
             }
