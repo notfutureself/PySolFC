@@ -37,6 +37,15 @@ public struct TableauGame: SolitaireGame {
         }
 
         var openingBase: Rank?
+        switch spec.foundationBase {
+        case .ace, .nextStockCard:
+            break
+        case .dealt(let rank):
+            TableauDealing.placeBases(rank, deck: &deck, piles: &piles, foundations: map.foundations)
+            openingBase = rank
+        case .required(let rank):
+            openingBase = rank
+        }
         switch spec.deal {
         case .klondike, .klondikeFaceUp:
             let buriedFaceUp = spec.deal == .klondikeFaceUp
@@ -144,7 +153,8 @@ public struct TableauGame: SolitaireGame {
                 deck: &deck,
                 piles: &piles,
                 tableau: map.tableau,
-                reserves: map.reserves
+                reserves: map.reserves,
+                freeCells: map.freeCells
             )
         case .spider:
             for _ in 0..<4 {
@@ -215,6 +225,9 @@ public struct TableauGame: SolitaireGame {
         TableauDealing.park(deck, into: &state, talon: map.talon.first)
         if spec.stock == .waste && spec.hasWaste && spec.drawCount > 0 {
             dealOpeningWaste()
+        }
+        if spec.foundationBase == .nextStockCard {
+            placeNextStockBase()
         }
         recomputeScore()
     }
@@ -289,6 +302,7 @@ public struct TableauGame: SolitaireGame {
             moveCards(from: from, to: to, count: count)
             flipTopIfNeeded(from)
             fillEmptiesFromReserve()
+            fillEmptyColumnFromWaste(from)
             removeCompletedSuits()
             recomputeScore()
         default:
@@ -418,7 +432,8 @@ extension TableauGame {
                 bottom,
                 onto: destination,
                 base: state.baseRank,
-                wrap: spec.wrap
+                wrap: spec.wrap,
+                match: spec.foundationBuild == .alternateColor ? .alternateColor : .sameSuit
             )
         case .freeCell:
             return destination.cards.isEmpty && moving.count == 1
@@ -471,6 +486,7 @@ extension TableauGame {
             case .none: return false
             case .any: return true
             case .kings: return bottom.rank == .king
+            case .waste: return source.kind == .waste
             case .belowBase:
                 guard let base = state.baseRank, let needed = base.predecessor(wrap: true) else { return false }
                 return bottom.rank == needed
@@ -569,6 +585,39 @@ extension TableauGame {
         if !state.piles[pile].cards[last].faceUp {
             state.piles[pile].cards[last].faceUp = true
         }
+    }
+
+    /// Courtyard and Congress refill the column that just became empty. The stock is not recycled to do it.
+    private mutating func fillEmptyColumnFromWaste(_ column: Int) {
+        guard spec.fillEmptyFromWaste, layout.tableau.contains(column), state.piles[column].cards.isEmpty else { return }
+        guard let waste = layout.waste.first else { return }
+        if state.piles[waste].cards.isEmpty {
+            guard let talon = layout.talon.first, !state.piles[talon].cards.isEmpty else { return }
+            let count = min(max(spec.drawCount, 1), state.piles[talon].cards.count)
+            for _ in 0..<count {
+                var card = state.piles[talon].cards.removeLast()
+                card.faceUp = true
+                state.piles[waste].cards.append(card)
+            }
+        }
+        guard !state.piles[waste].cards.isEmpty else { return }
+        moveCards(from: waste, to: column, count: 1)
+    }
+
+    private mutating func placeNextStockBase() {
+        guard let talon = layout.talon.first, !state.piles[talon].cards.isEmpty else { return }
+        var card = state.piles[talon].cards.removeLast()
+        card.faceUp = true
+        guard let slot = layout.foundations.first(where: { foundation in
+            state.piles[foundation].cards.isEmpty
+                && (state.piles[foundation].suit == nil || state.piles[foundation].suit == card.suit)
+        }) else {
+            card.faceUp = false
+            state.piles[talon].cards.append(card)
+            return
+        }
+        state.baseRank = card.rank
+        state.piles[slot].cards.append(card)
     }
 
     private mutating func fillEmptiesFromReserve() {
@@ -690,7 +739,8 @@ enum TableauDealing {
         deck: inout [Card],
         piles: inout [Pile],
         tableau: [Int],
-        reserves: [Int]
+        reserves: [Int],
+        freeCells: [Int] = []
     ) {
         func draw(faceUp: Bool) -> Card? {
             guard !deck.isEmpty else { return nil }
@@ -721,8 +771,35 @@ enum TableauDealing {
                     guard let card = draw(faceUp: step.faceUp) else { return }
                     piles[reserves[index]].cards.append(card)
                 }
+            case .freeCell(let index):
+                guard freeCells.indices.contains(index) else { continue }
+                for _ in 0..<max(step.times, 1) {
+                    guard let card = draw(faceUp: step.faceUp) else { return }
+                    piles[freeCells[index]].cards.append(card)
+                }
             }
         }
+    }
+
+    /// Pull every card of `rank` out of the deck and place one on each foundation, matching suit when the foundation has one.
+    static func placeBases(_ rank: Rank, deck: inout [Card], piles: inout [Pile], foundations: [Int]) {
+        var pool: [Card] = []
+        var rest: [Card] = []
+        for card in deck {
+            if card.rank == rank {
+                pool.append(card)
+            } else {
+                rest.append(card)
+            }
+        }
+        for foundation in foundations {
+            let suit = piles[foundation].suit
+            guard let index = pool.firstIndex(where: { suit == nil || $0.suit == suit }) else { continue }
+            var card = pool.remove(at: index)
+            card.faceUp = true
+            piles[foundation].cards.append(card)
+        }
+        deck = rest + pool
     }
 
     static func park(_ deck: [Card], into state: inout GameState, talon: Int?) {

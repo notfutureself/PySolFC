@@ -158,13 +158,24 @@ Thirty-four games follow `pysollib/games/yukon.py`. A face-up card brings every 
 - Yukon Kings has no foundations. Four alternate-color columns, King down to Ace, win the deal.
 - Cards placed on a Yukon foundation stay, except in the Australian group and Hawaiian, where a foundation card may move back.
 
+### Forty Thieves and Napoleon family
+
+Sixty-three games follow `pysollib/games/fortythieves.py`, `diplomat.py`, `sanibel.py`, and Big Forty in `klondike.py`. English and Brazilian Portuguese names and rule summaries are in the catalog.
+
+- Josephine, Lucas, Napoleon's Square, Courtyard, Marie Rose, Malmaison, and Big Courtyard move a same-suit sequence. Busy Aces, Limited, Waning Moon, Forty and Eight, Famous Fifty, Sixty Thieves, Eighty Thieves, Express, Carnation, Thirty-Nine Steps, San Juan Hill, and Corona move one card. San Juan Hill starts the Aces on the foundations. Corona fills an empty column from the waste, and a foundation card stays.
+- Streets, Maria, Emperor, Roosevelt, and Big Streets build down by alternate color, one card at a time. Number Ten, Rank and File, Number Twelve, Triple Line, and Alternation move an alternating sequence. Red and Black and Zebra build the foundations by alternate color from the Ace. Zebra and Triple Line fill from the waste, allow one redeal, and keep foundation cards in place.
+- Indian, Napoleon's Folly, Midshipman, and Mumbai build down in any other suit. Napoleon's Exile, Double Rail, Single Rail, Triple Rail, Final Battle, Lady Palk, and Breakwater build by rank. Napoleon's Shoulder lets only the waste fill an empty column. Diplomat, Congress, Rows of Four, and Parliament move one rank card. Congress and Parliament fill from the waste.
+- Deuces and Pluto build from the Two and wrap. Quadrangle takes its base from the next stock card and wraps. Little Forty, Waterloo, Little Napoleon, and McClellan cover the same-suit sequence moves. Squadron adds three free cells. Cascade builds by alternate color with two free cells.
+- Interchange and Unlimited build down by suit onto a King. Triple Interchange uses three decks and unlimited redeals. Big Forty, Ali Baba, and Cassim are the one-deck Klondike relatives. Sanibel is the Yukon deal on ten columns, and a foundation card stays.
+- One, two, three, and four decks are all in the set. Little Forty draws three and allows three redeals. Forty and Eight, Zebra, and Triple Line allow one redeal. Rows of Four allows two.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 73 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 77 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 76 games registered.
+- 139 games registered.
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, and `yukon.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, and the larger spider deals). Next families: Forty Thieves and Napoleon, then the fan, Canfield, pairing, and specialty-deck families.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, and `fortythieves.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, and the braid Napoleon games). Next families: Fan, Beleaguered Castle, and Baker's Dozen, then Canfield, pairing, and the specialty-deck games.

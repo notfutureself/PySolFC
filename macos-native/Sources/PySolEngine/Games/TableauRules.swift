@@ -46,6 +46,69 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case yukonicPlague
     case bakersDozen
     case fortyThieves
+    case busyAces
+    case limited
+    case waningMoon
+    case fortyAndEight
+    case famousFifty
+    case sixtyThieves
+    case eightyThieves
+    case express
+    case carnation
+    case thirtyNineSteps
+    case sanJuanHill
+    case corona
+    case deuces
+    case pluto
+    case josephine
+    case lucas
+    case napoleonsSquare
+    case courtyard
+    case marieRose
+    case malmaison
+    case bigCourtyard
+    case interchange
+    case unlimited
+    case tripleInterchange
+    case streets
+    case maria
+    case emperor
+    case roosevelt
+    case bigStreets
+    case numberTen
+    case rankAndFile
+    case numberTwelve
+    case tripleLine
+    case alternation
+    case zebra
+    case redAndBlack
+    case indian
+    case napoleonsFolly
+    case midshipman
+    case mumbai
+    case napoleonsExile
+    case doubleRail
+    case singleRail
+    case tripleRail
+    case finalBattle
+    case napoleonsShoulder
+    case breakwater
+    case littleForty
+    case waterloo
+    case diplomat
+    case ladyPalk
+    case congress
+    case rowsOfFour
+    case parliament
+    case mcclellan
+    case littleNapoleon
+    case quadrangle
+    case squadron
+    case cascade
+    case bigForty
+    case aliBaba
+    case cassim
+    case sanibel
     case canfield
     case halfKlondike
     case vegasKlondike
@@ -166,6 +229,16 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "Two decks, ten columns of four face-up cards. Build down by suit, one card at a time. Any card may fill an empty column. Eight foundations build up by suit from the Ace. Draw one card. No redeal.",
                 decks: 2
             )
+        case .busyAces, .limited, .waningMoon, .fortyAndEight, .famousFifty, .sixtyThieves, .eightyThieves,
+             .express, .carnation, .thirtyNineSteps, .sanJuanHill, .corona, .deuces, .pluto, .josephine,
+             .lucas, .napoleonsSquare, .courtyard, .marieRose, .malmaison, .bigCourtyard, .interchange,
+             .unlimited, .tripleInterchange, .streets, .maria, .emperor, .roosevelt, .bigStreets, .numberTen,
+             .rankAndFile, .numberTwelve, .tripleLine, .alternation, .zebra, .redAndBlack, .indian,
+             .napoleonsFolly, .midshipman, .mumbai, .napoleonsExile, .doubleRail, .singleRail, .tripleRail,
+             .finalBattle, .napoleonsShoulder, .breakwater, .littleForty, .waterloo, .diplomat, .ladyPalk,
+             .congress, .rowsOfFour, .parliament, .mcclellan, .littleNapoleon, .quadrangle, .squadron,
+             .cascade, .bigForty, .aliBaba, .cassim, .sanibel:
+            FortyThievesFamily.metadata(self)
         case .canfield:
             GameMetadata(
                 id: "canfield",
@@ -479,6 +552,16 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .sameSuit, group: .single, empty: .any, wrap: false,
                 spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .fortyThieves
             )
+        case .busyAces, .limited, .waningMoon, .fortyAndEight, .famousFifty, .sixtyThieves, .eightyThieves,
+             .express, .carnation, .thirtyNineSteps, .sanJuanHill, .corona, .deuces, .pluto, .josephine,
+             .lucas, .napoleonsSquare, .courtyard, .marieRose, .malmaison, .bigCourtyard, .interchange,
+             .unlimited, .tripleInterchange, .streets, .maria, .emperor, .roosevelt, .bigStreets, .numberTen,
+             .rankAndFile, .numberTwelve, .tripleLine, .alternation, .zebra, .redAndBlack, .indian,
+             .napoleonsFolly, .midshipman, .mumbai, .napoleonsExile, .doubleRail, .singleRail, .tripleRail,
+             .finalBattle, .napoleonsShoulder, .breakwater, .littleForty, .waterloo, .diplomat, .ladyPalk,
+             .congress, .rowsOfFour, .parliament, .mcclellan, .littleNapoleon, .quadrangle, .squadron,
+             .cascade, .bigForty, .aliBaba, .cassim, .sanibel:
+            FortyThievesFamily.spec(self)
         case .canfield:
             TableauSpec(
                 columns: 4, freeCells: 0, reserves: 1, foundations: 4, foundationCopies: 1,
@@ -707,6 +790,7 @@ struct DealStep: Sendable, Equatable {
     enum Target: Sendable, Equatable {
         case columns(DealSpan)
         case reserve(Int)
+        case freeCell(Int)
     }
 
     var target: Target
@@ -728,12 +812,16 @@ struct DealStep: Sendable, Equatable {
     static func reserve(_ index: Int, faceUp: Bool, times: Int = 1) -> DealStep {
         DealStep(.reserve(index), faceUp: faceUp, times: times)
     }
+
+    static func freeCell(_ index: Int, faceUp: Bool, times: Int = 1) -> DealStep {
+        DealStep(.freeCell(index), faceUp: faceUp, times: times)
+    }
 }
 
 struct TableauSpec: Sendable, Equatable {
     enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit, sameColor, otherSuit }
     enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, cellRun, canfield, single, simon }
-    enum EmptyPolicy: Sendable, Equatable { case any, kings, none, belowBase }
+    enum EmptyPolicy: Sendable, Equatable { case any, kings, none, belowBase, waste }
     enum Deal: Sendable, Equatable {
         case klondike
         /// Klondike triangle with every card face up. Whitehead deals this way.
@@ -776,6 +864,18 @@ struct TableauSpec: Sendable, Equatable {
     enum RankDirection: Sendable, Equatable { case down, either }
     /// Foundations hold every card, or each occupied column is one thirteen-card run.
     enum Win: Sendable, Equatable { case foundations, sequences }
+    /// Same-suit foundations, or alternate-color foundations that accept any suit.
+    enum FoundationBuild: Sendable, Equatable { case suit, alternateColor }
+    /// What an empty foundation accepts, and whether those cards are dealt there at the start.
+    enum FoundationBase: Sendable, Equatable {
+        case ace
+        /// Every card of this rank is dealt onto the foundations before the tableau.
+        case dealt(Rank)
+        /// Empty foundations accept only this rank. The cards stay in the deal.
+        case required(Rank)
+        /// After the opening waste, the next stock card sets the base and is placed on its foundation.
+        case nextStockCard
+    }
 
     var columns: Int
     var freeCells: Int
@@ -801,6 +901,10 @@ struct TableauSpec: Sendable, Equatable {
     var decks: Int = 0
     var direction: RankDirection = .down
     var win: Win = .foundations
+    /// An emptied column takes the waste card, dealing from the stock first when the waste is empty.
+    var fillEmptyFromWaste: Bool = false
+    var foundationBuild: FoundationBuild = .suit
+    var foundationBase: FoundationBase = .ace
 
     var resolvedDecks: Int {
         if decks > 0 { return decks }
@@ -845,7 +949,9 @@ struct TableauSpec: Sendable, Equatable {
         }
         var foundationIDs: [Int] = []
         for index in 0..<foundations {
-            let suit = spiderRemove ? nil : Suit(rawValue: index / max(1, foundationCopies))
+            let suit = (spiderRemove || foundationBuild == .alternateColor)
+                ? nil
+                : Suit(rawValue: index / max(1, foundationCopies))
             let label = suit.map { "Foundation \($0.name)" } ?? "Foundation \(index + 1)"
             foundationIDs.append(add(.foundation, label, suit: suit))
         }

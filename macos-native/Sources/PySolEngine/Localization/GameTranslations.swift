@@ -7,7 +7,8 @@ struct GameTranslation: Sendable {
 
 /// Brazilian Portuguese names and rules. English display text stays on `GameMetadata`.
 enum GameTranslations {
-    static let games: [String: GameTranslation] = [
+    static let games: [String: GameTranslation] = {
+        var map: [String: GameTranslation] = [
         "klondike": GameTranslation(
             name: "Klondike paciência",
             rules: "Distribua sete colunas, com uma carta a mais em cada uma. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta do monte. O descarte pode ser virado sem limite."
@@ -312,7 +313,12 @@ enum GameTranslations {
             name: "Peste Yukônica",
             rules: "Treze cartas na reserva, e só a de cima entra em jogo. As sete colunas misturam cartas viradas para baixo e para cima. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. Não há monte."
         )
-    ]
+        ]
+        for (id, translation) in FortyThievesFamily.translations {
+            map[id] = translation
+        }
+        return map
+    }()
 
     static let categories: [String: String] = [
         "Klondike type": "estilo Klondike",
