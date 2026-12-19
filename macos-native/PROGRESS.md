@@ -41,12 +41,31 @@ swift build -c release
 - A finished win, or an abandoned deal with at least one move, counts once. Opening a deal and leaving it unmoved does not count.
 - Favorites keep insertion order. The profile stores the deal number last used for each game.
 
+### Milestone 4 — Native macOS interface
+
+- Sidebar browser with categories, search, favorites, a rules popover, and a statistics sheet.
+- Retina card faces drawn in a SwiftUI canvas: suits, indices, court frames, and patterned backs.
+- Felt themes: Classic Green, Royal Blue, Burgundy, and Slate.
+- Click to select and click to place, drag a card or a legal stack, double-click a card to a foundation (or the only legal play).
+- Toolbar and Game menu: New Deal, Restart Deal, deal number, Undo, Redo, Hint, Auto-Complete.
+- Keyboard shortcuts: Command-N, Command-R, Command-Z, Command-Shift-Z, H, and Space for the stock.
+- Move counter, pass counter, score, and a timer. A short celebration appears on a win.
+- The current deal is saved as the player plays. Statistics and favorites update through the store from milestone 3.
+
+Run the app from the package directory:
+
+```sh
+swift run --disable-sandbox PySolApp
+```
+
+Saves go in the current user's Application Support folder, inside `PySolNative` (`profile.json` and `current-game.json`).
+
 ### Latest verification
 
 - `swift test --disable-sandbox`: passed, 36 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
+- Launching the debug `PySolApp` binary starts and stays running.
 
 ## Backlog
 
-1. Milestone 4 — SwiftUI game browser, Retina card table, drag and drop, menus, keyboard shortcuts.
-2. Milestone 5 — `scripts/build-app.sh`, `PySolNative.app`, README, final verification.
+1. Milestone 5 — `scripts/build-app.sh`, `PySolNative.app`, README, final verification.
