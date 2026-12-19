@@ -326,6 +326,9 @@ enum GameTranslations {
         for (id, translation) in PairingFamily.translations {
             map[id] = translation
         }
+        for (id, translation) in HoldingPileGame.translations {
+            map[id] = translation
+        }
         return map
     }()
 
@@ -344,7 +347,9 @@ enum GameTranslations {
         "Golf type": "estilo Golf",
         "Aces Up type": "estilo Ases para cima",
         "Accordion type": "estilo Acordeão",
-        "Gypsy type": "estilo Cigana"
+        "Gypsy type": "estilo Cigana",
+        "Calculation type": "estilo Cálculo",
+        "Numerica type": "estilo Numerica"
     ]
 
     static let difficulties: [Difficulty: String] = [

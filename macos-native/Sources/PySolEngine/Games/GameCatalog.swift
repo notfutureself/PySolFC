@@ -78,7 +78,13 @@ public enum GameCatalog {
             AccordionGame.metadata(for: .relaxed),
             AccordionGame.metadata(for: .skidoo),
             AccordionGame.metadata(for: .twoDecks),
-            RoyalMarriageGame.metadata
+            RoyalMarriageGame.metadata,
+            HoldingPileGame.metadata(for: .calculation),
+            HoldingPileGame.metadata(for: .hopscotch),
+            HoldingPileGame.metadata(for: .imaginaryThirteen),
+            HoldingPileGame.metadata(for: .numerica),
+            HoldingPileGame.metadata(for: .ladyBetty),
+            HoldingPileGame.metadata(for: .numericaTwo)
         ]
     }
 
@@ -139,6 +145,18 @@ public enum GameCatalog {
             return PlayableGame(game: AccordionGame(style: .twoDecks, dealNumber: dealNumber))
         case RoyalMarriageGame.metadata.id:
             return PlayableGame(game: RoyalMarriageGame(dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .calculation).id:
+            return PlayableGame(game: HoldingPileGame(kind: .calculation, dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .hopscotch).id:
+            return PlayableGame(game: HoldingPileGame(kind: .hopscotch, dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .imaginaryThirteen).id:
+            return PlayableGame(game: HoldingPileGame(kind: .imaginaryThirteen, dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .numerica).id:
+            return PlayableGame(game: HoldingPileGame(kind: .numerica, dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .ladyBetty).id:
+            return PlayableGame(game: HoldingPileGame(kind: .ladyBetty, dealNumber: dealNumber))
+        case HoldingPileGame.metadata(for: .numericaTwo).id:
+            return PlayableGame(game: HoldingPileGame(kind: .numericaTwo, dealNumber: dealNumber))
         default:
             return nil
         }

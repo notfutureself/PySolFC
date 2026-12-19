@@ -150,6 +150,8 @@ public enum StringCatalog {
         case "Aces Up type": "category.acesUp"
         case "Accordion type": "category.accordion"
         case "Gypsy type": "category.gypsy"
+        case "Calculation type": "category.calculation"
+        case "Numerica type": "category.numerica"
         default: "category.unknown.\(englishCategory)"
         }
     }

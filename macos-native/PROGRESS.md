@@ -196,13 +196,23 @@ Twenty-seven games follow `pysollib/games/canfield.py`, `pyramid.py`, `golf.py`,
 
 Still open in these files: Eagle Wing, Gate, Little Gate, Doorway, Minerva, Munger, Mystique, Duke, Skippy, Canfield Rush, Casino Canfield, Beehive, Lafayette, Club, Candike, Triple Canfield, Quadruple Canfield, The Plot, and the other Canfield specials; the scored Three Peaks variants and the other pairing specials that are not in this batch.
 
+### Calculation and Numerica families
+
+Six games follow `pysollib/games/calculation.py` and `numerica.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. New categories: Calculation type / estilo Cálculo and Numerica type / estilo Numerica.
+
+- Calculation starts an Ace, a Two, a Three, and a Four. The foundations build up by any suit in steps of one, two, three, and four, wrapping after the King. Hopscotch uses the Ace, Two, Three, and Four of Clubs as those bases. Imaginary Thirteen uses two decks and eight steps, from the Ace through the Eight.
+- Numerica is Sir Tommy. Four foundations build up from the Ace by any suit. Lady Betty uses six holding piles and builds each foundation in suit. Numerica (2 Decks) has eight foundations and six holding piles.
+- A holding pile takes one waste card and does not build on another pile. The waste holds one card, so the stock deals only when the waste is empty. There is no redeal.
+
+Still open in these files: Betsy Ross, One234, Senior Wrangler, S Patience, Appreciate, Frog, Fly, Gnat, Gloaming, and the other Numerica specials.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 86 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 88 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 195 games registered (173 tableau games and 22 specialty games).
+- 201 games registered (173 tableau games and 28 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Calculation, Sir Tommy, Montana, Terrace, Clock, Sultan, Osmosis, Carpet, and Numerica.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Montana, Terrace, Clock, Sultan, Osmosis, and Carpet.
