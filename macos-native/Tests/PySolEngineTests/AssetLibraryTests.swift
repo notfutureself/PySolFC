@@ -99,6 +99,7 @@ import Testing
     #expect(cardset.faceURL(rank: .ten, suit: .diamonds).lastPathComponent == "10d.png")
     #expect(cardset.backURL.lastPathComponent == "back01.png")
     #expect(library.cardset(id: AppearanceID.builtinCardset) == nil)
+    #expect(library.cardset(id: AppearanceID.classicCardset) == nil)
     #expect(library.cardset(id: "hanafuda") == nil)
     #expect(library.cardset(id: "missing-face") == nil)
 
@@ -153,6 +154,66 @@ import Testing
     #expect(library.sounds.url(named: "deal01") != nil)
     #expect(library.sounds.url(named: "turnwaste") != nil)
     #expect(library.sounds.url(named: "undo") != nil)
+}
+
+@Test func classicDeckNamesEveryFrenchCard() throws {
+    let rankTokens: [(Rank, String)] = [
+        (.ace, "ace"), (.two, "2"), (.three, "3"), (.four, "4"), (.five, "5"),
+        (.six, "6"), (.seven, "7"), (.eight, "8"), (.nine, "9"), (.ten, "10"),
+        (.jack, "jack"), (.queen, "queen"), (.king, "king")
+    ]
+    let suitTokens: [(Suit, String)] = [
+        (.clubs, "clubs"), (.diamonds, "diamonds"), (.hearts, "hearts"), (.spades, "spades")
+    ]
+    var expected: Set<String> = []
+    for (suit, suitName) in suitTokens {
+        for (rank, rankName) in rankTokens {
+            let name = "\(rankName)_of_\(suitName).png"
+            expected.insert(name)
+            #expect(ClassicDeck.fileName(rank: rank, suit: suit) == name)
+            #expect(ClassicDeck.faceURL(rank: rank, suit: suit, in: URL(fileURLWithPath: "/deck")).lastPathComponent == name)
+        }
+    }
+    #expect(expected.count == 52)
+    #expect(Set(ClassicDeck.allFileNames) == expected)
+    #expect(ClassicDeck.allFileNames.count == 52)
+
+    let directory = try #require(ClassicDeck.locate())
+    let onDisk = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    for name in expected {
+        #expect(onDisk.contains(name))
+        let url = directory.appendingPathComponent(name)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+    for suit in Suit.allCases {
+        for rank in Rank.allCases {
+            let url = ClassicDeck.faceURL(rank: rank, suit: suit, in: directory)
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    let temp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("classic-bundle-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let planted = temp.appendingPathComponent(ClassicDeck.directoryName, isDirectory: true)
+    try FileManager.default.createDirectory(at: planted, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: planted.appendingPathComponent("ace_of_clubs.png").path, contents: Data([0x89]))
+    let preferred = try #require(ClassicDeck.locate(bundleResources: temp, searchStarts: [], includeSourceTree: true))
+    #expect(preferred.standardizedFileURL.path == planted.standardizedFileURL.path)
+    let missing = ClassicDeck.locate(
+        bundleResources: URL(fileURLWithPath: "/tmp/pysol-no-such-bundle-\(UUID().uuidString)"),
+        searchStarts: [],
+        includeSourceTree: false
+    )
+    #expect(missing == nil)
+
+    var profile = PlayerProfile()
+    profile.cardsetID = AppearanceID.classicCardset
+    let data = try JSONEncoder().encode(profile)
+    let again = try JSONDecoder().decode(PlayerProfile.self, from: data)
+    #expect(again.cardsetID == "classic")
+    #expect(StringCatalog.text("settings.classicCards", .en) == "Classic")
+    #expect(StringCatalog.text("settings.classicCards", .ptBR) == "Clássico")
 }
 
 private func writeCardset(_ folder: URL, config: String) throws {

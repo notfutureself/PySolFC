@@ -82,6 +82,20 @@ sips -z 512 512 "$work/icon-1024.png" --out "$iconset/icon_512x512.png" >/dev/nu
 cp "$work/icon-1024.png" "$iconset/icon_512x512@2x.png"
 iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" "$iconset"
 
+classic_src="$root/Resources/ClassicDeck"
+classic_dst="$app/Contents/Resources/ClassicDeck"
+if [[ ! -d "$classic_src" ]]; then
+    echo "Missing Classic deck at $classic_src" >&2
+    exit 1
+fi
+rm -rf "$classic_dst"
+cp -R "$classic_src" "$classic_dst"
+png_count="$(find "$classic_dst" -type f -name '*.png' | wc -l | tr -d ' ')"
+if [[ "$png_count" != "52" ]]; then
+    echo "ClassicDeck should contain 52 card images, found ${png_count}." >&2
+    exit 1
+fi
+
 # Ad-hoc signature so Finder can launch the local bundle.
 codesign --force --sign - --identifier org.pysolfc.native "$app"
 

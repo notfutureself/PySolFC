@@ -85,13 +85,24 @@ struct CardFace: View {
         let suit = Text(card.suit.symbol)
             .font(.system(size: 12))
             .foregroundColor(ink)
-        context.draw(rank, at: CGPoint(x: 7, y: 5), anchor: .topLeading)
-        context.draw(suit, at: CGPoint(x: 7, y: 21), anchor: .topLeading)
+        // The suit under the rank sits below the tableau fan, so the top-right pip stays in the visible strip.
+        let cornerSuit = Text(card.suit.symbol)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundColor(ink)
+        let inset: CGFloat = 7
+        context.draw(rank, at: CGPoint(x: inset, y: 5), anchor: .topLeading)
+        context.draw(suit, at: CGPoint(x: inset, y: 21), anchor: .topLeading)
+        context.draw(cornerSuit, at: CGPoint(x: size.width - inset, y: 5), anchor: .topTrailing)
         context.drawLayer { layer in
-            layer.translateBy(x: size.width - 7, y: size.height - 5)
+            layer.translateBy(x: size.width - inset, y: size.height - 5)
             layer.rotate(by: .degrees(180))
             layer.draw(rank, at: .zero, anchor: .topLeading)
             layer.draw(suit, at: CGPoint(x: 0, y: 16), anchor: .topLeading)
+        }
+        context.drawLayer { layer in
+            layer.translateBy(x: inset, y: size.height - 5)
+            layer.rotate(by: .degrees(180))
+            layer.draw(cornerSuit, at: .zero, anchor: .topTrailing)
         }
     }
 

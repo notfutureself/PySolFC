@@ -33,6 +33,7 @@ final class AppModel {
     var theme: FeltTheme
     private let art = CardArt()
     private let sounds = SoundBoard()
+    private let classicDeckURL: URL?
 
     var searchText = ""
     var favoritesOnly = false
@@ -61,12 +62,18 @@ final class AppModel {
         self.store = store
         let library = AssetLibrary.discoverInstalled()
         self.library = library
+        let classicDeckURL = ClassicDeck.locate()
+        self.classicDeckURL = classicDeckURL
         var loaded = (try? store.loadProfile()) ?? PlayerProfile()
         let savedTheme = FeltTheme(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .classicGreen
         if loaded.tableID == AppearanceID.defaultTable, savedTheme != .classicGreen {
             loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
         }
-        if loaded.cardsetID != AppearanceID.builtinCardset, library.cardset(id: loaded.cardsetID) == nil {
+        if loaded.cardsetID == AppearanceID.classicCardset {
+            if classicDeckURL == nil {
+                loaded.cardsetID = AppearanceID.builtinCardset
+            }
+        } else if loaded.cardsetID != AppearanceID.builtinCardset, library.cardset(id: loaded.cardsetID) == nil {
             loaded.cardsetID = AppearanceID.builtinCardset
         }
         if AppearanceID.tileRelativePath(in: loaded.tableID) != nil, library.tile(tableID: loaded.tableID) == nil {
@@ -142,17 +149,23 @@ final class AppModel {
         library.cardset(id: profile.cardsetID)
     }
 
+    var hasClassicDeck: Bool { classicDeckURL != nil }
+
     var activeTile: TableTileInfo? {
         library.tile(tableID: profile.tableID)
     }
 
     func faceImage(for card: Card) -> NSImage? {
-        guard card.faceUp, let cardset = activeCardset else { return nil }
+        guard card.faceUp else { return nil }
+        if profile.cardsetID == AppearanceID.classicCardset, let classicDeckURL {
+            return art.image(at: ClassicDeck.faceURL(rank: card.rank, suit: card.suit, in: classicDeckURL))
+        }
+        guard let cardset = activeCardset else { return nil }
         return art.image(at: cardset.faceURL(rank: card.rank, suit: card.suit))
     }
 
     func backImage() -> NSImage? {
-        guard let cardset = activeCardset else { return nil }
+        guard profile.cardsetID != AppearanceID.classicCardset, let cardset = activeCardset else { return nil }
         return art.image(at: cardset.backURL)
     }
 
@@ -174,7 +187,11 @@ final class AppModel {
     }
 
     func selectCardset(_ id: String) {
-        if id != AppearanceID.builtinCardset, library.cardset(id: id) == nil { return }
+        if id == AppearanceID.classicCardset {
+            guard classicDeckURL != nil else { return }
+        } else if id != AppearanceID.builtinCardset, library.cardset(id: id) == nil {
+            return
+        }
         profile.cardsetID = id
         persist()
     }

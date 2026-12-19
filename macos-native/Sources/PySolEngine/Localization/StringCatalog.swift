@@ -60,6 +60,7 @@ enum InterfaceCopy {
         LocalizedLine(key: "toolbar.table", en: "Table", ptBR: "Mesa"),
         LocalizedLine(key: "toolbar.sound", en: "Sound", ptBR: "Som"),
         LocalizedLine(key: "settings.builtinCards", en: "Built-in Cards", ptBR: "Cartas internas"),
+        LocalizedLine(key: "settings.classicCards", en: "Classic", ptBR: "Clássico"),
         LocalizedLine(key: "settings.feltThemes", en: "Felt colors", ptBR: "Cores de feltro"),
         LocalizedLine(key: "settings.tiles", en: "Table tiles", ptBR: "Ladrilhos da mesa"),
         LocalizedLine(key: "settings.soundOn", en: "Sound on", ptBR: "Som ligado"),

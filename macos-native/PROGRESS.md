@@ -239,6 +239,13 @@ Ten games follow `pysollib/games/grandfathersclock.py`, `sultan.py`, `osmosis.py
 
 Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium, Open Peek, British Constitution, and the other sultan and osmosis specials.
 
+### Card readability and the Classic deck
+
+- Vector cards draw a suit on the same line as the top-left rank, in the top-right corner, and the same mark turned around in the bottom-left. A tableau fan leaves 24 points of each card, which hides the suit printed under the rank. The corner suit stays inside that strip, so spades stay distinct from clubs and hearts from diamonds.
+- The cardset menu adds Classic / Clássico next to the canvas cards and any discovered PySolFC cardsets. `profile.json` stores `cardsetID` as `classic`. The faces are the public-domain PNGs in `Resources/ClassicDeck`. Lookup checks the app bundle's `Resources/ClassicDeck` first, then `macos-native/Resources/ClassicDeck`.
+- Each classic face is drawn inside a rounded white frame with a hairline border. The table shadow is the same one used for the other cards. A face-up card covered by the next card in a vertical cascade keeps a small suit in the top-right of that frame. The exposed card is the artwork alone. Face-down cards keep the canvas back.
+- `scripts/build-app.sh` copies `Resources/ClassicDeck` into `PySolNative.app/Contents/Resources/ClassicDeck` and refuses a bundle that does not contain all 52 images.
+
 ### Table feel — stock click, free drag, and flight order
 
 - Clicking the stock or an empty talon deals on that tap. The table no longer uses a double-tap recognizer, which held every single click for the system double-click interval. A second tap on any other card still auto-moves; that wait now lives in the model.
@@ -247,9 +254,9 @@ Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium
 
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 107 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game. `PickupTests` covers the lift rules above.
+- `swift test --disable-sandbox`: passed, 108 tests, 0 failures (Swift Testing), about 13.4 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game. `PickupTests` covers the lift rules above. `classicDeckNamesEveryFrenchCard` checks that all 52 Classic deck filenames map to a rank and suit and are on disk.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
-- `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`, with no `x86_64` slice.
+- `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a non-fat Mach-O 64-bit executable `arm64`, with no `x86_64` slice. `Contents/Resources/ClassicDeck` contains the same 52 PNGs as `Resources/ClassicDeck`.
 - 220 games registered (173 tableau games and 47 specialty games).
 
 ## Backlog

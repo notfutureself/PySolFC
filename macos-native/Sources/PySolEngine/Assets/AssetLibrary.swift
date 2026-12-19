@@ -3,6 +3,8 @@ import Foundation
 /// Built-in canvas cards and felt colors stay the default. Upstream PySolFC art is optional.
 public enum AppearanceID {
     public static let builtinCardset = "builtin"
+    /// Public-domain faces in `Resources/ClassicDeck`. Saved on the player profile.
+    public static let classicCardset = "classic"
     public static let defaultTable = "felt.classicGreen"
 
     public static func felt(_ rawValue: String) -> String { "felt.\(rawValue)" }
@@ -115,7 +117,7 @@ public struct AssetLibrary: Equatable, Sendable {
     }
 
     public func cardset(id: String) -> CardsetInfo? {
-        guard id != AppearanceID.builtinCardset else { return nil }
+        guard id != AppearanceID.builtinCardset, id != AppearanceID.classicCardset else { return nil }
         return cardsets.first { $0.id == id }
     }
 

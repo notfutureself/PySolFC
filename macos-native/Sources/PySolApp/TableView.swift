@@ -154,7 +154,7 @@ private struct TableCanvas: View {
             }
             ForEach(geometry.cards) { frame in
                 if let card = model.card(at: frame) {
-                    cardView(card, frame: frame)
+                    cardView(card, frame: frame, geometry: geometry)
                 }
             }
             ForEach(geometry.slots) { slot in
@@ -190,14 +190,17 @@ private struct TableCanvas: View {
     }
 
     @ViewBuilder
-    private func cardView(_ card: Card, frame: CardFrame) -> some View {
+    private func cardView(_ card: Card, frame: CardFrame, geometry: TableGeometry) -> some View {
         let hit = TableHit.card(frame)
+        let faceImage = model.faceImage(for: card)
         CardChrome(
             card: card,
             theme: model.theme,
             language: model.catalogLanguage,
-            faceImage: model.faceImage(for: card),
+            faceImage: faceImage,
             backImage: model.backImage(),
+            classicFace: model.profile.cardsetID == AppearanceID.classicCardset && faceImage != nil,
+            covered: card.faceUp && verticallyCovered(frame, in: geometry),
             selected: model.isSelected(pile: frame.pile, index: frame.index),
             hinted: model.isHinted(pile: frame.pile, index: frame.index),
             destination: model.isDestination(pile: frame.pile, index: frame.index),
@@ -220,6 +223,16 @@ private struct TableCanvas: View {
                 model.endDrag(at: value.location)
             }
     }
+
+    /// A later card in the same column hides everything below the fan offset.
+    private func verticallyCovered(_ frame: CardFrame, in geometry: TableGeometry) -> Bool {
+        guard let below = geometry.cards.first(where: { $0.pile == frame.pile && $0.index == frame.index + 1 }) else {
+            return false
+        }
+        let dy = below.rect.minY - frame.rect.minY
+        let sameColumn = abs(below.rect.minX - frame.rect.minX) < 2
+        return sameColumn && dy > 1 && dy < CardMetrics.height
+    }
 }
 
 private struct CardChrome: View {
@@ -228,6 +241,8 @@ private struct CardChrome: View {
     var language: CatalogLanguage
     var faceImage: NSImage?
     var backImage: NSImage?
+    var classicFace: Bool
+    var covered: Bool
     var selected: Bool
     var hinted: Bool
     var destination: Bool
@@ -246,7 +261,9 @@ private struct CardChrome: View {
 
     @ViewBuilder
     private var cardBody: some View {
-        if card.faceUp, let faceImage {
+        if classicFace, let faceImage {
+            ClassicCardFace(card: card, image: faceImage, covered: covered, language: language)
+        } else if card.faceUp, let faceImage {
             scaledCard(faceImage)
         } else if !card.faceUp, let backImage {
             scaledCard(backImage)
@@ -269,6 +286,60 @@ private struct CardChrome: View {
         if hinted { return Color(red: 0.55, green: 0.88, blue: 1) }
         if destination { return Color.white.opacity(0.95) }
         return nil
+    }
+}
+
+/// Classic faces are transparent ink. The white frame, border, and table shadow make the card.
+/// A covered cascade card keeps a suit in the top-right, where the fan still shows.
+private struct ClassicCardFace: View {
+    var card: Card
+    var image: NSImage
+    var covered: Bool
+    var language: CatalogLanguage
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
+                .fill(Self.paper)
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .padding(.horizontal, 5)
+                .padding(.vertical, 4)
+            if covered {
+                CoveredSuitMark(suit: card.suit)
+            }
+        }
+        .frame(width: CardMetrics.width, height: CardMetrics.height)
+        .clipShape(RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.28), lineWidth: 1)
+        }
+        .accessibilityLabel(card.named(language))
+    }
+
+    fileprivate static let paper = Color(red: 0.99, green: 0.98, blue: 0.96)
+}
+
+private struct CoveredSuitMark: View {
+    var suit: Suit
+
+    private var ink: Color {
+        suit.isRed
+            ? Color(red: 0.76, green: 0.09, blue: 0.16)
+            : Color(red: 0.10, green: 0.11, blue: 0.14)
+    }
+
+    var body: some View {
+        Text(suit.symbol)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(ink)
+            .shadow(color: ClassicCardFace.paper, radius: 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.top, 1)
+            .padding(.trailing, 4)
     }
 }
 
@@ -334,9 +405,19 @@ struct CardsetPicker: View {
             } label: {
                 AppearanceMark(title: model.text("settings.builtinCards"), on: model.profile.cardsetID == AppearanceID.builtinCardset)
             }
-            if !model.library.cardsets.isEmpty {
+            if model.hasClassicDeck {
+                Button {
+                    model.selectCardset(AppearanceID.classicCardset)
+                } label: {
+                    AppearanceMark(title: model.text("settings.classicCards"), on: model.profile.cardsetID == AppearanceID.classicCardset)
+                }
+            }
+            let discovered = model.library.cardsets.filter {
+                $0.id != AppearanceID.builtinCardset && $0.id != AppearanceID.classicCardset
+            }
+            if !discovered.isEmpty {
                 Divider()
-                ForEach(model.library.cardsets) { cardset in
+                ForEach(discovered) { cardset in
                     Button {
                         model.selectCardset(cardset.id)
                     } label: {

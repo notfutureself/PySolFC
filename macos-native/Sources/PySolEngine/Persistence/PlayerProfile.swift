@@ -7,7 +7,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var favorites: [String]
     public var dealNumbers: [String: Int]
     public var language: AppLanguage
-    /// `builtin` keeps the canvas cards. Any other value is a discovered cardset directory name.
+    /// `builtin` keeps the canvas cards. `classic` selects the bundled Classic deck.
+    /// Any other value is a discovered cardset directory name.
     public var cardsetID: String
     /// `felt.<name>` selects a built-in felt. `tile.<relative path>` selects a file under `data/tiles`.
     public var tableID: String
