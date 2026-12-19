@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import PySolEngine
 
@@ -12,7 +13,9 @@ struct TableScreen: View {
                     .id(model.game.metadata.id)
                     .coordinateSpace(name: "table")
             }
-            .background { FeltBackground(theme: model.theme) }
+            .background {
+                FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+            }
             if let note = model.statusNote {
                 VStack {
                     Text(note)
@@ -118,22 +121,9 @@ private struct TableToolbar: ToolbarContent {
                 Label(model.text("toolbar.statistics"), systemImage: "chart.bar")
             }
             .help(model.text("toolbar.statistics"))
-            Menu {
-                ForEach(FeltTheme.allCases) { theme in
-                    Button {
-                        model.theme = theme
-                    } label: {
-                        if theme == model.theme {
-                            Label(model.feltTitle(theme), systemImage: "checkmark")
-                        } else {
-                            Text(model.feltTitle(theme))
-                        }
-                    }
-                }
-            } label: {
-                Label(model.text("toolbar.felt"), systemImage: "paintpalette")
-            }
-            .help(model.text("toolbar.tableColor"))
+            CardsetPicker(model: model)
+            TablePicker(model: model)
+            SoundPicker(model: model)
         }
     }
 }
@@ -170,6 +160,8 @@ private struct TableCanvas: View {
                         card: card,
                         theme: model.theme,
                         language: model.catalogLanguage,
+                        faceImage: model.faceImage(for: card),
+                        backImage: model.backImage(),
                         selected: model.isSelected(pile: frame.pile, index: frame.index),
                         hinted: model.isHinted(pile: frame.pile, index: frame.index),
                         destination: model.isDestination(pile: frame.pile, index: frame.index),
@@ -214,13 +206,15 @@ private struct CardChrome: View {
     var card: Card
     var theme: FeltTheme
     var language: CatalogLanguage
+    var faceImage: NSImage?
+    var backImage: NSImage?
     var selected: Bool
     var hinted: Bool
     var destination: Bool
     var lifted: Bool
 
     var body: some View {
-        CardFace(card: card, theme: theme, language: language)
+        cardBody
             .overlay {
                 RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
                     .strokeBorder(ring ?? .clear, lineWidth: ring == nil ? 0 : 3)
@@ -228,6 +222,26 @@ private struct CardChrome: View {
             .shadow(color: .black.opacity(lifted ? 0.45 : 0.30), radius: lifted ? 16 : 3, y: lifted ? 10 : 2)
             .scaleEffect(lifted ? 1.04 : 1)
             .rotationEffect(.degrees(lifted ? 2 : 0))
+    }
+
+    @ViewBuilder
+    private var cardBody: some View {
+        if card.faceUp, let faceImage {
+            scaledCard(faceImage)
+        } else if !card.faceUp, let backImage {
+            scaledCard(backImage)
+        } else {
+            CardFace(card: card, theme: theme, language: language)
+        }
+    }
+
+    private func scaledCard(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: CardMetrics.width, height: CardMetrics.height)
+            .clipShape(RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous))
+            .accessibilityLabel(card.faceUp ? card.named(language) : StringCatalog.text("card.faceDown", language))
     }
 
     private var ring: Color? {
@@ -259,15 +273,122 @@ private struct EmptySlot: View {
 
 private struct FeltBackground: View {
     var theme: FeltTheme
+    var tile: NSImage?
+    var scale: TileScale
 
     var body: some View {
-        RadialGradient(
-            colors: [theme.highlight, theme.base],
-            center: .center,
-            startRadius: 40,
-            endRadius: 980
-        )
+        ZStack {
+            RadialGradient(
+                colors: [theme.highlight, theme.base],
+                center: .center,
+                startRadius: 40,
+                endRadius: 980
+            )
+            if let tile {
+                switch scale {
+                case .tile:
+                    Image(nsImage: tile)
+                        .resizable(resizingMode: .tile)
+                case .stretch:
+                    Image(nsImage: tile)
+                        .resizable()
+                        .scaledToFill()
+                case .aspect:
+                    Image(nsImage: tile)
+                        .resizable()
+                        .scaledToFit()
+                }
+            }
+        }
         .ignoresSafeArea()
+    }
+}
+
+struct CardsetPicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Menu {
+            Button {
+                model.selectCardset(AppearanceID.builtinCardset)
+            } label: {
+                AppearanceMark(title: model.text("settings.builtinCards"), on: model.profile.cardsetID == AppearanceID.builtinCardset)
+            }
+            if !model.library.cardsets.isEmpty {
+                Divider()
+                ForEach(model.library.cardsets) { cardset in
+                    Button {
+                        model.selectCardset(cardset.id)
+                    } label: {
+                        AppearanceMark(title: cardset.name, on: model.profile.cardsetID == cardset.id)
+                    }
+                }
+            }
+        } label: {
+            Label(model.text("toolbar.cardset"), systemImage: "rectangle.on.rectangle")
+        }
+        .help(model.text("toolbar.cardset"))
+    }
+}
+
+struct TablePicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Menu {
+            Section(model.text("settings.feltThemes")) {
+                ForEach(FeltTheme.allCases) { theme in
+                    Button {
+                        model.selectFelt(theme)
+                    } label: {
+                        AppearanceMark(title: model.feltTitle(theme), on: model.profile.tableID == AppearanceID.felt(theme.rawValue))
+                    }
+                }
+            }
+            if !model.library.tiles.isEmpty {
+                Section(model.text("settings.tiles")) {
+                    ForEach(model.library.tiles) { tile in
+                        Button {
+                            model.selectTile(tile)
+                        } label: {
+                            AppearanceMark(title: tile.name, on: model.profile.tableID == AppearanceID.tile(tile.id))
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(model.text("toolbar.table"), systemImage: "paintpalette")
+        }
+        .help(model.text("toolbar.table"))
+    }
+}
+
+struct SoundPicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Button {
+            model.setSoundEnabled(!model.profile.soundEnabled)
+        } label: {
+            Label(
+                model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"),
+                systemImage: model.profile.soundEnabled ? "speaker.wave.2" : "speaker.slash"
+            )
+        }
+        .help(model.text("toolbar.sound"))
+    }
+}
+
+private struct AppearanceMark: View {
+    var title: String
+    var on: Bool
+
+    var body: some View {
+        if on {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
     }
 }
 

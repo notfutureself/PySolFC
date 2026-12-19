@@ -136,14 +136,23 @@ Seven games follow `pysollib/games/spider.py`. A completed King-to-Ace run of on
 - Wasp: Scorpion, except any card may fill an empty column.
 - Relaxed Spider: the four-suit Spider deal, and the stock deals onto an empty column.
 
+### Upstream cardsets, table tiles, and sounds
+
+The built-in Retina canvas cards and the four felt colors stay the zero-config default. When a PySolFC `data/` tree sits beside the repository, beside the executable, or inside the app bundle, the app also offers:
+
+- French cardsets (`config.txt` plus `01c.png`-style PNG or GIF faces). Other deck types are skipped. A missing face falls back to the canvas card. Faces are scaled into the existing card size so the layout does not move.
+- Table tiles from `data/tiles`, including `stretch/` (cover the window) and `save-aspect/` (fit inside the felt).
+- Optional WAV samples from `data/sound` through AVFoundation: deal, waste, recycle, move, pair, drop, undo, redo, and win. A missing file stays silent.
+
+The toolbar and the Game menu pick the cardset, the felt or tile, and the sound switch. `profile.json` stores `cardsetID`, `tableID`, and `soundEnabled`. A profile written before those keys still loads. A felt previously saved in preferences is kept when the profile still says Classic Green. A saved cardset or tile that is no longer on disk falls back to the canvas cards or the felt.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 62 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 66 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
 - 42 games registered.
 
 ## Backlog
 
-1. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-2. Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, and `spider.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, and the larger spider deals). Next families: Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, and `spider.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, and the larger spider deals). Next families: Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.

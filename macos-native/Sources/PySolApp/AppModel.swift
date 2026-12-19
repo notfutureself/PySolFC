@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import PySolEngine
@@ -26,9 +27,10 @@ final class AppModel {
 
     var game: PlayableGame
     var profile: PlayerProfile
-    var theme: FeltTheme {
-        didSet { UserDefaults.standard.set(theme.rawValue, forKey: Self.themeKey) }
-    }
+    var library: AssetLibrary
+    var theme: FeltTheme
+    private let art = CardArt()
+    private let sounds = SoundBoard()
 
     var searchText = ""
     var favoritesOnly = false
@@ -48,8 +50,19 @@ final class AppModel {
     init() {
         let store = GameStore(directory: GameStore.applicationSupportDirectory())
         self.store = store
+        let library = AssetLibrary.discoverInstalled()
+        self.library = library
         var loaded = (try? store.loadProfile()) ?? PlayerProfile()
         let savedTheme = FeltTheme(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .classicGreen
+        if loaded.tableID == AppearanceID.defaultTable, savedTheme != .classicGreen {
+            loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
+        }
+        if loaded.cardsetID != AppearanceID.builtinCardset, library.cardset(id: loaded.cardsetID) == nil {
+            loaded.cardsetID = AppearanceID.builtinCardset
+        }
+        if AppearanceID.tileRelativePath(in: loaded.tableID) != nil, library.tile(tableID: loaded.tableID) == nil {
+            loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
+        }
         let restored: PlayableGame
         let restoredElapsed: Double
         let restoredRecorded: Bool
@@ -67,7 +80,9 @@ final class AppModel {
             restoredRecorded = false
         }
         profile = loaded
-        theme = savedTheme
+        theme = Self.felt(in: loaded.tableID) ?? savedTheme
+        sounds.enabled = loaded.soundEnabled
+        sounds.use(library.sounds)
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
@@ -112,6 +127,58 @@ final class AppModel {
 
     func feltTitle(_ theme: FeltTheme) -> String {
         text(theme.localizationKey)
+    }
+
+    var activeCardset: CardsetInfo? {
+        library.cardset(id: profile.cardsetID)
+    }
+
+    var activeTile: TableTileInfo? {
+        library.tile(tableID: profile.tableID)
+    }
+
+    func faceImage(for card: Card) -> NSImage? {
+        guard card.faceUp, let cardset = activeCardset else { return nil }
+        return art.image(at: cardset.faceURL(rank: card.rank, suit: card.suit))
+    }
+
+    func backImage() -> NSImage? {
+        guard let cardset = activeCardset else { return nil }
+        return art.image(at: cardset.backURL)
+    }
+
+    func tileImage() -> NSImage? {
+        guard let tile = activeTile else { return nil }
+        return art.image(at: tile.url)
+    }
+
+    func selectFelt(_ theme: FeltTheme) {
+        self.theme = theme
+        profile.tableID = AppearanceID.felt(theme.rawValue)
+        UserDefaults.standard.set(theme.rawValue, forKey: Self.themeKey)
+        persist()
+    }
+
+    func selectTile(_ tile: TableTileInfo) {
+        profile.tableID = AppearanceID.tile(tile.id)
+        persist()
+    }
+
+    func selectCardset(_ id: String) {
+        if id != AppearanceID.builtinCardset, library.cardset(id: id) == nil { return }
+        profile.cardsetID = id
+        persist()
+    }
+
+    func setSoundEnabled(_ enabled: Bool) {
+        profile.soundEnabled = enabled
+        sounds.enabled = enabled
+        persist()
+    }
+
+    private static func felt(in tableID: String) -> FeltTheme? {
+        guard let raw = AppearanceID.feltRawValue(in: tableID) else { return nil }
+        return FeltTheme(rawValue: raw)
     }
 
     func movesLabel(_ count: Int) -> String {
@@ -233,6 +300,7 @@ final class AppModel {
         drag = nil
         reloadMoves()
         persist()
+        play("undo")
     }
 
     func redo() {
@@ -245,8 +313,12 @@ final class AppModel {
         clearHint()
         drag = nil
         reloadMoves()
+        let wonBefore = game.state.won
         finishIfWon()
         persist()
+        if !wonBefore {
+            play("redo")
+        }
     }
 
     func showHint() {
@@ -299,6 +371,9 @@ final class AppModel {
                 _ = self.apply(move)
             }
             self.isReplaying = false
+            if self.game.state.won {
+                self.sounds.play("gamewon")
+            }
             self.persist()
         }
     }
@@ -488,6 +563,7 @@ final class AppModel {
         rulesTarget = game.metadata.id
         reloadMoves()
         persist()
+        play("deal01")
     }
 
     private func closeDeal() {
@@ -507,9 +583,13 @@ final class AppModel {
 
     private func finishIfWon() {
         guard game.state.won else { return }
+        let alreadyRecorded = resultRecorded
         var session = currentSession()
         SessionBookkeeping.recordIfNeeded(profile: &profile, session: &session, won: true)
         resultRecorded = session.resultRecorded
+        if !alreadyRecorded && resultRecorded {
+            play("gamewon")
+        }
     }
 
     @discardableResult
@@ -523,9 +603,31 @@ final class AppModel {
         drag = nil
         clearHint()
         reloadMoves()
+        let wonBefore = game.state.won
+        if !wonBefore {
+            noteMove(move)
+        }
         finishIfWon()
         persist()
         return true
+    }
+
+    private func noteMove(_ move: Move) {
+        switch move.action {
+        case .stockDeal:
+            play(move.label == "Turn the waste" ? "turnwaste" : "dealwaste")
+        case .pairRemove:
+            play("droppair")
+        case .singleRemove:
+            play("drop")
+        case .transfer, .accordion:
+            play("move")
+        }
+    }
+
+    private func play(_ name: String) {
+        guard !isReplaying else { return }
+        sounds.play(name)
     }
 
     private func handleClick(_ hit: TableHit?) {

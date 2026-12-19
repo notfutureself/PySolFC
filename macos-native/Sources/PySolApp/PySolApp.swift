@@ -80,11 +80,9 @@ struct GameCommands: Commands {
                     }
                 }
             }
-            Menu(model.text("toolbar.felt")) {
-                ForEach(FeltTheme.allCases) { theme in
-                    Button(model.feltTitle(theme)) { model.theme = theme }
-                }
-            }
+            CardsetPicker(model: model)
+            TablePicker(model: model)
+            SoundPicker(model: model)
         }
     }
 }
