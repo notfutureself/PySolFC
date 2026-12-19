@@ -45,6 +45,35 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case hawaiian
     case yukonicPlague
     case bakersDozen
+    case fan
+    case ceilingFan
+    case scotchPatience
+    case shamrocks
+    case shamrocksII
+    case laBelleLucie
+    case superFlowerGarden
+    case trefoil
+    case streetsAndAlleys
+    case beleagueredCastle
+    case citadel
+    case exiledKings
+    case fortress
+    case castlesInSpain
+    case goodMeasure
+    case spanishPatience
+    case portugueseSolitaire
+    case spanishPatienceII
+    case vineyard
+    case cruel
+    case relaxedCruel
+    case martha
+    case stewart
+    case bakersDozenTwo
+    case flowerGarden
+    case kingAlbert
+    case raglan
+    case relaxedRaglan
+    case brigade
     case fortyThieves
     case busyAces
     case limited
@@ -220,6 +249,12 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "Thirteen columns of four face-up cards. Kings are moved under the other cards in their column. Build down by rank, one card at a time. Empty columns stay empty. Foundations build up by suit from the Ace.",
                 decks: 1
             )
+        case .fan, .ceilingFan, .scotchPatience, .shamrocks, .shamrocksII, .laBelleLucie, .superFlowerGarden,
+             .trefoil, .streetsAndAlleys, .beleagueredCastle, .citadel, .exiledKings, .fortress, .castlesInSpain,
+             .goodMeasure, .spanishPatience, .portugueseSolitaire, .spanishPatienceII, .vineyard, .cruel,
+             .relaxedCruel, .martha, .stewart, .bakersDozenTwo, .flowerGarden, .kingAlbert, .raglan,
+             .relaxedRaglan, .brigade:
+            OpenTableauFamily.metadata(self)
         case .fortyThieves:
             GameMetadata(
                 id: "forty-thieves",
@@ -545,6 +580,12 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .anySuit, group: .single, empty: .none, wrap: false,
                 spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .bakersDozen
             )
+        case .fan, .ceilingFan, .scotchPatience, .shamrocks, .shamrocksII, .laBelleLucie, .superFlowerGarden,
+             .trefoil, .streetsAndAlleys, .beleagueredCastle, .citadel, .exiledKings, .fortress, .castlesInSpain,
+             .goodMeasure, .spanishPatience, .portugueseSolitaire, .spanishPatienceII, .vineyard, .cruel,
+             .relaxedCruel, .martha, .stewart, .bakersDozenTwo, .flowerGarden, .kingAlbert, .raglan,
+             .relaxedRaglan, .brigade:
+            OpenTableauFamily.spec(self)
         case .fortyThieves:
             TableauSpec(
                 columns: 10, freeCells: 0, reserves: 0, foundations: 8, foundationCopies: 2,
@@ -844,6 +885,8 @@ struct TableauSpec: Sendable, Equatable {
         case fortyThieves
         case bakersDozen
         case canfield
+        /// Aces are already on the foundations. Each later card builds there when it fits, or else fills the next column.
+        case citadel
         /// Rows described in deal order. A short last row stops when the deck runs out.
         case script([DealStep])
     }
@@ -853,6 +896,10 @@ struct TableauSpec: Sendable, Equatable {
         case dealRow
         case spider
         case none
+        /// Gather the tableau, shuffle, and deal piles of three. La Belle Lucie.
+        case fanRedeal
+        /// Gather the tableau without shuffling and deal packs of four. Cruel.
+        case cruelRedeal
     }
     enum ScoreStyle: Sendable, Equatable {
         /// One point for each card on a foundation.
@@ -865,7 +912,13 @@ struct TableauSpec: Sendable, Equatable {
     /// Foundations hold every card, or each occupied column is one thirteen-card run.
     enum Win: Sendable, Equatable { case foundations, sequences }
     /// Same-suit foundations, or alternate-color foundations that accept any suit.
-    enum FoundationBuild: Sendable, Equatable { case suit, alternateColor }
+    enum FoundationBuild: Sendable, Equatable {
+        case suit
+        /// Any suit may start a foundation. Red and Black.
+        case alternateColor
+        /// The Ace must match the foundation's suit. Later cards alternate color. Scotch Patience.
+        case alternateFromSuit
+    }
     /// What an empty foundation accepts, and whether those cards are dealt there at the start.
     enum FoundationBase: Sendable, Equatable {
         case ace
@@ -905,6 +958,14 @@ struct TableauSpec: Sendable, Equatable {
     var fillEmptyFromWaste: Bool = false
     var foundationBuild: FoundationBuild = .suit
     var foundationBase: FoundationBase = .ace
+    /// Zero means a tableau pile has no cap. Shamrocks holds three.
+    var maxCards: Int = 0
+    /// An empty column accepts one card even when a sequence could move elsewhere. Martha.
+    var singleOnEmpty: Bool = false
+    /// After the deal, move every King in a column under the other cards. Baker's Dozen.
+    var buryKings: Bool = false
+    /// Lift this many Aces from the end of the deck onto their foundations before the rows. Zero skips it.
+    var dealtAces: Int = 0
 
     var resolvedDecks: Int {
         if decks > 0 { return decks }

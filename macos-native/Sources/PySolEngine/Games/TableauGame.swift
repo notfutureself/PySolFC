@@ -46,6 +46,9 @@ public struct TableauGame: SolitaireGame {
         case .required(let rank):
             openingBase = rank
         }
+        if spec.dealtAces > 0 {
+            TableauDealing.liftAces(spec.dealtAces, deck: &deck, piles: &piles, foundations: map.foundations)
+        }
         switch spec.deal {
         case .klondike, .klondikeFaceUp:
             let buriedFaceUp = spec.deal == .klondikeFaceUp
@@ -180,12 +183,16 @@ public struct TableauGame: SolitaireGame {
                     piles[column].cards.append(draw(faceUp: true))
                 }
             }
-            for column in map.tableau {
-                let cards = piles[column].cards
-                let kings = cards.filter { $0.rank == .king }
-                let others = cards.filter { $0.rank != .king }
-                piles[column].cards = kings + others
-            }
+            TableauDealing.buryKings(in: &piles, columns: map.tableau)
+        case .citadel:
+            TableauDealing.playCitadel(
+                deck: &deck,
+                piles: &piles,
+                tableau: map.tableau,
+                foundations: map.foundations,
+                base: openingBase,
+                wrap: spec.wrap
+            )
         case .canfield:
             let base = draw(faceUp: true)
             if let slot = map.foundations.first(where: { piles[$0].suit == base.suit }) {
@@ -212,6 +219,10 @@ public struct TableauGame: SolitaireGame {
             dealOpeningWaste()
             recomputeScore()
             return
+        }
+
+        if spec.buryKings {
+            TableauDealing.buryKings(in: &piles, columns: map.tableau)
         }
 
         state = GameState(
@@ -249,6 +260,10 @@ public struct TableauGame: SolitaireGame {
             guard spec.hasWaste, let waste = layout.waste.first else { return false }
             guard !state.piles[waste].cards.isEmpty else { return false }
             return state.maxRounds < 0 || state.round < state.maxRounds
+        case .fanRedeal, .cruelRedeal:
+            guard state.maxRounds < 0 || state.round < state.maxRounds else { return false }
+            guard state.piles[talon].cards.isEmpty else { return false }
+            return layout.tableau.contains { !state.piles[$0].cards.isEmpty }
         }
     }
 
@@ -258,6 +273,10 @@ public struct TableauGame: SolitaireGame {
             dealSpiderRow()
         case .waste:
             cycleWaste()
+        case .fanRedeal:
+            redealFans()
+        case .cruelRedeal:
+            redealCruel()
         case .none:
             break
         }
@@ -285,11 +304,16 @@ public struct TableauGame: SolitaireGame {
         }
         if canDealStock() {
             let recycling = layout.talon.first.map { state.piles[$0].cards.isEmpty } ?? false
-            moves.append(Move(
-                action: .stockDeal,
-                label: recycling ? "Turn the waste" : "Deal from the stock",
-                hintScore: 40
-            ))
+            let label: String
+            switch spec.stock {
+            case .fanRedeal, .cruelRedeal:
+                label = "Redeal the tableau"
+            case .waste where recycling:
+                label = "Turn the waste"
+            default:
+                label = "Deal from the stock"
+            }
+            moves.append(Move(action: .stockDeal, label: label, hintScore: 40))
         }
         return moves
     }
@@ -433,7 +457,7 @@ extension TableauGame {
                 onto: destination,
                 base: state.baseRank,
                 wrap: spec.wrap,
-                match: spec.foundationBuild == .alternateColor ? .alternateColor : .sameSuit
+                match: spec.foundationBuild == .suit ? .sameSuit : .alternateColor
             )
         case .freeCell:
             return destination.cards.isEmpty && moving.count == 1
@@ -446,6 +470,9 @@ extension TableauGame {
 
     private func tableauAccepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
         guard let bottom = moving.first else { return false }
+        if spec.maxCards > 0, destination.cards.count + moving.count > spec.maxCards {
+            return false
+        }
         switch spec.group {
         case .canfield where source.kind == .tableau:
             let wholePile = moving.count == source.cards.count
@@ -479,6 +506,9 @@ extension TableauGame {
             break
         }
         if destination.cards.isEmpty {
+            if spec.singleOnEmpty && moving.count != 1 {
+                return false
+            }
             if spec.autoFillReserve, let reserve = layout.reserves.first, !state.piles[reserve].cards.isEmpty {
                 return false
             }
@@ -687,6 +717,83 @@ extension TableauGame {
         return length
     }
 
+    /// La Belle Lucie gathers every tableau card, shuffles from the deal seed, and deals piles of three.
+    private mutating func redealFans() {
+        guard let talon = layout.talon.first else { return }
+        var collected: [Card] = []
+        for column in layout.tableau {
+            collected.append(contentsOf: state.piles[column].cards)
+            state.piles[column].cards = []
+        }
+        var rng = SeededRNG(seed: state.seed &+ UInt64(state.round) &* 0x9E37_79B9_7F4A_7C15)
+        rng.shuffle(&collected)
+        let width = layout.tableau.count
+        let dealing = min(collected.count, 3 * width)
+        for pass in 0..<3 {
+            let pilesThisPass = (dealing + pass) / 3
+            for column in layout.tableau.prefix(pilesThisPass) {
+                guard !collected.isEmpty else { break }
+                var card = collected.removeLast()
+                card.faceUp = true
+                state.piles[column].cards.append(card)
+            }
+        }
+        state.piles[talon].cards = collected.map { card in
+            var down = card
+            down.faceUp = false
+            return down
+        }
+        state.round += 1
+    }
+
+    /// Cruel gathers cards one at a time, repacks them by fours, and deals those packs back. It does not shuffle.
+    private mutating func redealCruel() {
+        guard let talon = layout.talon.first else { return }
+        var holding: [Card] = []
+        for column in layout.tableau {
+            while !state.piles[column].cards.isEmpty {
+                holding.append(state.piles[column].cards.removeLast())
+            }
+        }
+        var packed: [Card] = []
+        let remainder = holding.count % 4
+        if remainder != 0 {
+            packed.append(contentsOf: holding.suffix(remainder))
+            holding.removeLast(remainder)
+        }
+        while holding.count >= 4 {
+            packed.append(contentsOf: holding.suffix(4))
+            holding.removeLast(4)
+        }
+        packed.append(contentsOf: holding)
+        let columns = layout.tableau
+        var remaining = packed.count
+        var quota = Array(repeating: 4, count: columns.count)
+        var extra = remaining - 4 * columns.count
+        var index = 0
+        while extra > 0 && !columns.isEmpty {
+            quota[index] += 1
+            index = (index + 1) % columns.count
+            extra -= 1
+        }
+        for (offset, column) in columns.enumerated() {
+            let count = min(quota[offset], remaining)
+            for _ in 0..<count {
+                var card = packed.removeLast()
+                card.faceUp = true
+                state.piles[column].cards.append(card)
+            }
+            remaining -= count
+            if remaining == 0 { break }
+        }
+        state.piles[talon].cards = packed.map { card in
+            var down = card
+            down.faceUp = false
+            return down
+        }
+        state.round += 1
+    }
+
     private mutating func dealSpiderRow() {
         guard let talon = layout.talon.first else { return }
         for column in layout.tableau where !state.piles[talon].cards.isEmpty {
@@ -800,6 +907,64 @@ enum TableauDealing {
             piles[foundation].cards.append(card)
         }
         deck = rest + pool
+    }
+
+    /// Move every King in a column under the cards that are not Kings. Relative order otherwise stays.
+    static func buryKings(in piles: inout [Pile], columns: [Int]) {
+        for column in columns {
+            let cards = piles[column].cards
+            guard cards.contains(where: { $0.rank == .king }) else { continue }
+            let kings = cards.filter { $0.rank == .king }
+            let others = cards.filter { $0.rank != .king }
+            piles[column].cards = kings + others
+        }
+    }
+
+    /// Take `count` Aces from the end of the deck and place each on the empty foundation of its suit.
+    static func liftAces(_ count: Int, deck: inout [Card], piles: inout [Pile], foundations: [Int]) {
+        guard count > 0 else { return }
+        var pending: [Card] = []
+        var index = deck.count - 1
+        while pending.count < count && index >= 0 {
+            if deck[index].rank == .ace {
+                pending.append(deck.remove(at: index))
+            }
+            index -= 1
+        }
+        for var card in pending {
+            card.faceUp = true
+            if let slot = foundations.first(where: { piles[$0].cards.isEmpty && piles[$0].suit == card.suit }) {
+                piles[slot].cards.append(card)
+            }
+        }
+    }
+
+    /// Citadel: the column cursor advances for every card, including a card that built on a foundation.
+    static func playCitadel(
+        deck: inout [Card],
+        piles: inout [Pile],
+        tableau: [Int],
+        foundations: [Int],
+        base: Rank?,
+        wrap: Bool
+    ) {
+        guard !tableau.isEmpty else { return }
+        var column = 0
+        while !deck.isEmpty {
+            var card = deck.removeLast()
+            card.faceUp = true
+            if let slot = foundations.first(where: {
+                RulePrimitives.buildsUpFoundation(card, onto: piles[$0], base: base, wrap: wrap)
+            }) {
+                piles[slot].cards.append(card)
+            } else {
+                piles[tableau[column]].cards.append(card)
+            }
+            column += 1
+            if column == tableau.count {
+                column = 0
+            }
+        }
     }
 
     static func park(_ deck: [Card], into state: inout GameState, talon: Int?) {

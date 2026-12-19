@@ -59,6 +59,7 @@ public enum RulePrimitives {
     /// Foundation build up. `base` nil means Aces start empty foundations.
     /// A foundation holds at most thirteen cards, so a wrapping build cannot lap itself.
     /// `match` is same suit for a normal foundation and alternate color for Red and Black.
+    /// A pile that still has a suit locks only its base card when the build alternates color.
     public static func buildsUpFoundation(
         _ card: Card,
         onto pile: Pile,
@@ -69,14 +70,17 @@ public enum RulePrimitives {
         if pile.cards.count >= 13 {
             return false
         }
-        if let suit = pile.suit, card.suit != suit {
-            return false
-        }
         if pile.cards.isEmpty {
+            if let suit = pile.suit, card.suit != suit {
+                return false
+            }
             if let base {
                 return card.rank == base
             }
             return card.rank == .ace
+        }
+        if match == .sameSuit, let suit = pile.suit, card.suit != suit {
+            return false
         }
         guard let top = pile.top else { return false }
         guard suitsMatch(top, card, match) else { return false }

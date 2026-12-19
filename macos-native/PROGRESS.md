@@ -169,13 +169,27 @@ Sixty-three games follow `pysollib/games/fortythieves.py`, `diplomat.py`, `sanib
 - Interchange and Unlimited build down by suit onto a King. Triple Interchange uses three decks and unlimited redeals. Big Forty, Ali Baba, and Cassim are the one-deck Klondike relatives. Sanibel is the Yukon deal on ten columns, and a foundation card stays.
 - One, two, three, and four decks are all in the set. Little Forty draws three and allows three redeals. Forty and Eight, Zebra, and Triple Line allow one redeal. Rows of Four allows two.
 
+### Fan, Beleaguered Castle, and Baker's Dozen families
+
+Twenty-nine games follow `pysollib/games/fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, and the Flower Garden, King Albert, Raglan, and Brigade deals in `klondike.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. New categories: Fan type / estilo Leque, Beleaguered Castle type / estilo Castelo Sitiado, and Raglan type / estilo Raglan. Baker's Dozen relatives stay in Baker's Dozen type.
+
+- Fan, Ceiling Fan, and Scotch Patience deal seventeen piles of three and one pile of one. Fan builds down in suit, one card at a time, and an empty pile takes a King. Ceiling Fan builds by alternate color. Scotch Patience builds the foundations by alternate color, and the first card on each foundation is the Ace of that suit.
+- Shamrocks builds up or down by rank, with at most three cards on a pile, and an empty pile stays empty. Shamrocks II is the same deal with Kings buried under each pile.
+- La Belle Lucie, Super Flower Garden, and Trefoil redeal the tableau. La Belle Lucie builds down in suit. Super Flower Garden builds by rank. Trefoil starts the four Aces on the foundations and deals sixteen piles of three. Two redeals are allowed. The shuffle is seeded from the deal and the round, so undo and redo replay the same cards. Foundation cards stay where they are.
+- Streets and Alleys, Beleaguered Castle, and Citadel build down by rank and move a sequence as long as the empty columns allow. Streets and Alleys deals 7, 7, 7, 7, 6, 6, 6, 6. Beleaguered Castle starts the Aces. Citadel plays any card that continues a foundation during the deal. Exiled Kings is the Citadel deal with Kings on empty columns and no supermove limit. Fortress builds up or down in suit on ten columns, and a foundation card may move back.
+- Castles in Spain builds down by alternate color on thirteen columns of four. Good Measure buries the Kings and starts two Aces. Spanish Patience builds foundations by alternate color from a suit Ace and buries the Kings. Portuguese Solitaire takes a King on an empty column. Spanish Patience II takes any card. Vineyard builds by alternate color on the Fortress layout.
+- Cruel builds down in suit, one card at a time, with the Aces already placed, and redeals without shuffling for as long as cards remain on the tableau. Relaxed Cruel moves a same-suit sequence. Martha and Stewart deal four rows, face down, face up, face down, face up, with the Aces placed. Martha builds by alternate color, and an empty column takes one card. Stewart builds one card at a time. Baker's Dozen (2 decks) is twenty-six columns of four from two decks, with the Kings buried.
+- Flower Garden keeps sixteen reserve cards and builds by rank. King Albert deals the short Klondike triangle plus seven reserve cards and builds by alternate color. Raglan and Relaxed Raglan start the Aces, keep six reserve cards, and build by alternate color. Raglan moves one card. Relaxed Raglan moves a sequence. Brigade keeps thirteen reserve cards on seven columns of five.
+
+Still open in these files: Three Shuffles and a Draw, Cromwell, Intelligence, Clover Leaf, Quads, Crescent, Forest Glade, House in the Wood, and the other fan specials; Chessboard, Bastion, Castles End, Zerline, and the other castle specials; Royal Family, Indefatigable, Perseverance, Unusual, Ripple Fan, Wildflower, Gloucestershire, Queen Victoria, Stonewall, and Jane.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 77 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 82 tests, 0 failures (Swift Testing), about 13.1 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 139 games registered.
+- 168 games registered (163 tableau games and 5 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, and `fortythieves.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, and the braid Napoleon games). Next families: Fan, Beleaguered Castle, and Baker's Dozen, then Canfield, pairing, and the specialty-deck games.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, and `bakersdozen.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Canfield, then pairing, adding, and golf.

@@ -317,6 +317,9 @@ enum GameTranslations {
         for (id, translation) in FortyThievesFamily.translations {
             map[id] = translation
         }
+        for (id, translation) in OpenTableauFamily.translations {
+            map[id] = translation
+        }
         return map
     }()
 
@@ -326,6 +329,9 @@ enum GameTranslations {
         "Spider type": "estilo Spider",
         "Yukon type": "estilo Yukon",
         "Baker's Dozen type": "estilo Dúzia do Padeiro",
+        "Fan type": "estilo Leque",
+        "Beleaguered Castle type": "estilo Castelo Sitiado",
+        "Raglan type": "estilo Raglan",
         "Forty Thieves type": "estilo 40 Ladrões",
         "Canfield type": "estilo Canfield",
         "Pairing type": "estilo Emparelhar",
