@@ -332,6 +332,9 @@ enum GameTranslations {
         for (id, translation) in MontanaGame.translations {
             map[id] = translation
         }
+        for (id, translation) in TerraceGame.translations {
+            map[id] = translation
+        }
         return map
     }()
 
@@ -353,7 +356,8 @@ enum GameTranslations {
         "Gypsy type": "estilo Cigana",
         "Calculation type": "estilo Cálculo",
         "Numerica type": "estilo Numerica",
-        "Montana type": "estilo Montana"
+        "Montana type": "estilo Montana",
+        "Terrace type": "estilo Terraço"
     ]
 
     static let difficulties: [Difficulty: String] = [

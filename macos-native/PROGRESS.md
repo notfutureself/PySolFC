@@ -216,13 +216,24 @@ Five games follow `pysollib/games/montana.py`. English and Brazilian Portuguese 
 
 Still open in this file: Galary, Free Parking, Jungle, Spaces and Aces, Paganini, Spoilt, Double Montana, and the other Montana specials.
 
+### Terrace family
+
+Four games follow `pysollib/games/terrace.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. New category: Terrace type / estilo Terraço.
+
+- Terrace uses two decks, eleven reserve cards, and one card on each of the first four of nine columns. The first card played from a column sets the foundation rank and must match that foundation's suit. Foundations then build up by alternate color, wrapping. Columns build down by alternate color, one card at a time. Empty columns and an empty waste fill by themselves. The reserve plays only onto the foundations.
+- Queen of Italy does not fill empty columns, and a foundation card may move back.
+- General's Patience keeps thirteen reserve cards and builds the foundations in suit.
+- Big Terrace uses four decks, nineteen reserve cards, and eleven columns.
+
+Still open in this file: Blondes and Brunettes, Falling Star, Signora, Madame, Wood, and the other Terrace specials.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 90 tests, 0 failures (Swift Testing), about 14.7 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 91 tests, 0 failures (Swift Testing), about 13.2 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 206 games registered (173 tableau games and 33 specialty games).
+- 210 games registered (173 tableau games and 37 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Terrace, Clock, Sultan, Osmosis, and Carpet.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Clock, Sultan, Osmosis, and Carpet.

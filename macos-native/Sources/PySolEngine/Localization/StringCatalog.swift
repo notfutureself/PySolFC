@@ -153,6 +153,7 @@ public enum StringCatalog {
         case "Calculation type": "category.calculation"
         case "Numerica type": "category.numerica"
         case "Montana type": "category.montana"
+        case "Terrace type": "category.terrace"
         default: "category.unknown.\(englishCategory)"
         }
     }

@@ -89,7 +89,11 @@ public enum GameCatalog {
             MontanaGame.metadata(for: .spaces),
             MontanaGame.metadata(for: .station),
             MontanaGame.metadata(for: .blueMoon),
-            MontanaGame.metadata(for: .redMoon)
+            MontanaGame.metadata(for: .redMoon),
+            TerraceGame.metadata(for: .terrace),
+            TerraceGame.metadata(for: .queenOfItaly),
+            TerraceGame.metadata(for: .generalsPatience),
+            TerraceGame.metadata(for: .bigTerrace)
         ]
     }
 
@@ -172,6 +176,14 @@ public enum GameCatalog {
             return PlayableGame(game: MontanaGame(kind: .blueMoon, dealNumber: dealNumber))
         case MontanaGame.metadata(for: .redMoon).id:
             return PlayableGame(game: MontanaGame(kind: .redMoon, dealNumber: dealNumber))
+        case TerraceGame.metadata(for: .terrace).id:
+            return PlayableGame(game: TerraceGame(kind: .terrace, dealNumber: dealNumber))
+        case TerraceGame.metadata(for: .queenOfItaly).id:
+            return PlayableGame(game: TerraceGame(kind: .queenOfItaly, dealNumber: dealNumber))
+        case TerraceGame.metadata(for: .generalsPatience).id:
+            return PlayableGame(game: TerraceGame(kind: .generalsPatience, dealNumber: dealNumber))
+        case TerraceGame.metadata(for: .bigTerrace).id:
+            return PlayableGame(game: TerraceGame(kind: .bigTerrace, dealNumber: dealNumber))
         default:
             return nil
         }
