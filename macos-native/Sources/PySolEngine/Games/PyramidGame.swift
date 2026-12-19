@@ -12,10 +12,22 @@ public struct PyramidGame: SolitaireGame {
         decks: 1
     )
 
-    public var metadata: GameMetadata { Self.metadata }
+    public static let relaxedMetadata = GameMetadata(
+        id: "relaxed-pyramid",
+        name: "Relaxed Pyramid",
+        category: "Pairing type",
+        difficulty: .medium,
+        rulesSummary: "The Pyramid deal. A card is free when nothing covers it. Remove a King alone, or two free cards whose ranks sum to 13, including the waste and the face-up stock card. Draw one card, with three passes. The pyramid itself must be cleared. Cards may remain in the stock.",
+        decks: 1
+    )
+
+    public enum Clearance: Sendable { case allCards, pyramidOnly }
+
+    public var metadata: GameMetadata { clearance == .pyramidOnly ? Self.relaxedMetadata : Self.metadata }
     public var state: GameState
     public var history: UndoRedoStack<Move>
     public var nextMoveID: Int
+    public let clearance: Clearance
 
     public static let pyramidCount = 28
     public static let talonIndex = 0
@@ -23,7 +35,8 @@ public struct PyramidGame: SolitaireGame {
     public static let foundationIndex = 2
     public static let pyramidStart = 3
 
-    public init(dealNumber: Int = 1) {
+    public init(clearance: Clearance = .allCards, dealNumber: Int = 1) {
+        self.clearance = clearance
         state = .empty
         history = UndoRedoStack()
         nextMoveID = 1
@@ -140,7 +153,10 @@ public struct PyramidGame: SolitaireGame {
     }
 
     public func isWonState() -> Bool {
-        state.piles[Self.foundationIndex].cards.count == 52
+        if clearance == .pyramidOnly {
+            return layout.special.allSatisfy { state.piles[$0].cards.isEmpty }
+        }
+        return state.piles[Self.foundationIndex].cards.count == 52
     }
 
     /// Row and column of a pyramid pile, with the apex at row 0.

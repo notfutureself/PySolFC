@@ -184,14 +184,18 @@ import Testing
 }
 
 @Test func specialtyHintsAreLegalAndUndoThroughTheCatalog() {
-    let ids = ["pyramid", "golf", "tripeaks", "aces-up", "accordion"]
+    let ids = GameCatalog.specialtyMetadata.map(\.id)
     for id in ids {
-        let game = GameCatalog.make(id: id, dealNumber: 6)
+        var game = GameCatalog.make(id: id, dealNumber: 6)
+        if game?.hints().isEmpty != false {
+            game = (1...12).lazy.compactMap { GameCatalog.make(id: id, dealNumber: $0) }.first { !$0.hints().isEmpty }
+        }
         #expect(game != nil)
         guard var game else { continue }
         let start = game.state.checkpoint
         let hints = game.hints()
-        #expect(!hints.isEmpty)
+        #expect(!hints.isEmpty, "\(id) has a move")
+        let cardCount = game.metadata.decks * 52
         var steps = 0
         for _ in 0..<12 {
             if game.state.won { break }
@@ -201,7 +205,7 @@ import Testing
             let played = game.apply(move)
             #expect(played)
             steps += 1
-            #expect(game.state.allCards.count == 52)
+            #expect(game.state.allCards.count == cardCount)
         }
         while game.undo() {}
         #expect(game.state.checkpoint == start)

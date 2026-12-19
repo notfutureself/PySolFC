@@ -139,6 +139,16 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case cassim
     case sanibel
     case canfield
+    case superiorCanfield
+    case rainbow
+    case storehouse
+    case chameleon
+    case americanToad
+    case acme
+    case demon
+    case rainfall
+    case doubleCanfield
+    case variegatedCanfield
     case halfKlondike
     case vegasKlondike
     case casinoKlondike
@@ -283,6 +293,9 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "The first card sets the foundation base. Thirteen cards form the reserve. Four tableau cards build down by alternate color, wrapping from Ace to King. Move one card, or a whole column when it is a proper sequence. Empty columns refill from the reserve. Draw three, with unlimited redeals.",
                 decks: 1
             )
+        case .superiorCanfield, .rainbow, .storehouse, .chameleon, .americanToad, .acme, .demon, .rainfall,
+             .doubleCanfield, .variegatedCanfield:
+            CanfieldFamily.metadata(self)
         case .halfKlondike:
             GameMetadata(
                 id: "half-klondike",
@@ -610,6 +623,9 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .alternate, group: .canfield, empty: .any, wrap: true,
                 spiderRemove: false, autoFillReserve: true, moveOffFoundation: true, deal: .canfield
             )
+        case .superiorCanfield, .rainbow, .storehouse, .chameleon, .americanToad, .acme, .demon, .rainfall,
+             .doubleCanfield, .variegatedCanfield:
+            CanfieldFamily.spec(self)
         case .halfKlondike:
             klondikeSpec(columns: 4, drawCount: 1, maxRounds: -1)
         case .vegasKlondike:
@@ -966,6 +982,10 @@ struct TableauSpec: Sendable, Equatable {
     var buryKings: Bool = false
     /// Lift this many Aces from the end of the deck onto their foundations before the rows. Zero skips it.
     var dealtAces: Int = 0
+    /// Cards dealt into the Canfield reserve. Zero keeps the classic thirteen.
+    var reserveCards: Int = 0
+    /// Every reserve card is face up. Superior Canfield and American Toad.
+    var reserveFaceUp: Bool = false
 
     var resolvedDecks: Int {
         if decks > 0 { return decks }

@@ -445,7 +445,7 @@ final class AppModel {
 
     func isSelected(pile: Int, index: Int) -> Bool {
         guard let selection, selection.pile == pile else { return false }
-        if game.metadata.id == "accordion" {
+        if game.metadata.category == "Accordion type" {
             return index == selection.index
         }
         return index >= selection.index
@@ -727,9 +727,7 @@ final class AppModel {
                 let top = game.state.piles[pile].cards.count - 1
                 return pile == selection.pile && selection.index == top
             case .accordion(let from, _):
-                return game.metadata.id == "accordion"
-                    && selection.pile == AccordionGame.rowIndex
-                    && from == selection.index
+                return selection.pile == AccordionGame.rowIndex && from == selection.index
             case .stockDeal:
                 return false
             }

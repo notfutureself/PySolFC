@@ -183,13 +183,26 @@ Twenty-nine games follow `pysollib/games/fan.py`, `beleagueredcastle.py`, `baker
 
 Still open in these files: Three Shuffles and a Draw, Cromwell, Intelligence, Clover Leaf, Quads, Crescent, Forest Glade, House in the Wood, and the other fan specials; Chessboard, Bastion, Castles End, Zerline, and the other castle specials; Royal Family, Indefatigable, Perseverance, Unusual, Ripple Fan, Wildflower, Gloucestershire, Queen Victoria, Stonewall, and Jane.
 
+### Canfield and pairing families
+
+Twenty-seven games follow `pysollib/games/canfield.py`, `pyramid.py`, `golf.py`, `montecarlo.py`, `pushpin.py`, and `threepeaks.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. The original Canfield, Pyramid, Golf, TriPeaks, and Accordion deals stay as they were. Categories already in the catalog cover the new games: Canfield type / estilo Canfield, Pairing type / estilo Emparelhar, Golf type / estilo Golf, and Accordion type / estilo Acordeão.
+
+- Superior Canfield keeps the thirteen-card reserve face up and does not fill an empty column from it. Rainbow builds down in any suit, draws one, and allows one pass. Storehouse starts the Twos and builds down in suit, wrapping from Ace onto King. Chameleon uses three columns and a twelve-card reserve. American Toad uses two decks, eight columns, and a twenty-card face-up reserve, building down in suit. Acme starts the Aces, moves one card, and does not wrap. Demon uses two decks and a forty-card reserve, and a partial alternating sequence may move. Rainfall draws one card with three passes. Double Canfield uses two decks and five columns. Variegated Canfield starts the Aces, keeps the reserve face up, and does not wrap.
+- Relaxed Pyramid wins when the pyramid is empty, even if the stock or the waste still holds cards. Giza deals eight reserves of three face-up cards and has no stock. Apophis deals one card onto each of three reserves and may turn those reserves back onto the stock twice.
+- Elevens pairs cards that sum to 11 and parks one Jack, one Queen, and one King. Tens pairs cards that sum to 10 and parks four cards of one court rank. Fourteen deals twelve piles and pairs cards that sum to 14. Monte Carlo pairs equal ranks that share a side or a corner, then closes the gaps.
+- Relaxed Golf lets a King meet an Ace. Dead King Golf never plays a King. Double Golf uses two decks, nine columns of seven. TriPeaks Open deals the same peaks with every card face up.
+- Black Hole starts on the Ace of diamonds and plays one rank up or down, wrapping, from seventeen piles of three. All in a Row starts on any rank from thirteen piles of four.
+- Relaxed Accordion moves one or three places in either direction. 23 Skidoo moves two or three places to the left and finishes with two cards. Accordion (2 Decks) uses the classic leftward move with two decks. Royal Marriage removes the card between two neighbors of the same suit or rank, or the two cards between a matching pair, and the Queen and King of hearts are dealt first and last.
+
+Still open in these files: Eagle Wing, Gate, Little Gate, Doorway, Minerva, Munger, Mystique, Duke, Skippy, Canfield Rush, Casino Canfield, Beehive, Lafayette, Club, Candike, Triple Canfield, Quadruple Canfield, The Plot, and the other Canfield specials; the scored Three Peaks variants and the other pairing specials that are not in this batch.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 82 tests, 0 failures (Swift Testing), about 13.1 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 86 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 168 games registered (163 tableau games and 5 specialty games).
+- 195 games registered (173 tableau games and 22 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, and `bakersdozen.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Canfield, then pairing, adding, and golf.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Calculation, Sir Tommy, Montana, Terrace, Clock, Sultan, Osmosis, Carpet, and Numerica.

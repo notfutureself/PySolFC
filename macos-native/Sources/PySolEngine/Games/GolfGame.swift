@@ -1,8 +1,20 @@
 import Foundation
 
-/// Golf. Seven columns of five face-up cards. Play a card one rank up or down onto the waste,
-/// with no King-Ace wrap. One pass through the stock. The tableau must be cleared.
+/// Golf and the close relatives that only change the wrap, the Kings, or the size of the deal.
 public struct GolfGame: SolitaireGame {
+    public enum Kind: Sendable {
+        case classic
+        case relaxed
+        case deadKing
+        case double
+
+        var columns: Int { self == .double ? 9 : 7 }
+        var rows: Int { self == .double ? 7 : 5 }
+        var decks: Int { self == .double ? 2 : 1 }
+        var wraps: Bool { self == .relaxed }
+        var kingsPlay: Bool { self != .deadKing }
+    }
+
     public static let metadata = GameMetadata(
         id: "golf",
         name: "Golf",
@@ -12,15 +24,51 @@ public struct GolfGame: SolitaireGame {
         decks: 1
     )
 
-    public var metadata: GameMetadata { Self.metadata }
+    public static func metadata(for kind: Kind) -> GameMetadata {
+        switch kind {
+        case .classic:
+            metadata
+        case .relaxed:
+            GameMetadata(
+                id: "relaxed-golf",
+                name: "Relaxed Golf",
+                category: "Golf type",
+                difficulty: .easy,
+                rulesSummary: "Golf, and a King meets an Ace. Seven columns of five face-up cards. Play the top card one rank up or down onto the waste, of any suit. Draw one card. No redeal. Clear the columns.",
+                decks: 1
+            )
+        case .deadKing:
+            GameMetadata(
+                id: "dead-king-golf",
+                name: "Dead King Golf",
+                category: "Golf type",
+                difficulty: .easy,
+                rulesSummary: "Golf, except a King never plays and nothing plays onto a King. Seven columns of five face-up cards. Other cards play one rank up or down onto the waste. Draw one card. No redeal. Clear the columns.",
+                decks: 1
+            )
+        case .double:
+            GameMetadata(
+                id: "double-golf",
+                name: "Double Golf",
+                category: "Golf type",
+                difficulty: .easy,
+                rulesSummary: "Two decks. Nine columns of seven face-up cards. Play the top card one rank up or down onto the waste. A King does not meet an Ace. Draw one card. No redeal. Clear the columns.",
+                decks: 2
+            )
+        }
+    }
+
+    public var metadata: GameMetadata { Self.metadata(for: kind) }
     public var state: GameState
     public var history: UndoRedoStack<Move>
     public var nextMoveID: Int
+    public let kind: Kind
 
     public static let columnCount = 7
     public static let rows = 5
 
-    public init(dealNumber: Int = 1) {
+    public init(kind: Kind = .classic, dealNumber: Int = 1) {
+        self.kind = kind
         state = .empty
         history = UndoRedoStack()
         nextMoveID = 1
@@ -28,21 +76,21 @@ public struct GolfGame: SolitaireGame {
     }
 
     public var layout: LayoutMap {
-        LayoutMap(talon: [0], waste: [1], tableau: Array(2..<(2 + Self.columnCount)))
+        LayoutMap(talon: [0], waste: [1], tableau: Array(2..<(2 + kind.columns)))
     }
 
     public mutating func dealFresh(seed: UInt64, number: Int) {
-        var deck = Deck.standard()
+        var deck = Deck.standard(copies: kind.decks)
         var rng = SeededRNG(seed: seed)
         rng.shuffle(&deck)
         var piles = [
             Pile(id: 0, kind: .talon, label: "Stock"),
             Pile(id: 1, kind: .waste, label: "Waste")
         ]
-        for index in 0..<Self.columnCount {
+        for index in 0..<kind.columns {
             piles.append(Pile(id: 2 + index, kind: .tableau, label: "Column \(index + 1)"))
         }
-        for _ in 0..<Self.rows {
+        for _ in 0..<kind.rows {
             for column in 2..<piles.count {
                 var card = deck.removeLast()
                 card.faceUp = true
@@ -80,7 +128,7 @@ public struct GolfGame: SolitaireGame {
         guard let waste = state.piles[1].top else { return moves }
         for column in layout.tableau {
             guard let card = state.piles[column].top else { continue }
-            guard RulePrimitives.ranksAdjacent(card.rank, waste.rank, wrap: false) else { continue }
+            guard plays(card, onto: waste) else { continue }
             moves.append(Move(
                 action: .transfer(from: column, to: 1, count: 1),
                 label: "Play \(card.displayName) onto \(waste.displayName)",
@@ -111,8 +159,15 @@ public struct GolfGame: SolitaireGame {
         layout.tableau.allSatisfy { state.piles[$0].cards.isEmpty }
     }
 
+    private func plays(_ card: Card, onto waste: Card) -> Bool {
+        if !kind.kingsPlay, card.rank == .king || waste.rank == .king {
+            return false
+        }
+        return RulePrimitives.ranksAdjacent(card.rank, waste.rank, wrap: kind.wraps)
+    }
+
     private mutating func recomputeScore() {
         let left = layout.tableau.reduce(0) { $0 + state.piles[$1].cards.count }
-        state.score = Self.columnCount * Self.rows - left
+        state.score = kind.columns * kind.rows - left
     }
 }

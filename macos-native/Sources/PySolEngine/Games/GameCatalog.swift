@@ -55,14 +55,35 @@ public struct PlayableGame: SolitaireGame {
 }
 
 public enum GameCatalog {
-    public static var allMetadata: [GameMetadata] {
-        TableauVariant.allCases.map(\.metadata) + [
+    public static var specialtyMetadata: [GameMetadata] {
+        [
             PyramidGame.metadata,
+            PyramidGame.relaxedMetadata,
+            GizaGame.metadata,
+            ApophisGame.metadata,
+            SumReserveGame.metadata(for: .elevens),
+            SumReserveGame.metadata(for: .tens),
+            FourteenGame.metadata,
+            MonteCarloGame.metadata,
             GolfGame.metadata,
+            GolfGame.metadata(for: .relaxed),
+            GolfGame.metadata(for: .deadKing),
+            GolfGame.metadata(for: .double),
             TriPeaksGame.metadata,
+            TriPeaksGame.openMetadata,
+            RankLineGame.metadata(for: .blackHole),
+            RankLineGame.metadata(for: .allInARow),
             AcesUpGame.metadata,
-            AccordionGame.metadata
+            AccordionGame.metadata,
+            AccordionGame.metadata(for: .relaxed),
+            AccordionGame.metadata(for: .skidoo),
+            AccordionGame.metadata(for: .twoDecks),
+            RoyalMarriageGame.metadata
         ]
+    }
+
+    public static var allMetadata: [GameMetadata] {
+        TableauVariant.allCases.map(\.metadata) + specialtyMetadata
     }
 
     public static func metadata(id: String) -> GameMetadata? {
@@ -76,14 +97,48 @@ public enum GameCatalog {
         switch id {
         case PyramidGame.metadata.id:
             return PlayableGame(game: PyramidGame(dealNumber: dealNumber))
+        case PyramidGame.relaxedMetadata.id:
+            return PlayableGame(game: PyramidGame(clearance: .pyramidOnly, dealNumber: dealNumber))
+        case GizaGame.metadata.id:
+            return PlayableGame(game: GizaGame(dealNumber: dealNumber))
+        case ApophisGame.metadata.id:
+            return PlayableGame(game: ApophisGame(dealNumber: dealNumber))
+        case SumReserveGame.metadata(for: .elevens).id:
+            return PlayableGame(game: SumReserveGame(kind: .elevens, dealNumber: dealNumber))
+        case SumReserveGame.metadata(for: .tens).id:
+            return PlayableGame(game: SumReserveGame(kind: .tens, dealNumber: dealNumber))
+        case FourteenGame.metadata.id:
+            return PlayableGame(game: FourteenGame(dealNumber: dealNumber))
+        case MonteCarloGame.metadata.id:
+            return PlayableGame(game: MonteCarloGame(dealNumber: dealNumber))
         case GolfGame.metadata.id:
             return PlayableGame(game: GolfGame(dealNumber: dealNumber))
+        case GolfGame.metadata(for: .relaxed).id:
+            return PlayableGame(game: GolfGame(kind: .relaxed, dealNumber: dealNumber))
+        case GolfGame.metadata(for: .deadKing).id:
+            return PlayableGame(game: GolfGame(kind: .deadKing, dealNumber: dealNumber))
+        case GolfGame.metadata(for: .double).id:
+            return PlayableGame(game: GolfGame(kind: .double, dealNumber: dealNumber))
         case TriPeaksGame.metadata.id:
             return PlayableGame(game: TriPeaksGame(dealNumber: dealNumber))
+        case TriPeaksGame.openMetadata.id:
+            return PlayableGame(game: TriPeaksGame(open: true, dealNumber: dealNumber))
+        case RankLineGame.metadata(for: .blackHole).id:
+            return PlayableGame(game: RankLineGame(kind: .blackHole, dealNumber: dealNumber))
+        case RankLineGame.metadata(for: .allInARow).id:
+            return PlayableGame(game: RankLineGame(kind: .allInARow, dealNumber: dealNumber))
         case AcesUpGame.metadata.id:
             return PlayableGame(game: AcesUpGame(dealNumber: dealNumber))
         case AccordionGame.metadata.id:
             return PlayableGame(game: AccordionGame(dealNumber: dealNumber))
+        case AccordionGame.metadata(for: .relaxed).id:
+            return PlayableGame(game: AccordionGame(style: .relaxed, dealNumber: dealNumber))
+        case AccordionGame.metadata(for: .skidoo).id:
+            return PlayableGame(game: AccordionGame(style: .skidoo, dealNumber: dealNumber))
+        case AccordionGame.metadata(for: .twoDecks).id:
+            return PlayableGame(game: AccordionGame(style: .twoDecks, dealNumber: dealNumber))
+        case RoyalMarriageGame.metadata.id:
+            return PlayableGame(game: RoyalMarriageGame(dealNumber: dealNumber))
         default:
             return nil
         }

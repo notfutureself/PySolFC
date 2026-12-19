@@ -194,15 +194,21 @@ public struct TableauGame: SolitaireGame {
                 wrap: spec.wrap
             )
         case .canfield:
-            let base = draw(faceUp: true)
-            if let slot = map.foundations.first(where: { piles[$0].suit == base.suit }) {
-                piles[slot].cards.append(base)
+            var baseRank = openingBase
+            if baseRank == nil {
+                let base = draw(faceUp: true)
+                if let slot = map.foundations.first(where: { piles[$0].cards.isEmpty && piles[$0].suit == base.suit }) {
+                    piles[slot].cards.append(base)
+                }
+                baseRank = base.rank
             }
-            for _ in 0..<13 {
-                piles[map.reserves[0]].cards.append(draw(faceUp: false))
+            let reserveCount = spec.reserveCards == 0 ? 13 : spec.reserveCards
+            for _ in 0..<reserveCount {
+                piles[map.reserves[0]].cards.append(draw(faceUp: spec.reserveFaceUp))
             }
-            let reserveTop = piles[map.reserves[0]].cards.count - 1
-            piles[map.reserves[0]].cards[reserveTop].faceUp = true
+            if !spec.reserveFaceUp, let reserveTop = piles[map.reserves[0]].cards.indices.last {
+                piles[map.reserves[0]].cards[reserveTop].faceUp = true
+            }
             for column in map.tableau {
                 piles[column].cards.append(draw(faceUp: true))
             }
@@ -212,7 +218,7 @@ public struct TableauGame: SolitaireGame {
                 dealNumber: number,
                 round: 1,
                 maxRounds: spec.maxRounds,
-                baseRank: base.rank
+                baseRank: baseRank
             )
             // The opening waste is dealt below, after `state` exists.
             TableauDealing.park(deck, into: &state, talon: map.talon.first)

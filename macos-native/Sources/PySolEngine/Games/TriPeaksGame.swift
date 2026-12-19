@@ -12,10 +12,20 @@ public struct TriPeaksGame: SolitaireGame {
         decks: 1
     )
 
-    public var metadata: GameMetadata { Self.metadata }
+    public static let openMetadata = GameMetadata(
+        id: "tripeaks-open",
+        name: "TriPeaks Open",
+        category: "Golf type",
+        difficulty: .easy,
+        rulesSummary: "TriPeaks with every card face up. Three peaks sit on a row of ten. A card plays when both cards covering it are gone, one rank higher or lower than the waste, and a King meets an Ace. Draw one card. No redeal. Clear the peaks.",
+        decks: 1
+    )
+
+    public var metadata: GameMetadata { open ? Self.openMetadata : Self.metadata }
     public var state: GameState
     public var history: UndoRedoStack<Move>
     public var nextMoveID: Int
+    public let open: Bool
 
     public static let peakCount = 28
     public static let talonIndex = 0
@@ -24,7 +34,8 @@ public struct TriPeaksGame: SolitaireGame {
     /// PySol `ThreePeaks_RowStack.STEP`: from a card, step ahead and test the two cards there.
     static let coverStep = [3, 4, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9]
 
-    public init(dealNumber: Int = 1) {
+    public init(open: Bool = false, dealNumber: Int = 1) {
+        self.open = open
         state = .empty
         history = UndoRedoStack()
         nextMoveID = 1
@@ -52,7 +63,7 @@ public struct TriPeaksGame: SolitaireGame {
         }
         for index in 0..<18 {
             var card = deck.removeLast()
-            card.faceUp = false
+            card.faceUp = open
             piles[Self.peakStart + index].cards = [card]
         }
         for index in 18..<Self.peakCount {

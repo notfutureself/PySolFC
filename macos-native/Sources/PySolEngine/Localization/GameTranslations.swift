@@ -320,6 +320,12 @@ enum GameTranslations {
         for (id, translation) in OpenTableauFamily.translations {
             map[id] = translation
         }
+        for (id, translation) in CanfieldFamily.translations {
+            map[id] = translation
+        }
+        for (id, translation) in PairingFamily.translations {
+            map[id] = translation
+        }
         return map
     }()
 

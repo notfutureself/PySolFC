@@ -50,12 +50,26 @@ struct TableGeometry: Equatable {
 
     static func build(game: PlayableGame) -> TableGeometry {
         switch game.metadata.id {
-        case "pyramid":
+        case "pyramid", "relaxed-pyramid", "giza", "apophis":
             return pyramid(game)
-        case "tripeaks":
+        case "tripeaks", "tripeaks-open":
             return tripeaks(game)
-        case "accordion":
+        case "accordion", "relaxed-accordion", "23-skidoo", "accordion-2":
             return accordion(game)
+        case "monte-carlo":
+            return grid(game, columns: 5)
+        case "fourteen":
+            return grid(game, columns: 6)
+        case "elevens":
+            return grid(game, columns: 3)
+        case "tens":
+            return grid(game, columns: 7)
+        case "black-hole":
+            return grid(game, columns: 5)
+        case "all-in-a-row":
+            return grid(game, columns: 7)
+        case "royal-marriage":
+            return marriage(game)
         default:
             return columns(game)
         }
@@ -103,14 +117,32 @@ struct TableGeometry: Equatable {
         }
         let footY = CardMetrics.margin + 6 * rowStep + CardMetrics.height + 16
         let total = CGFloat(maxColumns) * CardMetrics.width + CGFloat(maxColumns - 1) * CardMetrics.gap
-        let stockX = CardMetrics.margin + total / 2 - CardMetrics.step
-        builder.placeSingle(pile: PyramidGame.talonIndex, origin: CGPoint(x: stockX, y: footY), z: 20)
-        builder.placeSingle(pile: PyramidGame.wasteIndex, origin: CGPoint(x: stockX + CardMetrics.step, y: footY), z: 20)
-        builder.placeSingle(
-            pile: PyramidGame.foundationIndex,
-            origin: CGPoint(x: stockX + CardMetrics.step * 2.4, y: footY),
-            z: 20
-        )
+        if game.layout.reserves.isEmpty {
+            let stockX = CardMetrics.margin + total / 2 - CardMetrics.step
+            builder.placeSingle(pile: PyramidGame.talonIndex, origin: CGPoint(x: stockX, y: footY), z: 20)
+            builder.placeSingle(pile: PyramidGame.wasteIndex, origin: CGPoint(x: stockX + CardMetrics.step, y: footY), z: 20)
+            builder.placeSingle(
+                pile: PyramidGame.foundationIndex,
+                origin: CGPoint(x: stockX + CardMetrics.step * 2.4, y: footY),
+                z: 20
+            )
+        } else {
+            if game.presentsStock {
+                builder.placeSingle(
+                    pile: PyramidGame.talonIndex,
+                    origin: CGPoint(x: CardMetrics.margin, y: footY),
+                    z: 20
+                )
+            }
+            for pile in game.layout.foundations {
+                builder.placeSingle(pile: pile, origin: CGPoint(x: total - CardMetrics.width, y: footY), z: 20)
+            }
+            let reserveY = game.metadata.id == "giza" ? footY + CardMetrics.height + 12 : footY
+            let reserveColumn = game.metadata.id == "apophis" ? 1 : 0
+            for (offset, pile) in game.layout.reserves.enumerated() {
+                builder.placeColumn(pile: pile, column: reserveColumn + offset, y: reserveY)
+            }
+        }
         return builder.finish(minWidth: total + CardMetrics.margin * 2)
     }
 
@@ -199,6 +231,86 @@ struct TableGeometry: Equatable {
             ))
         }
         let width = CardMetrics.margin * 2 + max(CardMetrics.width, CGFloat(max(row.count - 1, 0)) * expose + CardMetrics.width)
+        return builder.finish(minWidth: width)
+    }
+
+    /// Pairing grids: stock and reserves on the top row, tableau wrapped at `columns`.
+    private static func grid(_ game: PlayableGame, columns: Int) -> TableGeometry {
+        var builder = Builder(game: game)
+        let layout = game.layout
+        var left: [Int] = []
+        if game.presentsStock { left.append(contentsOf: layout.talon) }
+        if game.presentsWaste { left.append(contentsOf: layout.waste) }
+        left.append(contentsOf: layout.reserves)
+        let top = CardMetrics.margin
+        for (offset, pile) in left.enumerated() {
+            builder.placeSingle(pile: pile, column: offset, y: top, z: 2)
+        }
+        for (offset, pile) in layout.foundations.enumerated() {
+            builder.placeSingle(pile: pile, column: columns + 1 + offset, y: top, z: 2)
+        }
+        let originY = top + CardMetrics.height + 36
+        for (offset, pile) in layout.tableau.enumerated() {
+            let column = offset % columns
+            let row = offset / columns
+            builder.placeColumn(
+                pile: pile,
+                column: column,
+                y: originY + CGFloat(row) * (CardMetrics.height + 28)
+            )
+        }
+        return builder.finish(minWidth: CardMetrics.margin * 2 + CGFloat(columns + 2) * CardMetrics.step)
+    }
+
+    /// Royal Marriage keeps one card in each place and closes gaps, so only the filled prefix is dealt across.
+    private static func marriage(_ game: PlayableGame) -> TableGeometry {
+        var builder = Builder(game: game)
+        let top = CardMetrics.margin
+        if let talon = game.layout.talon.first {
+            builder.placeSingle(pile: talon, origin: CGPoint(x: CardMetrics.margin, y: top), z: 2)
+        }
+        if let foundation = game.layout.foundations.first {
+            builder.placeSingle(
+                pile: foundation,
+                origin: CGPoint(x: CardMetrics.margin + CardMetrics.step, y: top),
+                z: 2
+            )
+        }
+        let rowY = top + CardMetrics.height + 24
+        let expose: CGFloat = 28
+        var shown = 0
+        for pile in game.layout.tableau {
+            guard game.state.piles.indices.contains(pile) else { continue }
+            let cards = game.state.piles[pile].cards
+            if cards.isEmpty {
+                builder.slots.append(SlotFrame(
+                    pile: pile,
+                    rect: CGRect(x: 0, y: 0, width: 0, height: 0),
+                    kind: .tableau,
+                    z: 0
+                ))
+                continue
+            }
+            for (index, card) in cards.enumerated() {
+                let rect = CGRect(
+                    x: CardMetrics.margin + CGFloat(shown) * expose,
+                    y: rowY,
+                    width: CardMetrics.width,
+                    height: CardMetrics.height
+                )
+                builder.cards.append(CardFrame(
+                    cardID: card.id,
+                    pile: pile,
+                    index: index,
+                    count: 1,
+                    rect: rect,
+                    z: Double(shown + 1)
+                ))
+                builder.slots.append(SlotFrame(pile: pile, rect: rect, kind: .tableau, z: 0))
+            }
+            shown += 1
+        }
+        let width = CardMetrics.margin * 2 + max(CardMetrics.width, CGFloat(max(shown - 1, 0)) * expose + CardMetrics.width)
         return builder.finish(minWidth: width)
     }
 }
