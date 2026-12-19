@@ -137,6 +137,15 @@ public struct TableauGame: SolitaireGame {
             for column in 0..<spec.columns {
                 piles[map.tableau[column]].cards.append(draw(faceUp: true))
             }
+        case .script(let steps):
+            TableauDealing.play(
+                steps,
+                columnCount: spec.columns,
+                deck: &deck,
+                piles: &piles,
+                tableau: map.tableau,
+                reserves: map.reserves
+            )
         case .spider:
             for _ in 0..<4 {
                 for column in map.tableau {
@@ -290,8 +299,22 @@ public struct TableauGame: SolitaireGame {
     public func isWonState() -> Bool {
         let total = state.allCards.count
         guard total > 0 else { return false }
-        let housed = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
-        return housed == total
+        switch spec.win {
+        case .foundations:
+            let housed = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
+            return housed == total
+        case .sequences:
+            var played = false
+            var housed = 0
+            for column in layout.tableau {
+                let cards = state.piles[column].cards
+                housed += cards.count
+                if cards.isEmpty { continue }
+                guard cards.count == 13, cards.allSatisfy(\.faceUp), isOrdered(cards) else { return false }
+                played = true
+            }
+            return played && housed == total
+        }
     }
 
     public mutating func autoComplete() -> [Move] {
@@ -454,7 +477,18 @@ extension TableauGame {
             }
         }
         guard let top = destination.top else { return false }
-        return RulePrimitives.buildsDown(bottom, onto: top, suits: spec.suitMatch, wrap: spec.wrap)
+        return buildsOnTableau(bottom, onto: top)
+    }
+
+    /// The card that lands on the column. Yukon checks only this junction. The cards above it may be unsorted.
+    private func buildsOnTableau(_ moving: Card, onto target: Card) -> Bool {
+        let suits = RulePrimitives.suitsMatch(target, moving, spec.suitMatch)
+        switch spec.direction {
+        case .down:
+            return RulePrimitives.buildsDown(moving, onto: target, suits: spec.suitMatch, wrap: spec.wrap)
+        case .either:
+            return suits && RulePrimitives.ranksAdjacent(target.rank, moving.rank, wrap: spec.wrap)
+        }
     }
 
     private func hintScore(moving: [Card], from source: Pile, onto destination: Pile, count: Int) -> Int {
@@ -502,7 +536,7 @@ extension TableauGame {
         guard let exposedTop = exposed.last, exposedTop.faceUp else {
             return exposed.isEmpty && spec.empty == .any
         }
-        return RulePrimitives.buildsDown(moving[0], onto: exposedTop, suits: spec.suitMatch, wrap: spec.wrap)
+        return buildsOnTableau(moving[0], onto: exposedTop)
             && (spec.group != .sameSuitRun || moving.allSatisfy { $0.suit == exposedTop.suit })
     }
 
@@ -649,6 +683,48 @@ extension TableauGame {
 }
 
 enum TableauDealing {
+    /// PySol truncates a short row before it reverses the column order.
+    static func play(
+        _ steps: [DealStep],
+        columnCount: Int,
+        deck: inout [Card],
+        piles: inout [Pile],
+        tableau: [Int],
+        reserves: [Int]
+    ) {
+        func draw(faceUp: Bool) -> Card? {
+            guard !deck.isEmpty else { return nil }
+            var card = deck.removeLast()
+            card.faceUp = faceUp
+            return card
+        }
+        for step in steps {
+            switch step.target {
+            case .columns(let span):
+                for _ in 0..<max(step.times, 1) {
+                    var indexes = span.indexes(columnCount: columnCount)
+                    if deck.count < indexes.count {
+                        indexes = Array(indexes.prefix(deck.count))
+                    }
+                    if step.reverse {
+                        indexes.reverse()
+                    }
+                    for column in indexes {
+                        guard tableau.indices.contains(column), let card = draw(faceUp: step.faceUp) else { return }
+                        piles[tableau[column]].cards.append(card)
+                    }
+                    if deck.isEmpty { return }
+                }
+            case .reserve(let index):
+                guard reserves.indices.contains(index) else { continue }
+                for _ in 0..<max(step.times, 1) {
+                    guard let card = draw(faceUp: step.faceUp) else { return }
+                    piles[reserves[index]].cards.append(card)
+                }
+            }
+        }
+    }
+
     static func park(_ deck: [Card], into state: inout GameState, talon: Int?) {
         guard let talon else { return }
         state.piles[talon].cards = deck.map { card in

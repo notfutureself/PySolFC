@@ -88,4 +88,13 @@ public enum GameCatalog {
             return nil
         }
     }
+
+    /// A different registered game, so Surprise Me does not reload the one already open.
+    public static func surpriseID(excluding current: String, using generator: inout some RandomNumberGenerator) -> String {
+        let ids = allMetadata.map(\.id)
+        let others = ids.filter { $0 != current }
+        let choices = others.isEmpty ? ids : others
+        guard !choices.isEmpty else { return current }
+        return choices[Int.random(in: 0..<choices.count, using: &generator)]
+    }
 }

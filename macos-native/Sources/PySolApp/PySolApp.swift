@@ -45,6 +45,9 @@ struct GameCommands: Commands {
                 .keyboardShortcut("n")
             Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
                 .keyboardShortcut("r")
+            Button(model.text("toolbar.surprise")) { model.surpriseMe() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(model.isReplaying)
         }
         CommandGroup(replacing: .undoRedo) {
             Button(model.text("toolbar.undo")) { model.undo() }

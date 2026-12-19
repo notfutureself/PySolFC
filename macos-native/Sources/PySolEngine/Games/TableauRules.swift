@@ -10,6 +10,40 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case spider2
     case spider4
     case yukon
+    case russianSolitaire
+    case moosehide
+    case odessa
+    case alaska
+    case roslin
+    case australianPatience
+    case outbackPatience
+    case tasmanianPatience
+    case canberra
+    case rawPrawn
+    case bimBom
+    case geoffrey
+    case queensland
+    case brisbane
+    case yukonCells
+    case russianCell
+    case doubleYukon
+    case doubleRussianSolitaire
+    case tripleYukon
+    case tripleRussianSolitaire
+    case quadrupleYukon
+    case russianSpider
+    case doubleRussianSpider
+    case chineseDiscipline
+    case chineseSolitaire
+    case queenie
+    case rushdike
+    case russianPoint
+    case yukonKings
+    case kiev
+    case dnieper
+    case sevastopol
+    case hawaiian
+    case yukonicPlague
     case bakersDozen
     case fortyThieves
     case canfield
@@ -108,6 +142,12 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "Seven columns. The face-up card you grab brings every card on top of it, even when they are not in sequence. The grabbed card must build down by alternate color. Empty columns take a King. Foundations build up by suit from the Ace. There is no stock.",
                 decks: 1
             )
+        case .russianSolitaire, .moosehide, .odessa, .alaska, .roslin, .australianPatience, .outbackPatience,
+             .tasmanianPatience, .canberra, .rawPrawn, .bimBom, .geoffrey, .queensland, .brisbane, .yukonCells,
+             .russianCell, .doubleYukon, .doubleRussianSolitaire, .tripleYukon, .tripleRussianSolitaire,
+             .quadrupleYukon, .russianSpider, .doubleRussianSpider, .chineseDiscipline, .chineseSolitaire,
+             .queenie, .rushdike, .russianPoint, .yukonKings, .kiev, .dnieper, .sevastopol, .hawaiian, .yukonicPlague:
+            YukonFamily.metadata(self)
         case .bakersDozen:
             GameMetadata(
                 id: "bakers-dozen",
@@ -381,12 +421,7 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
         }
     }
 
-    var cardCount: Int {
-        switch self {
-        case .spider1, .spider2, .spider4, .fortyThieves, .gypsy, .mrsMop, .relaxedSpider: 104
-        default: 52
-        }
-    }
+    var cardCount: Int { spec.resolvedDecks * 52 }
 
     var spec: TableauSpec {
         switch self {
@@ -424,6 +459,12 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .alternate, group: .yukon, empty: .kings, wrap: false,
                 spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .yukon
             )
+        case .russianSolitaire, .moosehide, .odessa, .alaska, .roslin, .australianPatience, .outbackPatience,
+             .tasmanianPatience, .canberra, .rawPrawn, .bimBom, .geoffrey, .queensland, .brisbane, .yukonCells,
+             .russianCell, .doubleYukon, .doubleRussianSolitaire, .tripleYukon, .tripleRussianSolitaire,
+             .quadrupleYukon, .russianSpider, .doubleRussianSpider, .chineseDiscipline, .chineseSolitaire,
+             .queenie, .rushdike, .russianPoint, .yukonKings, .kiev, .dnieper, .sevastopol, .hawaiian, .yukonicPlague:
+            YukonFamily.spec(self)
         case .bakersDozen:
             TableauSpec(
                 columns: 13, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
@@ -631,6 +672,64 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     }
 }
 
+/// Which columns receive the next card of a scripted deal.
+enum DealSpan: Sendable, Equatable {
+    case all
+    /// `start..<columnCount`.
+    case from(Int)
+    /// The first `count` columns.
+    case prefix(Int)
+    /// `start..<end`.
+    case range(Int, Int)
+    case indices([Int])
+
+    func indexes(columnCount: Int) -> [Int] {
+        let limit = max(columnCount, 0)
+        switch self {
+        case .all:
+            return Array(0..<limit)
+        case .from(let start):
+            return Array(min(max(start, 0), limit)..<limit)
+        case .prefix(let count):
+            return Array(0..<min(max(count, 0), limit))
+        case .range(let start, let end):
+            let lower = min(max(start, 0), limit)
+            let upper = min(max(end, lower), limit)
+            return Array(lower..<upper)
+        case .indices(let values):
+            return values.filter { $0 >= 0 && $0 < limit }
+        }
+    }
+}
+
+/// One pass of a scripted deal. `times` repeats the same row.
+struct DealStep: Sendable, Equatable {
+    enum Target: Sendable, Equatable {
+        case columns(DealSpan)
+        case reserve(Int)
+    }
+
+    var target: Target
+    var faceUp: Bool
+    var times: Int
+    var reverse: Bool
+
+    init(_ target: Target, faceUp: Bool, times: Int = 1, reverse: Bool = false) {
+        self.target = target
+        self.faceUp = faceUp
+        self.times = times
+        self.reverse = reverse
+    }
+
+    static func columns(_ span: DealSpan, faceUp: Bool, times: Int = 1, reverse: Bool = false) -> DealStep {
+        DealStep(.columns(span), faceUp: faceUp, times: times, reverse: reverse)
+    }
+
+    static func reserve(_ index: Int, faceUp: Bool, times: Int = 1) -> DealStep {
+        DealStep(.reserve(index), faceUp: faceUp, times: times)
+    }
+}
+
 struct TableauSpec: Sendable, Equatable {
     enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit, sameColor, otherSuit }
     enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, cellRun, canfield, single, simon }
@@ -657,6 +756,8 @@ struct TableauSpec: Sendable, Equatable {
         case fortyThieves
         case bakersDozen
         case canfield
+        /// Rows described in deal order. A short last row stops when the deck runs out.
+        case script([DealStep])
     }
     /// How a click on the stock behaves after the opening deal.
     enum StockPlay: Sendable, Equatable {
@@ -671,6 +772,10 @@ struct TableauSpec: Sendable, Equatable {
         /// Vegas: the deck is bought for its length, and each foundation card pays 5.
         case casino
     }
+    /// Down only, or either neighboring rank. `wrap` still decides whether Ace meets King.
+    enum RankDirection: Sendable, Equatable { case down, either }
+    /// Foundations hold every card, or each occupied column is one thirteen-card run.
+    enum Win: Sendable, Equatable { case foundations, sequences }
 
     var columns: Int
     var freeCells: Int
@@ -692,6 +797,23 @@ struct TableauSpec: Sendable, Equatable {
     var stock: StockPlay = .waste
     var score: ScoreStyle = .foundations
     var spiderSuits: Int = 4
+    /// Zero means one deck, or two when the layout has more than four foundations. Spider keeps its own packs.
+    var decks: Int = 0
+    var direction: RankDirection = .down
+    var win: Win = .foundations
+
+    var resolvedDecks: Int {
+        if decks > 0 { return decks }
+        if deal == .spider { return 2 }
+        return foundations > 4 ? 2 : 1
+    }
+
+    func makeDeck() -> [Card] {
+        if deal == .spider {
+            return Deck.spider(suitCount: spiderSuits)
+        }
+        return Deck.standard(copies: resolvedDecks)
+    }
 
     var suitMatch: RulePrimitives.SuitMatch {
         switch build {
@@ -701,14 +823,6 @@ struct TableauSpec: Sendable, Equatable {
         case .sameColor: .sameColor
         case .otherSuit: .otherSuit
         }
-    }
-
-    func makeDeck() -> [Card] {
-        if deal == .spider {
-            return Deck.spider(suitCount: spiderSuits)
-        }
-        let copies = foundations > 4 ? 2 : 1
-        return Deck.standard(copies: copies)
     }
 
     func makeLayout() -> (piles: [Pile], layout: LayoutMap) {
@@ -725,8 +839,9 @@ struct TableauSpec: Sendable, Equatable {
             cells.append(add(.freeCell, "Free Cell \(index + 1)"))
         }
         var reserveIDs: [Int] = []
-        if reserves > 0 {
-            reserveIDs.append(add(.reserve, "Reserve"))
+        for index in 0..<reserves {
+            let label = reserves == 1 ? "Reserve" : "Reserve \(index + 1)"
+            reserveIDs.append(add(.reserve, label))
         }
         var foundationIDs: [Int] = []
         for index in 0..<foundations {

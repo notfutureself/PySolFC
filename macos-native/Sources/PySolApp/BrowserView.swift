@@ -6,6 +6,18 @@ struct GameBrowser: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Button {
+                model.surpriseMe()
+            } label: {
+                Label(model.text("toolbar.surprise"), systemImage: "dice")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.isReplaying)
+            .help(model.text("toolbar.surpriseHelp"))
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
             Toggle(isOn: $model.favoritesOnly) {
                 Label(model.text("browser.favorites"), systemImage: model.favoritesOnly ? "star.fill" : "star")
             }

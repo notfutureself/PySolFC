@@ -146,13 +146,25 @@ The built-in Retina canvas cards and the four felt colors stay the zero-config d
 
 The toolbar and the Game menu pick the cardset, the felt or tile, and the sound switch. `profile.json` stores `cardsetID`, `tableID`, and `soundEnabled`. A profile written before those keys still loads. A felt previously saved in preferences is kept when the profile still says Classic Green. A saved cardset or tile that is no longer on disk falls back to the canvas cards or the felt.
 
+### Yukon and Russian Solitaire family
+
+Thirty-four games follow `pysollib/games/yukon.py`. A face-up card brings every card above it. Only the grabbed card has to match the build. The sidebar, the toolbar, and the Game menu add Surprise Me / Jogo Aleatório, which opens a different registered game. Command-Shift-N does the same.
+
+- Russian Solitaire, Odessa, Geoffrey, Queensland, Rushdike, and Russian Point build down by suit. Moosehide builds down in any other suit. Brisbane builds down by rank. Alaska builds up or down by suit, and Roslin builds up or down by alternate color. Neither wraps.
+- Australian Patience, Outback Patience, Tasmanian Patience, Canberra, Raw Prawn, and Bim Bom add a waste pile. Tasmanian turns three cards with unlimited redeals. Canberra allows one redeal. Raw Prawn and Bim Bom let any card fill an empty column.
+- Yukon Cells and Russian Cell add two single-card free cells. Yukonic Plague and Hawaiian keep a reserve and play only its top card.
+- Double, Triple, and Quadruple Yukon, plus Double and Triple Russian Solitaire, use two, three, and four decks.
+- Russian Spider, Double Russian Spider, Kiev, Dnieper, and Sevastopol remove a King-to-Ace suit. Dnieper wraps from Ace onto King. Chinese Discipline, Chinese Solitaire, and Queenie deal a row from the stock.
+- Yukon Kings has no foundations. Four alternate-color columns, King down to Ace, win the deal.
+- Cards placed on a Yukon foundation stay, except in the Australian group and Hawaiian, where a foundation card may move back.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 66 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 73 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 42 games registered.
+- 76 games registered.
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, and `spider.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, and the larger spider deals). Next families: Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, and `yukon.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, and the larger spider deals). Next families: Forty Thieves and Napoleon, then the fan, Canfield, pairing, and specialty-deck families.

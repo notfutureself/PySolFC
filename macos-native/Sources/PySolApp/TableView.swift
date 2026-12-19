@@ -56,6 +56,13 @@ private struct TableToolbar: ToolbarContent {
                 Label(model.text("toolbar.restartDeal"), systemImage: "arrow.counterclockwise")
             }
             .help(model.text("toolbar.restartDeal"))
+            Button {
+                model.surpriseMe()
+            } label: {
+                Label(model.text("toolbar.surprise"), systemImage: "dice")
+            }
+            .help(model.text("toolbar.surpriseHelp"))
+            .disabled(model.isReplaying)
             HStack(spacing: 4) {
                 Text(model.text("toolbar.deal"))
                     .foregroundStyle(.secondary)

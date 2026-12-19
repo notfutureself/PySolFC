@@ -335,7 +335,7 @@ private func expectKlondikeShape(_ game: TableauGame, waste: Int, stock: Int) {
     for metadata in GameCatalog.allMetadata {
         let game = GameCatalog.make(id: metadata.id, dealNumber: 2)
         #expect(game?.metadata == metadata)
-        #expect(game?.state.allCards.count == (metadata.decks == 2 ? 104 : 52))
+        #expect(game?.state.allCards.count == metadata.decks * 52)
     }
     #expect(GameCatalog.make(id: "missing") == nil)
 }

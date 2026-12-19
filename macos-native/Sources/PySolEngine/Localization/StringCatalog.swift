@@ -35,6 +35,8 @@ enum InterfaceCopy {
         LocalizedLine(key: "stats.streak", en: "Streak", ptBR: "Sequência"),
         LocalizedLine(key: "stats.bestStreak", en: "Best streak", ptBR: "Melhor sequência"),
         LocalizedLine(key: "stats.done", en: "Done", ptBR: "OK"),
+        LocalizedLine(key: "toolbar.surprise", en: "Surprise Me", ptBR: "Jogo Aleatório"),
+        LocalizedLine(key: "toolbar.surpriseHelp", en: "Play a random game", ptBR: "Jogar um jogo aleatório"),
         LocalizedLine(key: "toolbar.newDeal", en: "New Deal", ptBR: "Nova distribuição"),
         LocalizedLine(key: "toolbar.restartDeal", en: "Restart Deal", ptBR: "Recomeçar distribuição"),
         LocalizedLine(key: "toolbar.deal", en: "Deal", ptBR: "Distribuição"),

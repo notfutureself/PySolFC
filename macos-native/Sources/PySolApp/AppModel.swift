@@ -264,6 +264,13 @@ final class AppModel {
         beginFreshDeal()
     }
 
+    func surpriseMe() {
+        guard !isReplaying else { return }
+        var generator = SystemRandomNumberGenerator()
+        let id = GameCatalog.surpriseID(excluding: game.metadata.id, using: &generator)
+        selectGame(id)
+    }
+
     func selectGame(_ id: String) {
         guard id != game.metadata.id, !isReplaying else { return }
         guard GameCatalog.metadata(id: id) != nil else { return }

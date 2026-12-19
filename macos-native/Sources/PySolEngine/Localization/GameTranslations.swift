@@ -175,6 +175,142 @@ enum GameTranslations {
         "relaxed-spider": GameTranslation(
             name: "Spider Relaxado",
             rules: "Spider com quatro naipes. O monte distribui uma carta virada para cima em cada coluna que alcançar, inclusive numa coluna vazia, e pode distribuir uma fileira curta quando o monte for menor que o tabuleiro."
+        ),
+        "russian-solitaire": GameTranslation(
+            name: "Paciência Russa",
+            rules: "A mesma distribuição do Yukon. Monte em ordem decrescente por naipe. A carta virada que você pega leva todas as cartas acima dela. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "moosehide": GameTranslation(
+            name: "Pele de Alce",
+            rules: "A mesma distribuição do Yukon. Monte em ordem decrescente em qualquer naipe, menos o mesmo. A carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "odessa": GameTranslation(
+            name: "Odessa",
+            rules: "Paciência Russa numa distribuição diferente: três fileiras viradas para baixo, duas viradas para cima, duas cartas a mais nas cinco colunas do meio e depois uma carta virada em cada coluna. Monte em ordem decrescente por naipe. Colunas vazias recebem um Rei. Não há monte."
+        ),
+        "alaska": GameTranslation(
+            name: "Alasca",
+            rules: "Paciência Russa que monta para cima ou para baixo por naipe, sem passar do Ás nem do Rei. A carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "roslin": GameTranslation(
+            name: "Roslin",
+            rules: "Yukon que monta para cima ou para baixo, alternando as cores, sem dar a volta. A carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "australian-patience": GameTranslation(
+            name: "Paciência Australiana",
+            rules: "Quatro cartas viradas para cima em cada uma de sete colunas. Monte em ordem decrescente por naipe, e a carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "outback-patience": GameTranslation(
+            name: "Paciência do Outback",
+            rules: "Dois baralhos e oito colunas de sete cartas viradas para cima. Monte em ordem decrescente por naipe, e a carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. Oito fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "tasmanian-patience": GameTranslation(
+            name: "Paciência da Tasmânia",
+            rules: "Paciência Australiana, mas o monte vira três cartas e o descarte pode ser virado sem limite. Monte em ordem decrescente por naipe. Colunas vazias recebem um Rei."
+        ),
+        "canberra": GameTranslation(
+            name: "Canberra",
+            rules: "Paciência Australiana com uma nova distribuição, duas passagens no total. Monte em ordem decrescente por naipe. Colunas vazias recebem um Rei. Compre uma carta."
+        ),
+        "raw-prawn": GameTranslation(
+            name: "Camarão Cru",
+            rules: "Paciência Australiana, mas qualquer carta pode ocupar uma coluna vazia. Monte em ordem decrescente por naipe. Compre uma carta. Sem nova distribuição."
+        ),
+        "bim-bom": GameTranslation(
+            name: "Bim Bom",
+            rules: "Dois baralhos e oito colunas de cinco cartas viradas para cima. Monte em ordem decrescente por naipe, e a carta pega leva todas as cartas viradas acima dela. Qualquer carta pode ocupar uma coluna vazia. Oito fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "geoffrey": GameTranslation(
+            name: "Geoffrey",
+            rules: "Oito colunas. As quatro primeiras têm sete cartas viradas para cima. As quatro últimas têm quatro cartas viradas para baixo sob duas cartas viradas para cima. Monte em ordem decrescente por naipe. A carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. Não há monte."
+        ),
+        "queensland": GameTranslation(
+            name: "Queensland",
+            rules: "Um triângulo Yukon de cartas viradas para baixo, quatro fileiras viradas para cima e as três últimas cartas nas primeiras colunas. Monte em ordem decrescente por naipe. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "brisbane": GameTranslation(
+            name: "Brisbane",
+            rules: "A distribuição de Queensland. Monte em ordem decrescente por valor, de qualquer naipe. A carta pega leva todas as cartas viradas acima dela. Qualquer carta pode ocupar uma coluna vazia. Não há monte."
+        ),
+        "yukon-cells": GameTranslation(
+            name: "Células Yukon",
+            rules: "Yukon com duas células livres. Cada célula guarda uma carta. Monte em ordem decrescente, alternando as cores, e a carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. Não há monte."
+        ),
+        "russian-cell": GameTranslation(
+            name: "Célula Russa",
+            rules: "Células Yukon montadas em ordem decrescente por naipe. Duas células livres guardam uma carta cada. A carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. Não há monte."
+        ),
+        "double-yukon": GameTranslation(
+            name: "Yukon Duplo",
+            rules: "Dois baralhos e dez colunas. Monte em ordem decrescente, alternando as cores, e a carta pega leva todas as cartas viradas acima dela. Colunas vazias recebem um Rei. Oito fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Não há monte."
+        ),
+        "double-russian-solitaire": GameTranslation(
+            name: "Paciência Russa Dupla",
+            rules: "Yukon Duplo montado em ordem decrescente por naipe. Colunas vazias recebem um Rei. Oito fundações. Não há monte."
+        ),
+        "triple-yukon": GameTranslation(
+            name: "Yukon Triplo",
+            rules: "Três baralhos e treze colunas. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. Doze fundações. Não há monte."
+        ),
+        "triple-russian-solitaire": GameTranslation(
+            name: "Paciência Russa Tripla",
+            rules: "Yukon Triplo montado em ordem decrescente por naipe. Colunas vazias recebem um Rei. Doze fundações. Não há monte."
+        ),
+        "quadruple-yukon": GameTranslation(
+            name: "Yukon Quádruplo",
+            rules: "Quatro baralhos e dezesseis colunas. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. Dezesseis fundações. Não há monte."
+        ),
+        "russian-spider": GameTranslation(
+            name: "Spider Russo",
+            rules: "A distribuição do Yukon. Monte em ordem decrescente por naipe, e mover uma carta virada leva todas as cartas acima dela. Uma sequência de Rei a Ás de um naipe sai da mesa. Colunas vazias recebem um Rei. Não há monte."
+        ),
+        "double-russian-spider": GameTranslation(
+            name: "Spider Russo Duplo",
+            rules: "Dois baralhos e dez colunas, na distribuição do Yukon Duplo. Monte em ordem decrescente por naipe, no estilo Yukon. Uma sequência de Rei a Ás de um naipe sai da mesa. Colunas vazias recebem um Rei. Oito naipes completos vencem."
+        ),
+        "chinese-discipline": GameTranslation(
+            name: "Disciplina Chinesa",
+            rules: "Sete colunas misturam cartas viradas para cima e para baixo, e três cartas ficam no monte. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "chinese-solitaire": GameTranslation(
+            name: "Paciência Chinesa",
+            rules: "Disciplina Chinesa, mas qualquer carta pode ocupar uma coluna vazia. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "queenie": GameTranslation(
+            name: "Queenie",
+            rules: "Um triângulo virado para cima em sete colunas, com o resto do baralho no monte. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "rushdike": GameTranslation(
+            name: "Rushdike",
+            rules: "Um triângulo virado para baixo, com a última carta de cada coluna virada para cima. Monte em ordem decrescente por naipe, no estilo Yukon. Colunas vazias recebem um Rei. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "russian-point": GameTranslation(
+            name: "Ponto Russo",
+            rules: "Um losango virado para baixo e uma fileira virada para cima, com o resto do baralho no monte. Monte em ordem decrescente por naipe, no estilo Yukon. Colunas vazias recebem um Rei. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "yukon-kings": GameTranslation(
+            name: "Reis de Yukon",
+            rules: "A distribuição e a montagem do Yukon, sem fundações. Forme quatro colunas de treze cartas, do Rei ao Ás, alternando as cores. Colunas vazias recebem um Rei. As outras colunas podem ficar vazias."
+        ),
+        "kiev": GameTranslation(
+            name: "Kiev",
+            rules: "Três fileiras viradas para baixo e uma virada para cima. Monte em ordem decrescente por naipe, no estilo Yukon. Qualquer carta pode ocupar uma coluna vazia. Uma sequência de Rei a Ás de um naipe sai da mesa. O monte distribui uma carta virada para cima em cada coluna."
+        ),
+        "dnieper": GameTranslation(
+            name: "Dnieper",
+            rules: "Kiev, e o tabuleiro dá a volta do Ás para o Rei. Monte em ordem decrescente por naipe. Qualquer carta pode ocupar uma coluna vazia. Uma sequência de Rei a Ás de um naipe sai da mesa. O monte distribui uma fileira."
+        ),
+        "sevastopol": GameTranslation(
+            name: "Sebastopol",
+            rules: "Duas fileiras viradas para baixo, uma carta a mais virada para baixo nas colunas dois, quatro e seis, e depois uma fileira virada para cima. Monte em ordem decrescente por naipe, no estilo Yukon. Qualquer carta pode ocupar uma coluna vazia. Um naipe completo sai da mesa. O monte distribui uma fileira."
+        ),
+        "hawaiian": GameTranslation(
+            name: "Havaiana",
+            rules: "Dois baralhos. Cinquenta e quatro cartas começam na reserva e cinco cartas viradas para cima ficam em cada uma de dez colunas. Só a carta de cima da reserva entra em jogo. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Qualquer carta pode ocupar uma coluna vazia. Oito fundações."
+        ),
+        "yukonic-plague": GameTranslation(
+            name: "Peste Yukônica",
+            rules: "Treze cartas na reserva, e só a de cima entra em jogo. As sete colunas misturam cartas viradas para baixo e para cima. Monte em ordem decrescente, alternando as cores, no estilo Yukon. Colunas vazias recebem um Rei. Não há monte."
         )
     ]
 
