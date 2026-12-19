@@ -93,7 +93,17 @@ public enum GameCatalog {
             TerraceGame.metadata(for: .terrace),
             TerraceGame.metadata(for: .queenOfItaly),
             TerraceGame.metadata(for: .generalsPatience),
-            TerraceGame.metadata(for: .bigTerrace)
+            TerraceGame.metadata(for: .bigTerrace),
+            GrandfathersClockGame.metadata,
+            ClockPatienceGame.metadata(for: .classic),
+            ClockPatienceGame.metadata(for: .relaxed),
+            SultanGame.metadata(for: .sultan),
+            SultanGame.metadata(for: .plus),
+            OsmosisGame.metadata(for: .osmium),
+            OsmosisGame.metadata(for: .osmiumII),
+            OsmosisGame.metadata(for: .osmosis),
+            OsmosisGame.metadata(for: .peek),
+            CarpetGame.metadata
         ]
     }
 
@@ -184,6 +194,26 @@ public enum GameCatalog {
             return PlayableGame(game: TerraceGame(kind: .generalsPatience, dealNumber: dealNumber))
         case TerraceGame.metadata(for: .bigTerrace).id:
             return PlayableGame(game: TerraceGame(kind: .bigTerrace, dealNumber: dealNumber))
+        case GrandfathersClockGame.metadata.id:
+            return PlayableGame(game: GrandfathersClockGame(dealNumber: dealNumber))
+        case ClockPatienceGame.metadata(for: .classic).id:
+            return PlayableGame(game: ClockPatienceGame(kind: .classic, dealNumber: dealNumber))
+        case ClockPatienceGame.metadata(for: .relaxed).id:
+            return PlayableGame(game: ClockPatienceGame(kind: .relaxed, dealNumber: dealNumber))
+        case SultanGame.metadata(for: .sultan).id:
+            return PlayableGame(game: SultanGame(kind: .sultan, dealNumber: dealNumber))
+        case SultanGame.metadata(for: .plus).id:
+            return PlayableGame(game: SultanGame(kind: .plus, dealNumber: dealNumber))
+        case OsmosisGame.metadata(for: .osmium).id:
+            return PlayableGame(game: OsmosisGame(kind: .osmium, dealNumber: dealNumber))
+        case OsmosisGame.metadata(for: .osmiumII).id:
+            return PlayableGame(game: OsmosisGame(kind: .osmiumII, dealNumber: dealNumber))
+        case OsmosisGame.metadata(for: .osmosis).id:
+            return PlayableGame(game: OsmosisGame(kind: .osmosis, dealNumber: dealNumber))
+        case OsmosisGame.metadata(for: .peek).id:
+            return PlayableGame(game: OsmosisGame(kind: .peek, dealNumber: dealNumber))
+        case CarpetGame.metadata.id:
+            return PlayableGame(game: CarpetGame(dealNumber: dealNumber))
         default:
             return nil
         }

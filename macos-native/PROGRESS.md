@@ -227,13 +227,25 @@ Four games follow `pysollib/games/terrace.py`. English and Brazilian Portuguese 
 
 Still open in this file: Blondes and Brunettes, Falling Star, Signora, Madame, Wood, and the other Terrace specials.
 
+### Clock, Sultan, Osmosis, and Carpet families
+
+Ten games follow `pysollib/games/grandfathersclock.py`, `sultan.py`, `osmosis.py`, and the Carpet deal in `royalcotillion.py`. English and Brazilian Portuguese names and rule summaries are in the catalog. New categories: Clock type / estilo Relógio, Sultan type / estilo Sultão, Osmosis type / estilo Osmose, and Carpet type / estilo Tapete.
+
+- Grandfather's Clock deals twelve clock cards, from the Two of Spades through the King of Diamonds, and eight columns of five. Columns build down by rank in any suit, one card at a time, and do not wrap. Each clock pile builds up in suit and wraps.
+- Clock deals thirteen piles of four face-down cards and turns the center card. That card goes under the pile of the same rank, and the new top of that pile is turned. Relaxed Clock allows one extra turn when the center shows a King and the dial has stopped. The game is won when every card is face up.
+- Sultan and Sultan + use two decks. The Kings and the Ace of Hearts start the foundations. The center King of Hearts does not build. The other foundations build up in suit and wrap from King to Ace. Sultan has six reserves, and Sultan + has eight. Draw one card. The waste may be turned twice.
+- Osmium starts one foundation with the first card of the stock. A shorter foundation copies the rank of the longest foundation at that depth. Osmium II deals the rows face up. Osmosis and Peek chain each foundation to the ranks of the one before it. Osmosis and Peek draw three cards. Redeals are unlimited. Peek deals the rows face up.
+- Carpet starts the Aces, deals twenty single cards, and builds up in suit. An empty place takes one card from the waste or from another place. There is no redeal.
+
+Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium, Open Peek, British Constitution, and the other sultan and osmosis specials.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 91 tests, 0 failures (Swift Testing), about 13.2 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 96 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 210 games registered (173 tableau games and 37 specialty games).
+- 220 games registered (173 tableau games and 47 specialty games).
 
 ## Backlog
 
-Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, and `threepeaks.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above). Next families: Clock, Sultan, Osmosis, and Carpet.
+Port the remaining PySolFC families, one tested batch at a time. Still open inside the families already started: the rest of `klondike.py`, `gypsy.py`, `freecell.py`, `bakersgame.py`, `spider.py`, `yukon.py`, `fortythieves.py`, `fan.py`, `beleagueredcastle.py`, `bakersdozen.py`, `canfield.py`, `pyramid.py`, `golf.py`, `threepeaks.py`, `calculation.py`, `numerica.py`, `montana.py`, `terrace.py`, `grandfathersclock.py`, `sultan.py`, `osmosis.py`, and `royalcotillion.py` (Thoughtful, Double Klondike, Double FreeCell, Black Widow, Ten Across, Abacus, Octave, Carre Napoleon, the braid Napoleon games, and the specials listed above).

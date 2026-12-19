@@ -74,6 +74,10 @@ struct TableGeometry: Equatable {
             return grid(game, columns: 13)
         case "blue-moon", "red-moon":
             return grid(game, columns: 14)
+        case "carpet":
+            return grid(game, columns: 5)
+        case "clock", "relaxed-clock":
+            return grid(game, columns: 4)
         default:
             return columns(game)
         }

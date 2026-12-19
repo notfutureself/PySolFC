@@ -335,6 +335,21 @@ enum GameTranslations {
         for (id, translation) in TerraceGame.translations {
             map[id] = translation
         }
+        for (id, translation) in GrandfathersClockGame.translations {
+            map[id] = translation
+        }
+        for (id, translation) in ClockPatienceGame.translations {
+            map[id] = translation
+        }
+        for (id, translation) in SultanGame.translations {
+            map[id] = translation
+        }
+        for (id, translation) in OsmosisGame.translations {
+            map[id] = translation
+        }
+        for (id, translation) in CarpetGame.translations {
+            map[id] = translation
+        }
         return map
     }()
 
@@ -357,7 +372,11 @@ enum GameTranslations {
         "Calculation type": "estilo Cálculo",
         "Numerica type": "estilo Numerica",
         "Montana type": "estilo Montana",
-        "Terrace type": "estilo Terraço"
+        "Terrace type": "estilo Terraço",
+        "Clock type": "estilo Relógio",
+        "Sultan type": "estilo Sultão",
+        "Osmosis type": "estilo Osmose",
+        "Carpet type": "estilo Tapete"
     ]
 
     static let difficulties: [Difficulty: String] = [

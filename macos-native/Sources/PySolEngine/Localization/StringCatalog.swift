@@ -154,6 +154,10 @@ public enum StringCatalog {
         case "Numerica type": "category.numerica"
         case "Montana type": "category.montana"
         case "Terrace type": "category.terrace"
+        case "Clock type": "category.clock"
+        case "Sultan type": "category.sultan"
+        case "Osmosis type": "category.osmosis"
+        case "Carpet type": "category.carpet"
         default: "category.unknown.\(englishCategory)"
         }
     }
