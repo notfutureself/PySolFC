@@ -136,6 +136,7 @@ public enum StringCatalog {
         case "Golf type": "category.golf"
         case "Aces Up type": "category.acesUp"
         case "Accordion type": "category.accordion"
+        case "Gypsy type": "category.gypsy"
         default: "category.unknown.\(englishCategory)"
         }
     }

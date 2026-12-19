@@ -94,14 +94,32 @@ Switching from a game with more piles to a game with fewer piles crashed in the 
 - Catalog strings cover the browser, menus, toolbar, felt names, statistics, rules, categories, difficulties, game names, empty states, the win banner, hint sentences, and card names.
 - Tests require the English and Portuguese tables to have the same keys, with no empty values, and every registered game, category, and difficulty to be present in both.
 
+### Klondike and Gypsy family — first batch
+
+Thirteen games share the tableau engine, with the deal, build, stock, and score taken from `pysollib/games/klondike.py` and `gypsy.py`:
+
+- Half Klondike: four-column Klondike triangle, unlimited redeals.
+- Vegas Klondike: one pass, score starts at minus the deck size and pays 5 per foundation card.
+- Casino Klondike: the same score, with two redeals (three passes).
+- Trigon: build and move down in suit; empty columns take a King.
+- Thumb and Pouch: build down in any other suit; any card fills an empty column; one pass.
+- Chinaman: Thumb and Pouch, draw three, Kings fill empty columns, one redeal.
+- Whitehead: face-up triangle, build down by color, only a same-suit sequence moves, any card fills an empty column, one pass.
+- Smokey: Whitehead, except empty columns take a King and the waste has three passes.
+- Eastcliff and Westcliff: two face-down rows and one face-up row (7 and 10 columns). Westcliff cards stay on the foundation.
+- Easthaven and Westhaven: the same rows without a waste pile. The stock deals one face-up card onto every column, including an empty one.
+- Gypsy: two decks, eight columns, eight foundations, Easthaven-style row deals.
+
+English and Brazilian Portuguese names and rule summaries are in the catalog. The new category is Gypsy type / estilo Cigana.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 45 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 52 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
-- `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`.
-- 15 games registered.
+- `./scripts/build-app.sh`: succeeded on the previous milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
+- 28 games registered.
 
 ## Backlog
 
 1. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-2. Port the remaining PySolFC families, one tested batch at a time.
+2. Port the remaining PySolFC families, one tested batch at a time. Still open inside Klondike and Gypsy: Thoughtful, Double Klondike, and the rest of `klondike.py`. Next families: FreeCell and Baker's Game, Spider, Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.

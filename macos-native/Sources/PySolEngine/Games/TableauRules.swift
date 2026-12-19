@@ -13,6 +13,19 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case bakersDozen
     case fortyThieves
     case canfield
+    case halfKlondike
+    case vegasKlondike
+    case casinoKlondike
+    case trigon
+    case thumbAndPouch
+    case chinaman
+    case whitehead
+    case smokey
+    case eastcliff
+    case easthaven
+    case westcliff
+    case westhaven
+    case gypsy
 
     public var id: String { metadata.id }
 
@@ -108,12 +121,129 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "The first card sets the foundation base. Thirteen cards form the reserve. Four tableau cards build down by alternate color, wrapping from Ace to King. Move one card, or a whole column when it is a proper sequence. Empty columns refill from the reserve. Draw three, with unlimited redeals.",
                 decks: 1
             )
+        case .halfKlondike:
+            GameMetadata(
+                id: "half-klondike",
+                name: "Half Klondike",
+                category: "Klondike type",
+                difficulty: .easy,
+                rulesSummary: "Klondike played on four columns. Build down by alternate color. Empty columns take a King. Foundations build up by suit from the Ace. Draw one card. The waste may be turned unlimited times.",
+                decks: 1
+            )
+        case .vegasKlondike:
+            GameMetadata(
+                id: "vegas-klondike",
+                name: "Vegas Klondike",
+                category: "Klondike type",
+                difficulty: .hard,
+                rulesSummary: "Klondike with a single pass through the stock. The score starts at minus the deck and pays 5 for every card built on a foundation. Build down by alternate color. Empty columns take a King. No redeal.",
+                decks: 1
+            )
+        case .casinoKlondike:
+            GameMetadata(
+                id: "casino-klondike",
+                name: "Casino Klondike",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "Vegas scoring with two redeals, three passes in all. Build down by alternate color. Empty columns take a King. Foundations build up by suit from the Ace. Draw one card.",
+                decks: 1
+            )
+        case .trigon:
+            GameMetadata(
+                id: "trigon",
+                name: "Trigon",
+                category: "Klondike type",
+                difficulty: .hard,
+                rulesSummary: "Klondike dealt in the usual triangle. Build down by suit, and move a same-suit sequence. Empty columns take a King. Foundations build up by suit from the Ace. Draw one card. The waste may be turned unlimited times.",
+                decks: 1
+            )
+        case .thumbAndPouch:
+            GameMetadata(
+                id: "thumb-and-pouch",
+                name: "Thumb and Pouch",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "Klondike dealt in the usual triangle. Build down by rank in any other suit, never the same suit. Any card may fill an empty column. Foundations build up by suit from the Ace. Draw one card. No redeal.",
+                decks: 1
+            )
+        case .chinaman:
+            GameMetadata(
+                id: "chinaman",
+                name: "Chinaman",
+                category: "Klondike type",
+                difficulty: .hard,
+                rulesSummary: "Thumb and Pouch dealt the same way, but the stock turns three cards and empty columns take a King. The waste may be turned once more, for two passes in all.",
+                decks: 1
+            )
+        case .whitehead:
+            GameMetadata(
+                id: "whitehead",
+                name: "Whitehead",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "All seven columns are dealt face up. Build down by color. Only a same-suit sequence may move. Any card may fill an empty column. Foundations build up by suit from the Ace. Draw one card. No redeal.",
+                decks: 1
+            )
+        case .smokey:
+            GameMetadata(
+                id: "smokey",
+                name: "Smokey",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "Whitehead, except empty columns take a King and the waste may be turned twice more, for three passes in all.",
+                decks: 1
+            )
+        case .eastcliff:
+            GameMetadata(
+                id: "eastcliff",
+                name: "Eastcliff",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "Seven columns of three cards, the last face up. Build down by alternate color. Any card may fill an empty column. Foundations build up by suit from the Ace. Draw one card. No redeal.",
+                decks: 1
+            )
+        case .easthaven:
+            GameMetadata(
+                id: "easthaven",
+                name: "Easthaven",
+                category: "Klondike type",
+                difficulty: .medium,
+                rulesSummary: "Eastcliff without a waste pile. The stock deals one face-up card onto every column, including an empty one. Build down by alternate color. Any card may fill an empty column. No redeal.",
+                decks: 1
+            )
+        case .westcliff:
+            GameMetadata(
+                id: "westcliff",
+                name: "Westcliff",
+                category: "Klondike type",
+                difficulty: .hard,
+                rulesSummary: "Ten columns of three cards, the last face up. Build down by alternate color. Any card may fill an empty column. Foundations build up by suit from the Ace, and a card placed there stays. Draw one card. No redeal.",
+                decks: 1
+            )
+        case .westhaven:
+            GameMetadata(
+                id: "westhaven",
+                name: "Westhaven",
+                category: "Klondike type",
+                difficulty: .hard,
+                rulesSummary: "Westcliff without a waste pile. The stock deals one face-up card onto every column. Foundations build up by suit from the Ace, and a card placed there stays. No redeal.",
+                decks: 1
+            )
+        case .gypsy:
+            GameMetadata(
+                id: "gypsy",
+                name: "Gypsy",
+                category: "Gypsy type",
+                difficulty: .medium,
+                rulesSummary: "Two decks and eight columns of three cards, the last face up. Build down by alternate color. Any card may fill an empty column. Eight foundations build up by suit from the Ace. The stock deals one face-up card onto every column. No redeal.",
+                decks: 2
+            )
         }
     }
 
     var cardCount: Int {
         switch self {
-        case .spider1, .spider2, .spider4, .fortyThieves: 104
+        case .spider1, .spider2, .spider4, .fortyThieves, .gypsy: 104
         default: 52
         }
     }
@@ -175,7 +305,85 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 build: .alternate, group: .canfield, empty: .any, wrap: true,
                 spiderRemove: false, autoFillReserve: true, moveOffFoundation: true, deal: .canfield
             )
+        case .halfKlondike:
+            klondikeSpec(columns: 4, drawCount: 1, maxRounds: -1)
+        case .vegasKlondike:
+            klondikeSpec(columns: 7, drawCount: 1, maxRounds: 1, score: .casino)
+        case .casinoKlondike:
+            klondikeSpec(columns: 7, drawCount: 1, maxRounds: 3, score: .casino)
+        case .trigon:
+            TableauSpec(
+                columns: 7, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+                drawCount: 1, hasStock: true, hasWaste: true, maxRounds: -1,
+                build: .sameSuit, group: .run, empty: .kings, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .klondike
+            )
+        case .thumbAndPouch:
+            TableauSpec(
+                columns: 7, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+                drawCount: 1, hasStock: true, hasWaste: true, maxRounds: 1,
+                build: .otherSuit, group: .run, empty: .any, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .klondike
+            )
+        case .chinaman:
+            TableauSpec(
+                columns: 7, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+                drawCount: 3, hasStock: true, hasWaste: true, maxRounds: 2,
+                build: .otherSuit, group: .run, empty: .kings, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .klondike
+            )
+        case .whitehead:
+            TableauSpec(
+                columns: 7, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+                drawCount: 1, hasStock: true, hasWaste: true, maxRounds: 1,
+                build: .sameColor, group: .sameSuitRun, empty: .any, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .klondikeFaceUp
+            )
+        case .smokey:
+            TableauSpec(
+                columns: 7, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+                drawCount: 1, hasStock: true, hasWaste: true, maxRounds: 3,
+                build: .sameColor, group: .sameSuitRun, empty: .kings, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true, deal: .klondikeFaceUp
+            )
+        case .eastcliff:
+            rowSpec(columns: 7, waste: true, moveOffFoundation: true)
+        case .easthaven:
+            rowSpec(columns: 7, waste: false, moveOffFoundation: true)
+        case .westcliff:
+            rowSpec(columns: 10, waste: true, moveOffFoundation: false)
+        case .westhaven:
+            rowSpec(columns: 10, waste: false, moveOffFoundation: false)
+        case .gypsy:
+            TableauSpec(
+                columns: 8, freeCells: 0, reserves: 0, foundations: 8, foundationCopies: 2,
+                drawCount: 1, hasStock: true, hasWaste: false, maxRounds: 1,
+                build: .alternate, group: .run, empty: .any, wrap: false,
+                spiderRemove: false, autoFillReserve: false, moveOffFoundation: true,
+                deal: .fixedRows(faceDown: 2), stock: .dealRow
+            )
         }
+    }
+
+    private func klondikeSpec(columns: Int, drawCount: Int, maxRounds: Int, score: TableauSpec.ScoreStyle = .foundations) -> TableauSpec {
+        TableauSpec(
+            columns: columns, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+            drawCount: drawCount, hasStock: true, hasWaste: true, maxRounds: maxRounds,
+            build: .alternate, group: .run, empty: .kings, wrap: false,
+            spiderRemove: false, autoFillReserve: false, moveOffFoundation: true,
+            deal: .klondike, score: score
+        )
+    }
+
+    /// Eastcliff shape: two face-down rows and one face-up row.
+    private func rowSpec(columns: Int, waste: Bool, moveOffFoundation: Bool) -> TableauSpec {
+        TableauSpec(
+            columns: columns, freeCells: 0, reserves: 0, foundations: 4, foundationCopies: 1,
+            drawCount: 1, hasStock: true, hasWaste: waste, maxRounds: 1,
+            build: .alternate, group: .run, empty: .any, wrap: false,
+            spiderRemove: false, autoFillReserve: false, moveOffFoundation: moveOffFoundation,
+            deal: .fixedRows(faceDown: 2), stock: waste ? .waste : .dealRow
+        )
     }
 
     private func spiderSpec(suits: Int) -> TableauSpec {
@@ -184,7 +392,7 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
             drawCount: 1, hasStock: true, hasWaste: false, maxRounds: 1,
             build: .anySuit, group: .sameSuitRun, empty: .any, wrap: false,
             spiderRemove: true, autoFillReserve: false, moveOffFoundation: false,
-            deal: .spider, spiderSuits: suits
+            deal: .spider, stock: .spider, spiderSuits: suits
         )
     }
 
@@ -194,10 +402,35 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
 }
 
 struct TableauSpec: Sendable, Equatable {
-    enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit }
+    enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit, sameColor, otherSuit }
     enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, canfield, single }
     enum EmptyPolicy: Sendable, Equatable { case any, kings, none }
-    enum Deal: Sendable, Equatable { case klondike, freecell, yukon, spider, fortyThieves, bakersDozen, canfield }
+    enum Deal: Sendable, Equatable {
+        case klondike
+        /// Klondike triangle with every card face up. Whitehead deals this way.
+        case klondikeFaceUp
+        /// `faceDown` full rows, then one face-up row. Eastcliff, Easthaven, and Gypsy.
+        case fixedRows(faceDown: Int)
+        case freecell
+        case yukon
+        case spider
+        case fortyThieves
+        case bakersDozen
+        case canfield
+    }
+    /// How a click on the stock behaves after the opening deal.
+    enum StockPlay: Sendable, Equatable {
+        case waste
+        case dealRow
+        case spider
+        case none
+    }
+    enum ScoreStyle: Sendable, Equatable {
+        /// One point for each card on a foundation.
+        case foundations
+        /// Vegas: the deck is bought for its length, and each foundation card pays 5.
+        case casino
+    }
 
     var columns: Int
     var freeCells: Int
@@ -216,6 +449,8 @@ struct TableauSpec: Sendable, Equatable {
     var autoFillReserve: Bool
     var moveOffFoundation: Bool
     var deal: Deal
+    var stock: StockPlay = .waste
+    var score: ScoreStyle = .foundations
     var spiderSuits: Int = 4
 
     var suitMatch: RulePrimitives.SuitMatch {
@@ -223,6 +458,8 @@ struct TableauSpec: Sendable, Equatable {
         case .alternate: .alternateColor
         case .sameSuit: .sameSuit
         case .anySuit: .anySuit
+        case .sameColor: .sameColor
+        case .otherSuit: .otherSuit
         }
     }
 

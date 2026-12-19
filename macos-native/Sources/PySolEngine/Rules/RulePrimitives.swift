@@ -8,6 +8,8 @@ public enum RulePrimitives {
         case sameSuit
         case anySuit
         case sameColor
+        /// Any suit except the suit of the card already in play. Thumb and Pouch uses this.
+        case otherSuit
     }
 
     public static func colorsAlternate(_ a: Card, _ b: Card) -> Bool {
@@ -20,6 +22,7 @@ public enum RulePrimitives {
         case .sameSuit: a.suit == b.suit
         case .anySuit: true
         case .sameColor: a.suit.isRed == b.suit.isRed
+        case .otherSuit: a.suit != b.suit
         }
     }
 

@@ -12,6 +12,10 @@ public protocol SolitaireGame {
     var history: UndoRedoStack<Move> { get set }
     var nextMoveID: Int { get set }
     var layout: LayoutMap { get }
+    /// The table shows the stock. Games with no talon, and tableau games that only reserve the pile, return false.
+    var presentsStock: Bool { get }
+    /// The table shows the waste pile.
+    var presentsWaste: Bool { get }
 
     /// Replace the position with a fresh shuffle. Implementations do not touch history;
     /// `newDeal` clears it.
@@ -34,6 +38,9 @@ public protocol SolitaireGame {
 }
 
 extension SolitaireGame {
+    public var presentsStock: Bool { !layout.talon.isEmpty }
+    public var presentsWaste: Bool { !layout.waste.isEmpty }
+
     public mutating func newDeal(number: Int) {
         newDeal(seed: UInt64(max(0, number)), number: number)
     }

@@ -50,7 +50,7 @@ The app ships two languages: English and Brazilian Portuguese. The Game menu and
 
 ## Games
 
-Fifteen games are playable: Klondike, Klondike (Draw 3), FreeCell, Spider (1, 2, and 4 suits), Yukon, Baker's Dozen, Forty Thieves, Canfield, Pyramid, Golf, TriPeaks, Aces Up, and Accordion. Each deal number always deals the same cards.
+Twenty-eight games are playable. The tableau set is Klondike, Klondike (Draw 3), Half Klondike, Vegas Klondike, Casino Klondike, Trigon, Thumb and Pouch, Chinaman, Whitehead, Smokey, Eastcliff, Easthaven, Westcliff, Westhaven, Gypsy, FreeCell, Spider (1, 2, and 4 suits), Yukon, Baker's Dozen, Forty Thieves, and Canfield. The specialty set is Pyramid, Golf, TriPeaks, Aces Up, and Accordion. Each deal number always deals the same cards.
 
 ## Layout
 

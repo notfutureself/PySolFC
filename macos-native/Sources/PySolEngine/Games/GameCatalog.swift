@@ -28,6 +28,8 @@ public struct PlayableGame: SolitaireGame {
     }
 
     public var layout: LayoutMap { game.layout }
+    public var presentsStock: Bool { game.presentsStock }
+    public var presentsWaste: Bool { game.presentsWaste }
 
     public mutating func dealFresh(seed: UInt64, number: Int) {
         game.dealFresh(seed: seed, number: number)

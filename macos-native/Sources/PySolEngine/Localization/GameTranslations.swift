@@ -67,6 +67,58 @@ enum GameTranslations {
         "accordion": GameTranslation(
             name: "Acordeão",
             rules: "Distribua três cartas e depois uma de cada vez no fim da fileira. Mova uma carta uma ou três posições para a esquerda sobre uma carta do mesmo naipe ou do mesmo valor. A carta coberta sai e o espaço se fecha. Termine com uma única carta."
+        ),
+        "half-klondike": GameTranslation(
+            name: "Meio Klondike",
+            rules: "Klondike em quatro colunas. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta. O descarte pode ser virado sem limite."
+        ),
+        "vegas-klondike": GameTranslation(
+            name: "Klondike Las Vegas",
+            rules: "Klondike com uma única passagem pelo monte. A pontuação começa negativa, no tamanho do baralho, e paga 5 por cada carta colocada numa fundação. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. Sem nova distribuição."
+        ),
+        "casino-klondike": GameTranslation(
+            name: "Klondike Cassino",
+            rules: "A pontuação de Las Vegas, com duas novas distribuições, três passagens no total. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta."
+        ),
+        "trigon": GameTranslation(
+            name: "Trígono",
+            rules: "A distribuição triangular do Klondike. Monte em ordem decrescente por naipe e mova uma sequência do mesmo naipe. Colunas vazias recebem um Rei. As fundações sobem por naipe, a partir do Ás. Compre uma carta. O descarte pode ser virado sem limite."
+        ),
+        "thumb-and-pouch": GameTranslation(
+            name: "Polegar e Bolsa",
+            rules: "A distribuição triangular do Klondike. Monte em ordem decrescente em qualquer outro naipe, nunca no mesmo. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "chinaman": GameTranslation(
+            name: "Chinês",
+            rules: "Polegar e Bolsa na mesma distribuição, mas o monte vira três cartas e as colunas vazias recebem um Rei. O descarte pode ser virado mais uma vez, em duas passagens no total."
+        ),
+        "whitehead": GameTranslation(
+            name: "Whitehead",
+            rules: "As sete colunas são distribuídas viradas para cima. Monte em ordem decrescente por cor. Só uma sequência do mesmo naipe pode ser movida. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "smokey": GameTranslation(
+            name: "Smokey",
+            rules: "Whitehead, mas as colunas vazias recebem um Rei e o descarte pode ser virado mais duas vezes, em três passagens no total."
+        ),
+        "eastcliff": GameTranslation(
+            name: "Penhasco do Leste",
+            rules: "Sete colunas de três cartas, a última virada para cima. Monte em ordem decrescente, alternando as cores. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás. Compre uma carta. Sem nova distribuição."
+        ),
+        "easthaven": GameTranslation(
+            name: "Porto do Leste",
+            rules: "Penhasco do Leste sem descarte. O monte distribui uma carta virada para cima em cada coluna, inclusive numa coluna vazia. Monte em ordem decrescente, alternando as cores. Qualquer carta pode ocupar uma coluna vazia. Sem nova distribuição."
+        ),
+        "westcliff": GameTranslation(
+            name: "Penhasco do Oeste",
+            rules: "Dez colunas de três cartas, a última virada para cima. Monte em ordem decrescente, alternando as cores. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Compre uma carta. Sem nova distribuição."
+        ),
+        "westhaven": GameTranslation(
+            name: "Porto do Oeste",
+            rules: "Penhasco do Oeste sem descarte. O monte distribui uma carta virada para cima em cada coluna. As fundações sobem por naipe, a partir do Ás, e uma carta colocada ali permanece. Sem nova distribuição."
+        ),
+        "gypsy": GameTranslation(
+            name: "Cigana",
+            rules: "Dois baralhos e oito colunas de três cartas, a última virada para cima. Monte em ordem decrescente, alternando as cores. Qualquer carta pode ocupar uma coluna vazia. Oito fundações sobem por naipe, a partir do Ás. O monte distribui uma carta virada para cima em cada coluna. Sem nova distribuição."
         )
     ]
 
@@ -81,7 +133,8 @@ enum GameTranslations {
         "Pairing type": "estilo Emparelhar",
         "Golf type": "estilo Golf",
         "Aces Up type": "estilo Ases para cima",
-        "Accordion type": "estilo Acordeão"
+        "Accordion type": "estilo Acordeão",
+        "Gypsy type": "estilo Cigana"
     ]
 
     static let difficulties: [Difficulty: String] = [

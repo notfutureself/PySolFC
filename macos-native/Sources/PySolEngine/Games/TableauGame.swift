@@ -19,6 +19,8 @@ public struct TableauGame: SolitaireGame {
 
     public var metadata: GameMetadata { variant.metadata }
     public var layout: LayoutMap { variant.layout }
+    public var presentsStock: Bool { spec.hasStock }
+    public var presentsWaste: Bool { spec.hasWaste }
 
     public mutating func dealFresh(seed: UInt64, number: Int) {
         let spec = spec
@@ -35,15 +37,25 @@ public struct TableauGame: SolitaireGame {
         }
 
         switch spec.deal {
-        case .klondike:
+        case .klondike, .klondikeFaceUp:
+            let buriedFaceUp = spec.deal == .klondikeFaceUp
             // Face-down cards are dealt to the longer columns first, matching PySol's reverse row deal.
             for length in 1..<spec.columns {
                 for column in stride(from: spec.columns - 1, through: length, by: -1) {
-                    piles[map.tableau[column]].cards.append(draw(faceUp: false))
+                    piles[map.tableau[column]].cards.append(draw(faceUp: buriedFaceUp))
                 }
             }
             for column in stride(from: spec.columns - 1, through: 0, by: -1) {
                 piles[map.tableau[column]].cards.append(draw(faceUp: true))
+            }
+        case .fixedRows(let faceDown):
+            for _ in 0..<faceDown {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: false))
+                }
+            }
+            for column in map.tableau {
+                piles[column].cards.append(draw(faceUp: true))
             }
         case .freecell:
             let total = deck.count
@@ -131,7 +143,7 @@ public struct TableauGame: SolitaireGame {
             baseRank: nil
         )
         TableauDealing.park(deck, into: &state, talon: map.talon.first)
-        if spec.hasWaste && spec.drawCount > 0 && spec.deal != .spider {
+        if spec.stock == .waste && spec.hasWaste && spec.drawCount > 0 {
             dealOpeningWaste()
         }
         recomputeScore()
@@ -139,23 +151,32 @@ public struct TableauGame: SolitaireGame {
 
     public func canDealStock() -> Bool {
         guard spec.hasStock, let talon = layout.talon.first else { return false }
-        if spec.deal == .spider {
+        switch spec.stock {
+        case .none:
+            return false
+        case .spider:
             guard state.piles[talon].cards.count >= spec.columns else { return false }
             return layout.tableau.allSatisfy { !state.piles[$0].isEmpty }
+        case .dealRow:
+            return !state.piles[talon].cards.isEmpty
+        case .waste:
+            if !state.piles[talon].cards.isEmpty {
+                return true
+            }
+            guard spec.hasWaste, let waste = layout.waste.first else { return false }
+            guard !state.piles[waste].cards.isEmpty else { return false }
+            return state.maxRounds < 0 || state.round < state.maxRounds
         }
-        if !state.piles[talon].cards.isEmpty {
-            return true
-        }
-        guard spec.hasWaste, let waste = layout.waste.first else { return false }
-        guard !state.piles[waste].cards.isEmpty else { return false }
-        return state.maxRounds < 0 || state.round < state.maxRounds
     }
 
     public mutating func performStockDeal() {
-        if spec.deal == .spider {
+        switch spec.stock {
+        case .spider, .dealRow:
             dealSpiderRow()
-        } else {
+        case .waste:
             cycleWaste()
+        case .none:
+            break
         }
         removeCompletedSuits()
         recomputeScore()
@@ -530,7 +551,13 @@ extension TableauGame {
     }
 
     private mutating func recomputeScore() {
-        state.score = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
+        let housed = layout.foundations.reduce(0) { $0 + state.piles[$1].cards.count }
+        switch spec.score {
+        case .foundations:
+            state.score = housed
+        case .casino:
+            state.score = -state.allCards.count + 5 * housed
+        }
     }
 }
 

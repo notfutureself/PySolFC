@@ -61,28 +61,12 @@ struct TableGeometry: Equatable {
         }
     }
 
-    private static func showsStock(_ id: String) -> Bool {
-        switch id {
-        case "freecell", "yukon", "bakers-dozen": false
-        default: true
-        }
-    }
-
-    private static func showsWaste(_ id: String) -> Bool {
-        switch id {
-        case "freecell", "yukon", "bakers-dozen", "spider-1", "spider-2", "spider-4", "aces-up", "accordion":
-            false
-        default:
-            true
-        }
-    }
-
     private static func columns(_ game: PlayableGame) -> TableGeometry {
         var builder = Builder(game: game)
         let layout = game.layout
         var left: [Int] = []
-        if showsStock(game.metadata.id) { left.append(contentsOf: layout.talon) }
-        if showsWaste(game.metadata.id) { left.append(contentsOf: layout.waste) }
+        if game.presentsStock { left.append(contentsOf: layout.talon) }
+        if game.presentsWaste { left.append(contentsOf: layout.waste) }
         left.append(contentsOf: layout.freeCells)
         left.append(contentsOf: layout.reserves)
         let right = layout.foundations
