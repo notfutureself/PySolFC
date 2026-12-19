@@ -241,9 +241,9 @@ Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium
 
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 96 tests, 0 failures (Swift Testing), about 13.3 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
+- `swift test --disable-sandbox`: passed, 96 tests, 0 failures (Swift Testing), about 13.2 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
-- `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
+- `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`, with no `x86_64` slice.
 - 220 games registered (173 tableau games and 47 specialty games).
 
 ## Backlog
