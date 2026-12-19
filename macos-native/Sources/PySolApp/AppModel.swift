@@ -143,7 +143,11 @@ final class AppModel {
         guard GameCatalog.metadata(id: id) != nil else { return }
         closeDeal()
         let number = profile.dealNumber(for: id)
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        // A different ruleset has a different pile count. Animating that swap keeps the old
+        // slot views alive for a frame and they index the new, shorter pile array.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
             game = Self.make(id: id, dealNumber: number)
         }
         beginFreshDeal()
@@ -316,7 +320,7 @@ final class AppModel {
                 let other = first == selection.pile ? second : first
                 if other == pile { return true }
             case .singleRemove:
-                if game.state.piles[pile].kind == .foundation { return true }
+                if pilesContain(pile), game.state.piles[pile].kind == .foundation { return true }
             case .accordion(_, let to):
                 if pile == AccordionGame.rowIndex && index == to { return true }
             case .stockDeal:
@@ -332,6 +336,7 @@ final class AppModel {
         case .transfer(let from, let to, let count):
             if pile == to { return index == nil || isTop(pile: pile, index: index) }
             if pile == from {
+                guard pilesContain(from) else { return false }
                 guard let index else { return true }
                 let total = game.state.piles[from].cards.count
                 return index >= total - count
@@ -341,21 +346,22 @@ final class AppModel {
             return pile == first || pile == second
         case .singleRemove(let source):
             if pile == source { return true }
-            return game.metadata.id == "aces-up" && game.state.piles[pile].kind == .foundation
+            return game.metadata.id == "aces-up" && pilesContain(pile) && game.state.piles[pile].kind == .foundation
         case .accordion(let from, let to):
             return pile == AccordionGame.rowIndex && (index == from || index == to)
         case .stockDeal:
+            guard pilesContain(pile) else { return false }
             return game.state.piles[pile].kind == .talon
         }
     }
 
     func card(at frame: CardFrame) -> Card? {
-        guard game.state.piles.indices.contains(frame.pile) else { return nil }
+        guard pilesContain(frame.pile) else { return nil }
         return game.state.piles[frame.pile].cards.first { $0.id == frame.cardID }
     }
 
     func placeholder(for slot: SlotFrame) -> String {
-        guard game.state.piles.indices.contains(slot.pile) else { return "" }
+        guard pilesContain(slot.pile) else { return "" }
         let pile = game.state.piles[slot.pile]
         guard pile.cards.isEmpty else { return "" }
         switch pile.kind {
@@ -373,7 +379,7 @@ final class AppModel {
     }
 
     func badge(for slot: SlotFrame) -> String? {
-        guard game.state.piles.indices.contains(slot.pile) else { return nil }
+        guard pilesContain(slot.pile) else { return nil }
         let pile = game.state.piles[slot.pile]
         switch pile.kind {
         case .talon:
@@ -486,6 +492,7 @@ final class AppModel {
     }
 
     private func preferredDoubleClick(_ hit: TableHit) -> Move? {
+        guard pilesContain(hit.pile) else { return nil }
         let pile = game.state.piles[hit.pile]
         if pile.kind == .talon {
             if case .card(let frame) = hit {
@@ -536,6 +543,7 @@ final class AppModel {
             case .pairRemove(let first, let second):
                 return selection.count == 1 && (first == selection.pile || second == selection.pile)
             case .singleRemove(let pile):
+                guard pilesContain(pile) else { return false }
                 let top = game.state.piles[pile].cards.count - 1
                 return pile == selection.pile && selection.index == top
             case .accordion(let from, _):
@@ -558,7 +566,7 @@ final class AppModel {
                 let other = first == selection.pile ? second : first
                 if other == destination && other != selection.pile { return move }
             case .singleRemove:
-                if destination != selection.pile && game.state.piles[destination].kind == .foundation {
+                if destination != selection.pile && pilesContain(destination) && game.state.piles[destination].kind == .foundation {
                     return move
                 }
             case .accordion(let from, let to):
@@ -589,17 +597,23 @@ final class AppModel {
     }
 
     private func isTalon(_ hit: TableHit) -> Bool {
-        guard game.state.piles.indices.contains(hit.pile) else { return false }
+        guard pilesContain(hit.pile) else { return false }
         return game.state.piles[hit.pile].kind == .talon
     }
 
     private func isTop(pile: Int, index: Int?) -> Bool {
+        guard pilesContain(pile) else { return false }
         guard let index else { return true }
         return index == game.state.piles[pile].cards.count - 1
     }
 
     private func suffixCount(pile: Int, index: Int) -> Int {
-        max(1, game.state.piles[pile].cards.count - index)
+        guard pilesContain(pile) else { return 1 }
+        return max(1, game.state.piles[pile].cards.count - index)
+    }
+
+    private func pilesContain(_ index: Int) -> Bool {
+        game.state.piles.indices.contains(index)
     }
 
     private func reloadMoves() {

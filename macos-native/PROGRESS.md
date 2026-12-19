@@ -60,12 +60,25 @@ swift run --disable-sandbox PySolApp
 
 Saves go in the current user's Application Support folder, inside `PySolNative` (`profile.json` and `current-game.json`).
 
+### Game switch crash
+
+Switching from a game with more piles to a game with fewer piles crashed in the table. SwiftUI re-evaluated the previous game's slot indices against the new, shorter pile array (`TableView` indexed `state.piles[slot.pile]` with a stale slot).
+
+- `TableCanvas` builds its geometry from the current `model.game` value in the same body, so slot indices and piles are one snapshot.
+- The canvas uses `.id(model.game.metadata.id)`, so a different ruleset replaces the table instead of diffing the old slots.
+- Choosing another game does not animate the pile swap.
+- Every `state.piles[...]` read in the table and the app model checks `piles.indices.contains` first.
+- `LayoutMap.isConsistent(pileCount:)` checks that a deal names every pile once. Tests cover every registered game, a redeal, the widest layout switched onto the narrowest, and every ordered pair of games.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 36 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 40 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
-- Launching the debug `PySolApp` binary starts and stays running.
+- 15 games registered.
 
 ## Backlog
 
 1. Milestone 5 — `scripts/build-app.sh`, `PySolNative.app`, README, final verification.
+2. English and Brazilian Portuguese only, with a language setting stored in `profile.json`.
+3. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
+4. Port the remaining PySolFC families, one tested batch at a time.

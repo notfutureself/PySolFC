@@ -69,4 +69,21 @@ public struct LayoutMap: Codable, Equatable, Hashable, Sendable {
     public var allPlayable: [Int] {
         waste + foundations + tableau + freeCells + reserves + special
     }
+
+    /// Every pile index this layout names, including the stock.
+    public var referencedPiles: [Int] {
+        talon + waste + foundations + tableau + freeCells + reserves + special
+    }
+
+    /// Indices a previous game's slots would use that do not exist in a pile array of `pileCount`.
+    public func indicesOutside(pileCount: Int) -> [Int] {
+        referencedPiles.filter { $0 < 0 || $0 >= pileCount }
+    }
+
+    /// True when every pile index is named once and every name is inside `0..<pileCount`.
+    public func isConsistent(pileCount: Int) -> Bool {
+        let refs = referencedPiles
+        guard refs.count == pileCount, Set(refs).count == refs.count else { return false }
+        return indicesOutside(pileCount: pileCount).isEmpty
+    }
 }

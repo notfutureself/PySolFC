@@ -5,10 +5,11 @@ struct TableScreen: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        let geometry = TableGeometry.build(game: model.game)
         ZStack {
             ScrollView([.horizontal, .vertical]) {
-                TableCanvas(model: model, geometry: geometry)
+                // Identity follows the ruleset so a switch never diffs the previous game's slots.
+                TableCanvas(model: model)
+                    .id(model.game.metadata.id)
                     .coordinateSpace(name: "table")
             }
             .background { FeltBackground(theme: model.theme) }
@@ -139,15 +140,18 @@ private struct TableToolbar: ToolbarContent {
 
 private struct TableCanvas: View {
     var model: AppModel
-    var geometry: TableGeometry
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        // One snapshot: slot indices and the pile array come from the same game value.
+        let game = model.game
+        let piles = game.state.piles
+        let geometry = TableGeometry.build(game: game)
+        return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .onTapGesture { model.scheduleClick(nil) }
             ForEach(geometry.slots) { slot in
-                if model.game.state.piles[slot.pile].cards.isEmpty {
+                if piles.indices.contains(slot.pile), piles[slot.pile].cards.isEmpty {
                     EmptySlot(
                         symbol: model.placeholder(for: slot),
                         highlighted: model.isDestination(pile: slot.pile, index: nil) || model.isHinted(pile: slot.pile, index: nil)

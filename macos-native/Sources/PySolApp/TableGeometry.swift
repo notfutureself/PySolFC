@@ -179,6 +179,9 @@ struct TableGeometry: Equatable {
             z: 2
         )
         let rowY = top + CardMetrics.height + 24
+        guard game.state.piles.indices.contains(AccordionGame.rowIndex) else {
+            return builder.finish(minWidth: CardMetrics.margin * 2 + CardMetrics.step)
+        }
         let row = game.state.piles[AccordionGame.rowIndex].cards
         let expose: CGFloat = 34
         if row.isEmpty {
