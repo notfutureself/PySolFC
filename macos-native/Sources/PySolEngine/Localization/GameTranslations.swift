@@ -119,6 +119,34 @@ enum GameTranslations {
         "gypsy": GameTranslation(
             name: "Cigana",
             rules: "Dois baralhos e oito colunas de três cartas, a última virada para cima. Monte em ordem decrescente, alternando as cores. Qualquer carta pode ocupar uma coluna vazia. Oito fundações sobem por naipe, a partir do Ás. O monte distribui uma carta virada para cima em cada coluna. Sem nova distribuição."
+        ),
+        "relaxed-freecell": GameTranslation(
+            name: "FreeCell Relaxado",
+            rules: "A mesma distribuição do FreeCell. Monte em ordem decrescente, alternando as cores, e mova uma sequência inteira sem limite de células. Quatro células livres guardam uma carta cada. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás."
+        ),
+        "bakers-game": GameTranslation(
+            name: "Jogo do Padeiro",
+            rules: "A mesma distribuição do FreeCell. Monte em ordem decrescente por naipe, e mova uma sequência só quando as células livres e as colunas vazias puderem recebê-la. Qualquer carta pode ocupar uma coluna vazia. As fundações sobem por naipe, a partir do Ás."
+        ),
+        "king-only-bakers-game": GameTranslation(
+            name: "Jogo do Padeiro Só com Reis",
+            rules: "Jogo do Padeiro, mas uma coluna vazia recebe apenas um Rei. Uma sequência pode ter só uma carta a mais que o número de células livres vazias. Colunas vazias não aumentam esse limite."
+        ),
+        "forecell": GameTranslation(
+            name: "ForeCell",
+            rules: "Oito colunas de seis cartas viradas para cima, e as quatro células livres começam ocupadas. Monte em ordem decrescente, alternando as cores. Colunas vazias recebem um Rei. Uma sequência pode ter só uma carta a mais que o número de células livres vazias."
+        ),
+        "eight-off": GameTranslation(
+            name: "Oito Livres",
+            rules: "Oito colunas de seis cartas viradas para cima. Oito células livres, quatro delas ocupadas no início. Monte em ordem decrescente por naipe. Colunas vazias recebem um Rei. Uma sequência pode ter só uma carta a mais que o número de células livres vazias."
+        ),
+        "seahaven-towers": GameTranslation(
+            name: "Torres de Seahaven",
+            rules: "Dez colunas de cinco cartas viradas para cima. Quatro células livres, e as duas do meio começam com uma carta. Monte em ordem decrescente por naipe. Colunas vazias recebem um Rei. Uma sequência pode ter só uma carta a mais que o número de células livres vazias."
+        ),
+        "penguin": GameTranslation(
+            name: "Pinguim",
+            rules: "As quatro cartas de um valor formam a base. Três abrem as fundações e a quarta entra no tabuleiro. Sete colunas de sete cartas viradas para cima e sete células livres vazias. Monte em ordem decrescente por naipe, e o Ás encontra o Rei. Uma coluna vazia recebe o valor logo abaixo da base. As fundações sobem por naipe a partir da base, e uma carta colocada ali permanece."
         )
     ]
 

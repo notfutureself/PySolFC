@@ -36,6 +36,7 @@ public struct TableauGame: SolitaireGame {
             return card
         }
 
+        var openingBase: Rank?
         switch spec.deal {
         case .klondike, .klondikeFaceUp:
             let buriedFaceUp = spec.deal == .klondikeFaceUp
@@ -61,6 +62,39 @@ public struct TableauGame: SolitaireGame {
             let total = deck.count
             for index in 0..<total {
                 piles[map.tableau[index % spec.columns]].cards.append(draw(faceUp: true))
+            }
+        case .rowsThenCells(let rows, let cellIndexes):
+            for _ in 0..<rows {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: true))
+                }
+            }
+            for index in cellIndexes {
+                piles[map.freeCells[index]].cards.append(draw(faceUp: true))
+            }
+        case .penguin:
+            let rank = deck[deck.count - 1].rank
+            var rest: [Card] = []
+            var bases: [Card] = []
+            for card in deck where card.rank == rank {
+                bases.append(card)
+            }
+            for card in deck where card.rank != rank {
+                rest.append(card)
+            }
+            deck = rest + bases
+            openingBase = rank
+            for _ in 0..<3 {
+                var card = deck.removeLast()
+                card.faceUp = true
+                if let slot = map.foundations.first(where: { piles[$0].suit == card.suit }) {
+                    piles[slot].cards.append(card)
+                }
+            }
+            for _ in 0..<spec.columns {
+                for column in map.tableau {
+                    piles[column].cards.append(draw(faceUp: true))
+                }
             }
         case .yukon:
             for column in 1..<spec.columns {
@@ -140,7 +174,7 @@ public struct TableauGame: SolitaireGame {
             dealNumber: number,
             round: 1,
             maxRounds: spec.maxRounds,
-            baseRank: nil
+            baseRank: openingBase
         )
         TableauDealing.park(deck, into: &state, talon: map.talon.first)
         if spec.stock == .waste && spec.hasWaste && spec.drawCount > 0 {
@@ -279,7 +313,7 @@ extension TableauGame {
             return [1]
         case .yukon:
             return Array(1...faceUp)
-        case .run, .freeCell:
+        case .run, .freeCell, .cellRun:
             return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: false)
         case .sameSuitRun:
             return runLengths(in: pile.cards, limit: faceUp, sameSuitOnly: true)
@@ -347,6 +381,10 @@ extension TableauGame {
             if moving.count > RulePrimitives.freeCellCapacity(freeCells: cells, emptyColumns: empties) {
                 return false
             }
+        case .cellRun:
+            guard isOrdered(moving) else { return false }
+            let cells = layout.freeCells.filter { state.piles[$0].isEmpty }.count
+            if moving.count > cells + 1 { return false }
         case .sameSuitRun:
             guard RulePrimitives.isSameSuitDescending(moving) else { return false }
         case .run:
@@ -364,6 +402,9 @@ extension TableauGame {
             case .none: return false
             case .any: return true
             case .kings: return bottom.rank == .king
+            case .belowBase:
+                guard let base = state.baseRank, let needed = base.predecessor(wrap: true) else { return false }
+                return bottom.rank == needed
             }
         }
         guard let top = destination.top else { return false }

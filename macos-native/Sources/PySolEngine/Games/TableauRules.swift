@@ -26,6 +26,13 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
     case westcliff
     case westhaven
     case gypsy
+    case relaxedFreeCell
+    case bakersGame
+    case kingOnlyBakersGame
+    case foreCell
+    case eightOff
+    case seahavenTowers
+    case penguin
 
     public var id: String { metadata.id }
 
@@ -238,6 +245,69 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 rulesSummary: "Two decks and eight columns of three cards, the last face up. Build down by alternate color. Any card may fill an empty column. Eight foundations build up by suit from the Ace. The stock deals one face-up card onto every column. No redeal.",
                 decks: 2
             )
+        case .relaxedFreeCell:
+            GameMetadata(
+                id: "relaxed-freecell",
+                name: "Relaxed FreeCell",
+                category: "FreeCell type",
+                difficulty: .medium,
+                rulesSummary: "FreeCell dealt the same way. Build down by alternate color, and move a whole sequence with no free-cell limit. Four free cells each hold one card. Any card may fill an empty column. Foundations build up by suit from the Ace.",
+                decks: 1
+            )
+        case .bakersGame:
+            GameMetadata(
+                id: "bakers-game",
+                name: "Baker's Game",
+                category: "FreeCell type",
+                difficulty: .hard,
+                rulesSummary: "FreeCell dealt the same way. Build down by suit, and move a sequence only when the free cells and empty columns can hold it. Any card may fill an empty column. Foundations build up by suit from the Ace.",
+                decks: 1
+            )
+        case .kingOnlyBakersGame:
+            GameMetadata(
+                id: "king-only-bakers-game",
+                name: "King Only Baker's Game",
+                category: "FreeCell type",
+                difficulty: .hard,
+                rulesSummary: "Baker's Game, except an empty column takes only a King. A sequence may be only one card longer than the number of empty free cells. Empty columns do not raise that limit.",
+                decks: 1
+            )
+        case .foreCell:
+            GameMetadata(
+                id: "forecell",
+                name: "ForeCell",
+                category: "FreeCell type",
+                difficulty: .medium,
+                rulesSummary: "Eight columns of six face-up cards, and the four free cells start filled. Build down by alternate color. Empty columns take a King. A sequence may be only one card longer than the number of empty free cells.",
+                decks: 1
+            )
+        case .eightOff:
+            GameMetadata(
+                id: "eight-off",
+                name: "Eight Off",
+                category: "FreeCell type",
+                difficulty: .hard,
+                rulesSummary: "Eight columns of six face-up cards. Eight free cells, four of them filled at the start. Build down by suit. Empty columns take a King. A sequence may be only one card longer than the number of empty free cells.",
+                decks: 1
+            )
+        case .seahavenTowers:
+            GameMetadata(
+                id: "seahaven-towers",
+                name: "Seahaven Towers",
+                category: "FreeCell type",
+                difficulty: .hard,
+                rulesSummary: "Ten columns of five face-up cards. Four free cells, and the two middle cells start with a card. Build down by suit. Empty columns take a King. A sequence may be only one card longer than the number of empty free cells.",
+                decks: 1
+            )
+        case .penguin:
+            GameMetadata(
+                id: "penguin",
+                name: "Penguin",
+                category: "FreeCell type",
+                difficulty: .hard,
+                rulesSummary: "The four cards of one rank are the base. Three start the foundations and the fourth is dealt into the tableau. Seven columns of seven face-up cards and seven empty free cells. Build down by suit, wrapping from Ace to King. An empty column takes the rank just below the base. Foundations build up by suit from the base and a card placed there stays.",
+                decks: 1
+            )
         }
     }
 
@@ -362,7 +432,55 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
                 spiderRemove: false, autoFillReserve: false, moveOffFoundation: true,
                 deal: .fixedRows(faceDown: 2), stock: .dealRow
             )
+        case .relaxedFreeCell:
+            cellSpec(build: .alternate, group: .run, empty: .any, deal: .freecell)
+        case .bakersGame:
+            cellSpec(build: .sameSuit, group: .freeCell, empty: .any, deal: .freecell)
+        case .kingOnlyBakersGame:
+            cellSpec(build: .sameSuit, group: .cellRun, empty: .kings, deal: .freecell)
+        case .foreCell:
+            cellSpec(
+                build: .alternate, group: .cellRun, empty: .kings,
+                deal: .rowsThenCells(rows: 6, cells: [0, 1, 2, 3])
+            )
+        case .eightOff:
+            cellSpec(
+                columns: 8, freeCells: 8,
+                build: .sameSuit, group: .cellRun, empty: .kings,
+                deal: .rowsThenCells(rows: 6, cells: [0, 2, 4, 6])
+            )
+        case .seahavenTowers:
+            cellSpec(
+                columns: 10, freeCells: 4,
+                build: .sameSuit, group: .cellRun, empty: .kings,
+                deal: .rowsThenCells(rows: 5, cells: [1, 2])
+            )
+        case .penguin:
+            cellSpec(
+                columns: 7, freeCells: 7,
+                build: .sameSuit, group: .run, empty: .belowBase,
+                deal: .penguin, wrap: true, moveOffFoundation: false
+            )
         }
+    }
+
+    private func cellSpec(
+        columns: Int = 8,
+        freeCells: Int = 4,
+        build: TableauSpec.Build,
+        group: TableauSpec.Group,
+        empty: TableauSpec.EmptyPolicy,
+        deal: TableauSpec.Deal,
+        wrap: Bool = false,
+        moveOffFoundation: Bool = true
+    ) -> TableauSpec {
+        TableauSpec(
+            columns: columns, freeCells: freeCells, reserves: 0, foundations: 4, foundationCopies: 1,
+            drawCount: 0, hasStock: false, hasWaste: false, maxRounds: 1,
+            build: build, group: group, empty: empty, wrap: wrap,
+            spiderRemove: false, autoFillReserve: false, moveOffFoundation: moveOffFoundation,
+            deal: deal, stock: .none
+        )
     }
 
     private func klondikeSpec(columns: Int, drawCount: Int, maxRounds: Int, score: TableauSpec.ScoreStyle = .foundations) -> TableauSpec {
@@ -403,8 +521,8 @@ public enum TableauVariant: String, Codable, Sendable, CaseIterable, Identifiabl
 
 struct TableauSpec: Sendable, Equatable {
     enum Build: Sendable, Equatable { case alternate, sameSuit, anySuit, sameColor, otherSuit }
-    enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, canfield, single }
-    enum EmptyPolicy: Sendable, Equatable { case any, kings, none }
+    enum Group: Sendable, Equatable { case run, sameSuitRun, yukon, freeCell, cellRun, canfield, single }
+    enum EmptyPolicy: Sendable, Equatable { case any, kings, none, belowBase }
     enum Deal: Sendable, Equatable {
         case klondike
         /// Klondike triangle with every card face up. Whitehead deals this way.
@@ -412,6 +530,10 @@ struct TableauSpec: Sendable, Equatable {
         /// `faceDown` full rows, then one face-up row. Eastcliff, Easthaven, and Gypsy.
         case fixedRows(faceDown: Int)
         case freecell
+        /// Face-up rows on every column, then one card on each listed free cell. ForeCell, Eight Off, Seahaven.
+        case rowsThenCells(rows: Int, cells: [Int])
+        /// Four cards of the top rank move to the top of the deck. Three open the foundations.
+        case penguin
         case yukon
         case spider
         case fortyThieves

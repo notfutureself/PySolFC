@@ -112,14 +112,26 @@ Thirteen games share the tableau engine, with the deal, build, stock, and score 
 
 English and Brazilian Portuguese names and rule summaries are in the catalog. The new category is Gypsy type / estilo Cigana.
 
+### FreeCell and Baker's Game family
+
+Seven games follow `pysollib/games/freecell.py` and `bakersgame.py`:
+
+- Relaxed FreeCell: the FreeCell deal, with sequences free of the supermove limit.
+- Baker's Game: the FreeCell deal, building down in suit, with the FreeCell supermove.
+- King Only Baker's Game: same suit, empty columns take a King, and a sequence is at most one card longer than the empty free cells.
+- ForeCell: six face-up cards on each of eight columns, four free cells filled, alternate color, Kings on empty columns, the same cell limit.
+- Eight Off: six cards on eight columns, eight free cells with every other cell filled, same suit, Kings only.
+- Seahaven Towers: five cards on ten columns, four free cells with the two middle cells filled, same suit, Kings only.
+- Penguin: one rank is the base. Three of those cards open the foundations and the fourth is dealt. Seven columns of seven, seven empty free cells. Build down in suit, wrapping from Ace onto King. An empty column takes the rank below the base. Foundation cards stay.
+
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 52 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
+- `swift test --disable-sandbox`: passed, 57 tests, 0 failures (Swift Testing). SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
-- `./scripts/build-app.sh`: succeeded on the previous milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
-- 28 games registered.
+- `./scripts/build-app.sh`: succeeded on the app-bundle milestone. The release executable inside `PySolNative.app` is a Mach-O 64-bit executable `arm64`. This batch did not rebuild the bundle.
+- 35 games registered.
 
 ## Backlog
 
 1. Load upstream cardsets, tiles, and sounds from `data/` when they are present, and keep the canvas cards as the fallback.
-2. Port the remaining PySolFC families, one tested batch at a time. Still open inside Klondike and Gypsy: Thoughtful, Double Klondike, and the rest of `klondike.py`. Next families: FreeCell and Baker's Game, Spider, Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
+2. Port the remaining PySolFC families, one tested batch at a time. Still open inside Klondike and Gypsy: Thoughtful, Double Klondike, and the rest of `klondike.py` and `gypsy.py`. Still open inside FreeCell: the rest of `freecell.py` and `bakersgame.py` (Double FreeCell, Relaxed Seahaven, and the larger cell games). Next families: Spider, Forty Thieves and Napoleon, Yukon and Russian Solitaire, then the fan, Canfield, pairing, and specialty-deck families.
