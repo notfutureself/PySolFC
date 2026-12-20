@@ -34,6 +34,8 @@ enum CardStacking {
 enum TableMotion {
     /// A card crossing the table. Longer than a short spring, with no overshoot at the end.
     static let flightDuration: TimeInterval = 0.52
+    /// A stock card turning face up on the stock before it slides to the waste.
+    static let flipDuration: TimeInterval = 0.24
     /// The glide from the drop point into the slot.
     static let settleDuration: TimeInterval = 0.36
     /// A table message or the win card fading in or out.
@@ -47,6 +49,7 @@ enum TableMotion {
     static let reflowDuration: TimeInterval = 0.60
 
     static var flight: Animation { .smooth(duration: flightDuration, extraBounce: 0) }
+    static var flip: Animation { .smooth(duration: flipDuration / 2, extraBounce: 0) }
     static var settle: Animation { .smooth(duration: settleDuration, extraBounce: 0) }
     static var fade: Animation { .smooth(duration: fadeDuration, extraBounce: 0) }
     static var reflow: Animation { .smooth(duration: reflowDuration, extraBounce: 0) }
@@ -56,6 +59,23 @@ enum TableMotion {
 enum PlayClock {
     static func advances(won: Bool, replaying: Bool, appActive: Bool, gameWindowIsKey: Bool) -> Bool {
         !won && !replaying && appActive && gameWindowIsKey
+    }
+}
+
+/// A card leaving the stock. It turns face up on the stock, then slides to the waste.
+struct StockDealCard: Identifiable, Equatable {
+    var cardID: Int
+    var card: Card
+    var rect: CGRect
+    var z: Double
+    var showingFace: Bool
+    var flipScale: CGFloat
+    var id: Int { cardID }
+
+    var visualCard: Card {
+        var visual = card
+        visual.faceUp = showingFace
+        return visual
     }
 }
 
@@ -215,6 +235,16 @@ final class AppModel {
     /// Cards already in the air when a drag starts. Their flight layer stays put until the drag ends,
     /// even if the raise timer runs out while the hand is still down.
     private var flightPinnedForDrag: Set<Int> = []
+    /// Cards leaving the stock. Each one flips on the stock, then slides to the waste.
+    private(set) var stockDeal: [StockDealCard] = []
+    /// Every card in the current stock draw, including ones that have not started flipping.
+    private(set) var stockDealIDs: Set<Int> = []
+    /// The waste card that was showing before this draw. Kept until the new cards cover it.
+    private(set) var stockDealCover: CardFrame?
+    private var stockDealTask: Task<Void, Never>?
+    private var stockDealGeneration = 0
+    /// Tests shorten the stock flip and slide so a check does not wait out the table timing.
+    var stockFlightPace: TimeInterval = 1
     /// Completed Spider suits drawn on the column while they gather, then the Ace flying home.
     private(set) var suitGather: [CardFrame] = []
     private var suitGatherTask: Task<Void, Never>?
@@ -748,10 +778,10 @@ final class AppModel {
         cancelReplay()
         let before = layout()
         clearFlight()
+        clearStockDeal()
         clearSuitGather()
-        withAnimation(TableMotion.flight) {
+        playHistoryFlight(before: before) {
             _ = game.undo()
-            absorbOverlap(before: before.cards)
         }
         selection = nil
         clearHint()
@@ -766,11 +796,18 @@ final class AppModel {
         guard canRedo else { return }
         cancelReplay()
         let before = layout()
+        let beforeState = game.state
         clearFlight()
+        clearStockDeal()
         clearSuitGather()
-        withAnimation(TableMotion.flight) {
+        playHistoryFlight(before: before) {
             _ = game.redo()
-            absorbOverlap(before: before.cards)
+        }
+        if let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
+            for card in draw.cards {
+                settleOffsets[card.id] = nil
+            }
+            startStockDeal(draw)
         }
         selection = nil
         clearHint()
@@ -1346,12 +1383,34 @@ final class AppModel {
         var played = false
         if removals.isEmpty {
             clearSuitGather()
-            withAnimation(TableMotion.flight) {
-                played = game.apply(move)
-                if played {
-                    drag = nil
-                    settleOffsets = [:]
-                    absorbOverlap(before: before.cards)
+            clearStockDeal()
+            let pendingDraw = wasteDraw(before: beforeState, after: probe.state, layoutBefore: before)
+            if pendingDraw != nil {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    played = game.apply(move)
+                    if played {
+                        drag = nil
+                        settleOffsets = [:]
+                        absorbOverlap(before: before.cards)
+                    }
+                }
+                if played, let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
+                    startStockDeal(draw)
+                }
+            } else if profile.cardMotion == .overlap {
+                played = playOverlapFlight(before: before) {
+                    game.apply(move)
+                }
+            } else {
+                withAnimation(TableMotion.flight) {
+                    played = game.apply(move)
+                    if played {
+                        drag = nil
+                        settleOffsets = [:]
+                        absorbOverlap(before: before.cards)
+                    }
                 }
             }
         } else {
@@ -1490,6 +1549,176 @@ final class AppModel {
         clearFlight()
         clearLinger()
         clearSuitGather()
+        clearStockDeal()
+    }
+
+    /// Dry overlap flies a card by offset, so the moving card stays solid. Fade keeps the layout flight.
+    private func playHistoryFlight(before: TableGeometry, mutate: () -> Void) {
+        if profile.cardMotion == .overlap {
+            _ = playOverlapFlight(before: before) {
+                mutate()
+                return true
+            }
+        } else {
+            withAnimation(TableMotion.flight) {
+                mutate()
+                absorbOverlap(before: before.cards)
+            }
+        }
+    }
+
+    /// Places the moved cards back at their old rects, then eases those offsets to zero.
+    /// Animating the layout position itself crossfades the card, even with dry overlap.
+    private func playOverlapFlight(before: TableGeometry, mutate: () -> Bool) -> Bool {
+        var played = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            played = mutate()
+            if played {
+                drag = nil
+                settleOffsets = flightOffsets(from: before, to: layout())
+                absorbOverlap(before: before.cards)
+            }
+        }
+        if played {
+            scheduleFlightSettle()
+        }
+        return played
+    }
+
+    private func flightOffsets(from before: TableGeometry, to after: TableGeometry) -> [Int: CGSize] {
+        var beforeRects: [Int: CGRect] = [:]
+        for card in before.cards {
+            beforeRects[card.cardID] = card.rect
+        }
+        var offsets: [Int: CGSize] = [:]
+        for card in after.cards {
+            guard let old = beforeRects[card.cardID] else { continue }
+            let dx = old.midX - card.rect.midX
+            let dy = old.midY - card.rect.midY
+            if abs(dx) > 0.5 || abs(dy) > 0.5 {
+                offsets[card.cardID] = CGSize(width: dx, height: dy)
+            }
+        }
+        return offsets
+    }
+
+    private func scheduleFlightSettle() {
+        guard !settleOffsets.isEmpty else { return }
+        let generation = settleGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(32))
+            guard let self, generation == self.settleGeneration else { return }
+            withAnimation(TableMotion.flight) {
+                guard generation == self.settleGeneration else { return }
+                self.settleOffsets = [:]
+            }
+        }
+    }
+
+    private struct WasteDraw {
+        var cards: [Card]
+        var stockRect: CGRect
+        var wasteRect: CGRect
+        var cover: CardFrame?
+    }
+
+    /// A stock click that turns cards onto the waste. Recycling the waste is a different move.
+    private func wasteDraw(before: GameState, after: GameState, layoutBefore: TableGeometry) -> WasteDraw? {
+        guard let talon = game.layout.talon.first, let waste = game.layout.waste.first else { return nil }
+        guard before.piles.indices.contains(talon), before.piles.indices.contains(waste) else { return nil }
+        guard after.piles.indices.contains(talon), after.piles.indices.contains(waste) else { return nil }
+        let beforeWaste = before.piles[waste].cards
+        let afterWaste = after.piles[waste].cards
+        guard afterWaste.count > beforeWaste.count else { return nil }
+        guard after.piles[talon].cards.count < before.piles[talon].cards.count else { return nil }
+        let dealt = Array(afterWaste.suffix(afterWaste.count - beforeWaste.count))
+        guard !dealt.isEmpty else { return nil }
+        let stockRect = layoutBefore.slots.first { $0.pile == talon }?.rect
+            ?? layoutBefore.cards.first { $0.pile == talon }?.rect
+        let wasteRect = layoutBefore.slots.first { $0.pile == waste }?.rect
+            ?? layoutBefore.cards.first { $0.pile == waste }?.rect
+        guard let stockRect, let wasteRect else { return nil }
+        return WasteDraw(
+            cards: dealt,
+            stockRect: stockRect,
+            wasteRect: wasteRect,
+            cover: layoutBefore.cards.first { $0.pile == waste }
+        )
+    }
+
+    /// The deal is already on the waste. The table flips each card on the stock, then slides it across.
+    private func startStockDeal(_ draw: WasteDraw) {
+        clearStockDeal()
+        stockDealGeneration += 1
+        let generation = stockDealGeneration
+        stockDealIDs = Set(draw.cards.map(\.id))
+        stockDealCover = draw.cover
+        for card in draw.cards {
+            settleOffsets[card.id] = nil
+        }
+        let pace = max(0.01, stockFlightPace)
+        let halfFlip = TableMotion.flipDuration / 2 * pace
+        let slide = TableMotion.flightDuration * pace
+        stockDealTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for (offset, card) in draw.cards.enumerated() {
+                guard generation == self.stockDealGeneration else { return }
+                let item = StockDealCard(
+                    cardID: card.id,
+                    card: card,
+                    rect: draw.stockRect,
+                    z: Double(offset + 1),
+                    showingFace: false,
+                    flipScale: 1
+                )
+                self.stockDeal.append(item)
+                try? await Task.sleep(for: .milliseconds(16))
+                guard generation == self.stockDealGeneration else { return }
+                withAnimation(TableMotion.flip) {
+                    guard generation == self.stockDealGeneration else { return }
+                    self.updateStockDeal(card.id) { $0.flipScale = 0.02 }
+                }
+                try? await Task.sleep(for: .seconds(halfFlip))
+                guard generation == self.stockDealGeneration else { return }
+                var shown = Transaction()
+                shown.disablesAnimations = true
+                withTransaction(shown) {
+                    self.updateStockDeal(card.id) { $0.showingFace = true }
+                }
+                withAnimation(TableMotion.flip) {
+                    guard generation == self.stockDealGeneration else { return }
+                    self.updateStockDeal(card.id) { $0.flipScale = 1 }
+                }
+                try? await Task.sleep(for: .seconds(halfFlip))
+                guard generation == self.stockDealGeneration else { return }
+                withAnimation(TableMotion.flight) {
+                    guard generation == self.stockDealGeneration else { return }
+                    self.updateStockDeal(card.id) { $0.rect = draw.wasteRect }
+                }
+                try? await Task.sleep(for: .seconds(slide))
+            }
+            guard generation == self.stockDealGeneration else { return }
+            self.stockDeal = []
+            self.stockDealIDs = []
+            self.stockDealCover = nil
+            self.stockDealTask = nil
+        }
+    }
+
+    private func updateStockDeal(_ cardID: Int, _ mutate: (inout StockDealCard) -> Void) {
+        guard let index = stockDeal.firstIndex(where: { $0.cardID == cardID }) else { return }
+        mutate(&stockDeal[index])
+    }
+
+    private func clearStockDeal() {
+        stockDealGeneration += 1
+        stockDealTask?.cancel()
+        stockDealTask = nil
+        stockDeal = []
+        stockDealIDs = []
+        stockDealCover = nil
     }
 
     /// Drops a card that is in the air. A dry-overlap linger stays, so undo can keep the covered card.

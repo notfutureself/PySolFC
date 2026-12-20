@@ -587,10 +587,14 @@ private struct TableCanvas: View {
         let held = model.heldCardIDs
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: held)
         let revealed = home.filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
+        let dealingIDs = model.stockDealIDs
         let lingering = model.lingeringFrames().filter { frame in
-            !geometry.cards.contains { $0.cardID == frame.cardID } && !model.gatheringCardIDs.contains(frame.cardID)
+            !geometry.cards.contains { $0.cardID == frame.cardID }
+                && !model.gatheringCardIDs.contains(frame.cardID)
+                && !dealingIDs.contains(frame.cardID)
         }
         let gathering = model.suitGather
+        let dealing = model.stockDeal
         let board = CGSize(
             width: max(geometry.size.width, usable.width),
             height: max(geometry.size.height, usable.height)
@@ -608,8 +612,17 @@ private struct TableCanvas: View {
                     placedCard(card, frame: frame, home: home, metrics: metrics, role: .linger)
                 }
             }
+            if let cover = model.stockDealCover,
+               !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+               !lingering.contains(where: { $0.cardID == cover.cardID }),
+               !dealingIDs.contains(cover.cardID),
+               let card = coveredCard(cover) {
+                placedCard(card, frame: cover, home: home, metrics: metrics, role: .linger)
+            }
             ForEach(geometry.cards) { frame in
-                if !model.gatheringCardIDs.contains(frame.cardID), let card = model.card(at: frame) {
+                if !model.gatheringCardIDs.contains(frame.cardID),
+                   !dealingIDs.contains(frame.cardID),
+                   let card = model.card(at: frame) {
                     // While a card is held, this copy stays clear so the card under it shows.
                     placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
                 }
@@ -618,6 +631,9 @@ private struct TableCanvas: View {
                 if let card = model.card(id: frame.cardID) {
                     placedCard(card, frame: frame, home: gathering, metrics: metrics, role: .gather)
                 }
+            }
+            ForEach(dealing) { item in
+                stockDealCard(item, metrics: metrics)
             }
             ForEach(revealed) { frame in
                 if let card = model.card(at: frame) {
@@ -737,6 +753,38 @@ private struct TableCanvas: View {
         chrome
             .allowsHitTesting(false)
             .modifier(presence)
+    }
+
+    /// A stock draw flips on the stock, then slides to the waste. The layout already holds the dealt cards.
+    @ViewBuilder
+    private func stockDealCard(_ item: StockDealCard, metrics: CardMetrics) -> some View {
+        let visual = item.visualCard
+        let faceImage = visual.faceUp ? model.faceImage(for: visual) : nil
+        let solid = model.profile.cardMotion == .overlap
+        let chrome = CardChrome(
+            card: visual,
+            theme: model.theme,
+            language: model.catalogLanguage,
+            faceImage: faceImage,
+            backImage: model.backImage(),
+            classicFace: visual.faceUp && model.profile.cardsetID == AppearanceID.classicCardset && faceImage != nil,
+            covered: false,
+            selected: false,
+            hinted: false,
+            destination: false,
+            lifted: false,
+            metrics: metrics
+        )
+        .compositingGroup()
+        .scaleEffect(x: max(item.flipScale, 0.02), y: 1, anchor: .center)
+        .background {
+            FrameMarker(name: "card.deal.\(item.cardID)")
+        }
+        .position(x: item.rect.midX, y: item.rect.midY)
+        .zIndex(CardStacking.flight + item.z)
+        chrome
+            .allowsHitTesting(false)
+            .modifier(CardPresence(overlap: solid, linger: false, hidden: false))
     }
 
     /// A later card in the same column hides everything below the fan offset.
