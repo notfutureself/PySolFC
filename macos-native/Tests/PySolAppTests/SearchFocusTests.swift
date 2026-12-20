@@ -3,7 +3,9 @@ import Testing
 @testable import PySolApp
 
 @MainActor
-@Test func clickingTheTableLeavesTheSearchFieldAndClickingTheFieldDoesNot() throws {
+@Test func clickingTheTableLeavesTheSearchFieldAndClickingTheFieldDoesNot() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
     let window = NSWindow(
         contentRect: NSRect(x: 240, y: 240, width: 420, height: 280),
         styleMask: [.titled, .closable],
@@ -11,6 +13,7 @@ import Testing
         defer: false
     )
     defer { window.close() }
+    window.isReleasedWhenClosed = false
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 280))
     window.contentView = content
     let field = NSSearchField(frame: NSRect(x: 16, y: 16, width: 180, height: 24))

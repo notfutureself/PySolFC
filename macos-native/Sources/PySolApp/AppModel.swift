@@ -16,6 +16,19 @@ struct DragSession: Equatable {
     var translation: CGSize
 }
 
+/// Draw order for cards. Layout `z` stays below `flight`, so a held card is above every flight,
+/// and a flight is above every card that is sitting still. Order inside a band follows layout `z`.
+enum CardStacking {
+    static let flight = 10_000.0
+    static let held = 20_000.0
+
+    static func order(z: Double, held: Bool, flying: Bool) -> Double {
+        if held { return Self.held + z }
+        if flying { return Self.flight + z }
+        return z
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -23,7 +36,6 @@ final class AppModel {
     private var clock: Task<Void, Never>?
     private var clickTask: Task<Void, Never>?
     private var pendingHit: TableHit?
-    private var hintTask: Task<Void, Never>?
     private var replayTask: Task<Void, Never>?
     private var lastDragEnded: Date?
 
@@ -58,12 +70,23 @@ final class AppModel {
     private var settleGeneration = 0
     private var raisedUntil: [Int: Date] = [:]
     private var raiseTask: Task<Void, Never>?
+    /// Cards already in the air when a drag starts. Their flight layer stays put until the drag ends,
+    /// even if the raise timer runs out while the hand is still down.
+    private var flightPinnedForDrag: Set<Int> = []
+    private var statusTask: Task<Void, Never>?
+    private(set) var statusGeneration = 0
+    /// How long a table message stays before it fades. Tests use a shorter wait.
+    var statusLifetime: TimeInterval = AppModel.standardStatusLifetime
+    /// How long a moved card keeps the flight layer. Tests use a shorter wait.
+    var raiseDuration: TimeInterval = 0.58
+
+    nonisolated static let standardStatusLifetime: TimeInterval = 6
 
     private static let flight = Animation.spring(response: 0.34, dampingFraction: 0.86)
     private static let settle = Animation.spring(response: 0.24, dampingFraction: 0.9)
 
-    init() {
-        let store = GameStore(directory: GameStore.applicationSupportDirectory())
+    init(storeDirectory: URL = GameStore.applicationSupportDirectory()) {
+        let store = GameStore(directory: storeDirectory)
         self.store = store
         let library = AssetLibrary.discoverInstalled()
         self.library = library
@@ -410,20 +433,34 @@ final class AppModel {
         guard !isReplaying, !game.state.won else { return }
         if let hint = game.hint() {
             hintMove = hint
-            statusNote = phrase(hint)
+            showStatus(phrase(hint))
         } else if game.canDealStock() {
             hintMove = Move(action: .stockDeal, label: "Deal from the stock")
-            statusNote = text("status.dealFromStock")
+            showStatus(text("status.dealFromStock"))
         } else {
             hintMove = nil
-            statusNote = text("status.noMoves")
+            showStatus(text("status.noMoves"))
         }
-        hintTask?.cancel()
-        hintTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+    }
+
+    /// A table message. It fades on its own, and a move, a deal, or a new game clears it sooner.
+    func showStatus(_ note: String) {
+        statusNote = note
+        statusGeneration += 1
+        let generation = statusGeneration
+        statusTask?.cancel()
+        let lifetime = statusLifetime
+        statusTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(lifetime))
             guard let self, !Task.isCancelled else { return }
-            self.clearHint()
+            self.dismissStatus(generation: generation)
         }
+    }
+
+    /// The scheduled end of the message now on screen. A newer message bumps the generation, so the old timer is ignored.
+    func dismissStatus(generation: Int) {
+        guard generation == statusGeneration else { return }
+        clearHint()
     }
 
     func autoComplete() {
@@ -444,9 +481,11 @@ final class AppModel {
         reloadMoves()
         guard !moves.isEmpty else {
             isReplaying = false
-            statusNote = text("status.nothingToFinish")
+            hintMove = nil
+            showStatus(text("status.nothingToFinish"))
             return
         }
+        clearHint()
         replayTask = Task { @MainActor [weak self] in
             guard let self else { return }
             for move in moves {
@@ -553,6 +592,7 @@ final class AppModel {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             if drag == nil {
+                flightPinnedForDrag = Set(raisedUntil.keys).union(settleOffsets.keys)
                 drag = DragSession(pile: frame.pile, anchorIndex: frame.index, count: frame.count, translation: translation)
                 selection = candidate
             } else if drag?.pile == frame.pile && drag?.anchorIndex == frame.index {
@@ -592,16 +632,30 @@ final class AppModel {
         return settleOffsets[frame.cardID] ?? .zero
     }
 
+    /// A card in the hand stays above cards that are still flying. Order inside the hand follows the layout.
+    /// The table's own stacking is settled again only after the drag is released.
     func stackOrder(for frame: CardFrame) -> Double {
-        if isLifted(frame) || raisedUntil[frame.cardID] != nil {
-            return 10_000 + frame.z
-        }
-        return frame.z
+        CardStacking.order(z: frame.z, held: isDragged(frame), flying: isFlying(frame))
+    }
+
+    func isDragged(_ frame: CardFrame) -> Bool {
+        guard let drag else { return false }
+        return lifts(frame, drag)
     }
 
     func isLifted(_ frame: CardFrame) -> Bool {
-        if let drag, lifts(frame, drag) { return true }
+        if isDragged(frame) { return true }
         return settleOffsets[frame.cardID] != nil
+    }
+
+    private func isFlying(_ frame: CardFrame) -> Bool {
+        if isDragged(frame) { return false }
+        if settleOffsets[frame.cardID] != nil || raisedUntil[frame.cardID] != nil {
+            return true
+        }
+        // The raise timer can expire while the hand is still down. Keep that card in the flight
+        // layer until the drag ends so the table does not reshuffle under the hand.
+        return drag != nil && flightPinnedForDrag.contains(frame.cardID)
     }
 
     func isSelected(pile: Int, index: Int) -> Bool {
@@ -845,11 +899,21 @@ final class AppModel {
         frame.pile == drag.pile && frame.index >= drag.anchorIndex && frame.index < drag.anchorIndex + drag.count
     }
 
+    func installGame(_ game: PlayableGame) {
+        self.game = game
+        clearMotion()
+        clearHint()
+        reloadMoves()
+        noteLayoutAnchor()
+        dealField = String(game.state.dealNumber)
+    }
+
     private func clearMotion() {
         settleGeneration += 1
         raiseTask?.cancel()
         raiseTask = nil
         drag = nil
+        flightPinnedForDrag = []
         settleOffsets = [:]
         raisedUntil = [:]
     }
@@ -874,7 +938,7 @@ final class AppModel {
 
     private func raise(_ ids: Set<Int>) {
         guard !ids.isEmpty else { return }
-        let until = Date().addingTimeInterval(0.58)
+        let until = Date().addingTimeInterval(raiseDuration)
         for id in ids {
             raisedUntil[id] = until
         }
@@ -888,11 +952,19 @@ final class AppModel {
         raiseTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, !Task.isCancelled else { return }
-            let now = Date()
-            self.raisedUntil = self.raisedUntil.filter { $0.value > now }
-            if !self.raisedUntil.isEmpty {
-                self.armRaiseSweep()
-            }
+            self.sweepRaises()
+        }
+    }
+
+    /// Drops flight raises whose timer has elapsed. Cards pinned by a drag stay up until the drag ends.
+    func sweepRaises(at now: Date = Date()) {
+        guard raisedUntil.contains(where: { $0.value <= now }) else { return }
+        raisedUntil = raisedUntil.filter { $0.value > now }
+        if raisedUntil.isEmpty {
+            raiseTask?.cancel()
+            raiseTask = nil
+        } else {
+            armRaiseSweep()
         }
     }
 
@@ -1073,7 +1145,9 @@ final class AppModel {
     private func clearHint() {
         hintMove = nil
         statusNote = nil
-        hintTask?.cancel()
+        statusGeneration += 1
+        statusTask?.cancel()
+        statusTask = nil
     }
 
     private func cancelReplay() {

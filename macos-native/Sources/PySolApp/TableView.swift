@@ -27,20 +27,24 @@ struct TableScreen: View {
                     ColumnSpanProbe { model.noteColumnSpan($0) }
                 }
             }
-            if let note = model.statusNote {
-                VStack {
-                    Text(note)
-                        .font(.callout)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.28), in: Capsule())
-                        .padding(.top, 8)
-                    Spacer()
+            Group {
+                if let note = model.statusNote {
+                    VStack {
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.28), in: Capsule())
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                    .transition(.opacity)
                 }
-                .allowsHitTesting(false)
             }
+            .animation(.easeInOut(duration: 0.4), value: model.statusNote)
+            .allowsHitTesting(false)
             if model.game.state.won {
                 WinOverlay(model: model)
             }
@@ -71,6 +75,8 @@ final class ColumnSpanView: NSView {
     var onChange: (TableColumnSpan) -> Void = { _ in }
     private var timer: Timer?
     private var last: TableColumnSpan?
+    private var pending: TableColumnSpan?
+    private var deliverQueued = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -95,7 +101,17 @@ final class ColumnSpanView: NSView {
             return
         }
         last = span
-        onChange(span)
+        pending = span
+        // Delivering here re-enters the sidebar list while AppKit is still inside it.
+        guard !deliverQueued else { return }
+        deliverQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deliverQueued = false
+            guard let pending = self.pending else { return }
+            self.pending = nil
+            self.onChange(pending)
+        }
     }
 }
 
@@ -154,18 +170,7 @@ private struct TableToolbar: ToolbarContent {
                     .onSubmit { model.commitDealField() }
             }
         }
-        ToolbarItem(placement: .principal) {
-            HStack(spacing: 14) {
-                Text(model.movesLabel(model.game.state.moveCount))
-                Text(model.timeText)
-                    .monospacedDigit()
-                if model.game.state.maxRounds != 1 {
-                    Text(model.passLabel(model.game.state.round))
-                }
-                Text(model.scoreLabel(model.game.state.score))
-            }
-            .font(.callout)
-        }
+        scoreboard
         ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 model.undo()
@@ -214,6 +219,306 @@ private struct TableToolbar: ToolbarContent {
             TablePicker(model: model)
             SoundPicker(model: model)
         }
+    }
+
+    /// One item fills the gap in front of the action buttons. Separate flexible spacers collapse to the
+    /// normal inter-item gap, so the labels are spaced inside this item instead.
+    @ToolbarContentBuilder
+    private var scoreboard: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            scoreboardItem.sharedBackgroundVisibility(.hidden)
+        } else {
+            scoreboardItem
+        }
+    }
+
+    private var scoreboardItem: some CustomizableToolbarContent {
+        ToolbarItem(id: "scoreboard") {
+            Scoreboard(
+                moves: model.movesLabel(model.game.state.moveCount),
+                time: model.timeText,
+                pass: model.game.state.maxRounds != 1 ? model.passLabel(model.game.state.round) : nil,
+                score: model.scoreLabel(model.game.state.score)
+            )
+        }
+    }
+}
+
+/// Even gaps, including the ends, so moves, time, and score stay apart when the toolbar has room.
+enum ScoreSpreadLayout {
+    static func frames(widths: [CGFloat], heights: [CGFloat], in bounds: CGRect) -> [CGRect] {
+        guard !widths.isEmpty, widths.count == heights.count else { return [] }
+        let text = widths.reduce(0, +)
+        let gap = max(0, (bounds.width - text) / CGFloat(widths.count + 1))
+        var x = bounds.minX + gap
+        return zip(widths, heights).map { width, height in
+            let y = bounds.minY + (bounds.height - height) / 2
+            let rect = CGRect(x: x, y: y, width: width, height: height)
+            x += width + gap
+            return rect
+        }
+    }
+}
+
+private struct Scoreboard: NSViewRepresentable {
+    var moves: String
+    var time: String
+    var pass: String?
+    var score: String
+
+    func makeNSView(context: Context) -> ScoreboardView {
+        ScoreboardView()
+    }
+
+    func updateNSView(_ view: ScoreboardView, context: Context) {
+        view.update(moves: moves, time: time, pass: pass, score: score)
+    }
+
+    static func dismantleNSView(_ nsView: ScoreboardView, coordinator: ()) {
+        nsView.reclaimFields()
+    }
+}
+
+/// Lays the score labels out across the empty toolbar gap in front of the action buttons.
+private final class ScoreboardView: NSView {
+    private let movesField = ScoreboardView.makeField()
+    private let timeField = ScoreboardView.makeField()
+    private let passField = ScoreboardView.makeField()
+    private let scoreField = ScoreboardView.makeField()
+    private var spreading = false
+    private var spreadQueued = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        movesField.identifier = NSUserInterfaceItemIdentifier("stat.moves")
+        timeField.identifier = NSUserInterfaceItemIdentifier("stat.time")
+        passField.identifier = NSUserInterfaceItemIdentifier("stat.pass")
+        scoreField.identifier = NSUserInterfaceItemIdentifier("stat.score")
+        for field in [movesField, timeField, passField, scoreField] {
+            addSubview(field)
+        }
+        passField.isHidden = true
+        setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        let fields = shownFields
+        let text = fields.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width }
+        let width = text + CGFloat(fields.count + 1) * 16
+        let height = max(22, fields.map(\.intrinsicContentSize.height).max() ?? 22)
+        return NSSize(width: max(width, 120), height: height)
+    }
+
+    func update(moves: String, time: String, pass: String?, score: String) {
+        movesField.stringValue = moves
+        timeField.stringValue = time
+        scoreField.stringValue = score
+        if let pass {
+            passField.stringValue = pass
+            passField.isHidden = false
+        } else {
+            passField.isHidden = true
+        }
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+        queueSpread()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            reclaimFields()
+            return
+        }
+        queueSpread()
+    }
+
+    /// Pulls the labels back before SwiftUI tears the toolbar host down. They are owned here.
+    func reclaimFields() {
+        guard !spreading else { return }
+        for field in [movesField, timeField, passField, scoreField] where field.superview !== self {
+            addSubview(field)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard !spreading else { return }
+        let fields = shownFields
+        if let placed = spreadHost(for: fields, move: false),
+           fields.allSatisfy({ $0.superview === placed.host }) {
+            layoutLabels(fields, in: placed.rect)
+            return
+        }
+        let fallback = bounds.width > 1 ? bounds : CGRect(x: 0, y: 0, width: intrinsicContentSize.width, height: 22)
+        layoutLabels(fields, in: fallback)
+        queueSpread()
+    }
+
+    /// Moving labels during `layout()` releases views AppKit is still visiting. Do it on the next turn.
+    private func queueSpread() {
+        guard window != nil, !spreadQueued else { return }
+        spreadQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.spreadQueued = false
+            guard self.window != nil else { return }
+            self.spreadNow()
+        }
+    }
+
+    private func spreadNow() {
+        guard !spreading else { return }
+        spreading = true
+        defer { spreading = false }
+        let fields = shownFields
+        guard let placed = spreadHost(for: fields, move: true) else { return }
+        layoutLabels(fields, in: placed.rect)
+    }
+
+    private var shownFields: [NSTextField] {
+        [movesField, timeField, passField, scoreField].filter { !$0.isHidden }
+    }
+
+    /// Puts the labels on the wide toolbar view that already covers the gap. The item itself stays
+    /// its text width, so the action buttons keep the trailing edge.
+    private func spreadHost(for fields: [NSTextField], move: Bool) -> (host: NSView, rect: CGRect)? {
+        guard window != nil,
+              let itemView = enclosingToolbarItemView(),
+              let gap = toolbarGap(around: itemView),
+              let host = wideHost(above: itemView, covering: gap) else { return nil }
+        let gapLocal = host.convert(gap, from: nil)
+        let itemLocal = host.convert(itemView.bounds, from: itemView)
+        guard gapLocal.width > itemLocal.width + 24 else { return nil }
+        let rect = CGRect(x: gapLocal.minX, y: itemLocal.minY, width: gapLocal.width, height: max(itemLocal.height, 22))
+        guard move else { return (host, rect) }
+        for field in fields {
+            field.translatesAutoresizingMaskIntoConstraints = true
+            field.autoresizingMask = []
+            if field.superview !== host {
+                host.addSubview(field)
+            }
+        }
+        if host.clipsToBounds {
+            host.clipsToBounds = false
+        }
+        return (host, rect)
+    }
+
+    private func wideHost(above itemView: NSView, covering gap: NSRect) -> NSView? {
+        var current = itemView.superview
+        while let view = current {
+            let frame = view.convert(view.bounds, to: nil)
+            if frame.minX <= gap.minX + 8, frame.maxX >= gap.maxX - 8, frame.width >= gap.width - 8 {
+                return view
+            }
+            current = view.superview
+        }
+        return nil
+    }
+
+    private func layoutLabels(_ fields: [NSTextField], in rect: CGRect) {
+        guard !fields.isEmpty, rect.width > 1 else { return }
+        let frames = ScoreSpreadLayout.frames(
+            widths: fields.map(\.intrinsicContentSize.width),
+            heights: fields.map(\.intrinsicContentSize.height),
+            in: rect
+        )
+        for (field, frame) in zip(fields, frames) {
+            field.frame = frame
+        }
+    }
+
+    private func toolbarGap(around itemView: NSView) -> NSRect? {
+        guard let toolbar = window?.toolbar,
+              let index = toolbar.items.firstIndex(where: { $0.view === itemView }) else { return nil }
+        let items = toolbar.items
+        guard let before = items[..<index].reversed().compactMap(\.view).first,
+              let after = items[items.index(after: index)...].compactMap(\.view).first else { return nil }
+        let leading = before.convert(before.bounds, to: nil).maxX + 8
+        var trailing = after.convert(after.bounds, to: nil).minX - 8
+        guard trailing - leading > 48 else { return nil }
+        let band = itemView.convert(itemView.bounds, to: nil)
+        let start = obstacleLimit(from: leading, to: trailing, bandMidY: band.midY, excluding: itemView)
+        trailing = min(trailing, trailingObstacle(from: start, to: trailing, bandMidY: band.midY, excluding: itemView))
+        guard trailing - start > 48 else { return nil }
+        return NSRect(x: start, y: band.minY, width: trailing - start, height: band.height)
+    }
+
+    private func enclosingToolbarItemView() -> NSView? {
+        guard let items = window?.toolbar?.items else { return nil }
+        var current: NSView? = self
+        while let view = current {
+            if items.contains(where: { $0.view === view }) { return view }
+            current = view.superview
+        }
+        return nil
+    }
+
+    private func obstacleLimit(from leading: CGFloat, to trailing: CGFloat, bandMidY: CGFloat, excluding itemView: NSView) -> CGFloat {
+        var limit = leading
+        visitToolbarBand(bandMidY: bandMidY, excluding: itemView) { frame in
+            guard frame.minX >= leading - 4, frame.minX < trailing, frame.maxX <= trailing + 4 else { return }
+            guard frame.maxX < (leading + trailing) / 2 + 40 else { return }
+            limit = max(limit, frame.maxX + 10)
+        }
+        return limit
+    }
+
+    /// A control that sits in the right half of the gap, such as a centered title, keeps its space.
+    private func trailingObstacle(from leading: CGFloat, to trailing: CGFloat, bandMidY: CGFloat, excluding itemView: NSView) -> CGFloat {
+        var limit = trailing
+        visitToolbarBand(bandMidY: bandMidY, excluding: itemView) { frame in
+            guard frame.maxX <= trailing + 4, frame.minX > (leading + trailing) / 2 else { return }
+            limit = min(limit, frame.minX - 10)
+        }
+        return limit
+    }
+
+    private func visitToolbarBand(bandMidY: CGFloat, excluding itemView: NSView, visit: (NSRect) -> Void) {
+        guard let window else { return }
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ view: NSView) {
+            guard seen.insert(ObjectIdentifier(view)).inserted else { return }
+            if view === itemView || view.isDescendant(of: itemView) { return }
+            if view === movesField || view === timeField || view === passField || view === scoreField { return }
+            let frame = view.convert(view.bounds, to: nil)
+            let text = (view as? NSTextField)?.stringValue ?? (view as? NSButton)?.title ?? ""
+            if abs(frame.midY - bandMidY) < 24,
+               frame.width > 8, frame.width < 280, frame.height > 8, frame.height < 48,
+               !text.isEmpty {
+                visit(frame)
+            }
+            for subview in view.subviews {
+                walk(subview)
+            }
+        }
+        if let content = window.contentView {
+            walk(content)
+            var ancestor = content.superview
+            while let view = ancestor {
+                walk(view)
+                ancestor = view.superview
+            }
+        }
+        for item in window.toolbar?.items ?? [] {
+            if let view = item.view { walk(view) }
+        }
+    }
+
+    private static func makeField() -> NSTextField {
+        let field = NSTextField(labelWithString: "")
+        let base = NSFont.preferredFont(forTextStyle: .callout)
+        field.font = NSFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .regular)
+        field.textColor = .labelColor
+        field.alignment = .center
+        field.lineBreakMode = .byClipping
+        field.maximumNumberOfLines = 1
+        field.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return field
     }
 }
 

@@ -151,7 +151,9 @@ import PySolEngine
 }
 
 @MainActor
-@Test func forestBackgroundHasNoFeltBandsAndATileStillRepeats() throws {
+@Test func forestBackgroundHasNoFeltBandsAndATileStillRepeats() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     let library = AssetLibrary.discover(roots: AssetLibrary.searchRoots(start: root))
     let forest = try #require(library.tiles.first { $0.id == "save-aspect/Dark_Forest.jpg" })

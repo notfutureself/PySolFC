@@ -6,23 +6,7 @@ struct GameBrowser: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                model.surpriseMe()
-            } label: {
-                Label(model.text("toolbar.surprise"), systemImage: "dice")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(model.isReplaying)
-            .help(model.text("toolbar.surpriseHelp"))
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
-            Toggle(isOn: $model.favoritesOnly) {
-                Label(model.text("browser.favorites"), systemImage: model.favoritesOnly ? "star.fill" : "star")
-            }
-            .toggleStyle(.button)
-            .padding(10)
+            SidebarCommands(model: model)
             // The sidebar search field is hosted by this list. Replacing the list with the
             // empty state removes the field and leaves the typed query with no way to clear it.
             List {
@@ -45,23 +29,65 @@ struct GameBrowser: View {
                 }
             }
             .listStyle(.sidebar)
-            Picker(model.text("language.menu"), selection: languageBinding) {
-                ForEach(AppLanguage.allCases, id: \.self) { language in
-                    Text(model.languageTitle(language)).tag(language)
-                }
-            }
-            .pickerStyle(.menu)
-            .padding(10)
         }
         .navigationTitle(model.text("app.title"))
         .searchable(text: $model.searchText, placement: .sidebar, prompt: model.text("browser.search"))
     }
+}
 
-    private var languageBinding: Binding<AppLanguage> {
-        Binding(
-            get: { model.profile.language },
-            set: { model.setLanguage($0) }
-        )
+/// A zero-cost view the tests use to read a control's frame. It fills its parent.
+private struct FrameMarker: NSViewRepresentable {
+    var name: String
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.identifier = NSUserInterfaceItemIdentifier(name)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        view.identifier = NSUserInterfaceItemIdentifier(name)
+    }
+}
+
+/// Surprise Me and Favorites share one width, one alignment, and one control size.
+/// Surprise stays the primary action. Favorites is the same button with a star for the on state.
+private struct SidebarCommands: View {
+    var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Button {
+                model.surpriseMe()
+            } label: {
+                Label(model.text("toolbar.surprise"), systemImage: "dice")
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .background(FrameMarker(name: "sidebar.surprise"))
+            .disabled(model.isReplaying)
+            .help(model.text("toolbar.surpriseHelp"))
+
+            Button {
+                model.favoritesOnly.toggle()
+            } label: {
+                Label(
+                    model.text("browser.favorites"),
+                    systemImage: model.favoritesOnly ? "star.fill" : "star"
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .background(FrameMarker(name: "sidebar.favorites"))
+            .accessibilityAddTraits(model.favoritesOnly ? .isSelected : [])
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
     }
 }
 
