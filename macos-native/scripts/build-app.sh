@@ -31,7 +31,7 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>PySol Native</string>
+	<string>PySol</string>
 	<key>CFBundleExecutable</key>
 	<string>PySolNative</string>
 	<key>CFBundleIconFile</key>
@@ -43,7 +43,7 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>PySol Native</string>
+	<string>PySol</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

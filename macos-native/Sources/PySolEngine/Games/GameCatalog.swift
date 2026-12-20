@@ -65,6 +65,22 @@ public struct PlayableGame: SolitaireGame, Sendable {
         game.solverCommittedMoves()
     }
 
+    public func solverSearchMoves() -> [Move] {
+        game.solverSearchMoves()
+    }
+
+    /// Opens the concrete ruleset once, then searches that value in place.
+    func openedSolverSearch(
+        budget: SolverBudget,
+        control: SolverControl,
+        progress: (@Sendable (SolverProgress) -> Void)?
+    ) -> SolverResult {
+        func open<G: SolitaireGame>(_ concrete: G) -> SolverResult {
+            WinnabilitySolver.searchConcrete(concrete, budget: budget, control: control, progress: progress)
+        }
+        return open(game)
+    }
+
     public mutating func autoComplete() -> [Move] {
         game.autoComplete()
     }

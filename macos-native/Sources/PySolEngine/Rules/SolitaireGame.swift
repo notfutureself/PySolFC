@@ -61,6 +61,10 @@ public protocol SolitaireGame: Sendable {
     /// Klondike's opposite-color foundation shortcut is not the default: it is
     /// wrong for a game that builds down by suit, including Russian Solitaire.
     func solverCommittedMoves() -> [Move]
+
+    /// Moves the search tries, best hint score first, with duplicate actions removed.
+    /// A game may override this to skip work that cannot change the verdict.
+    func solverSearchMoves() -> [Move]
 }
 
 extension SolitaireGame {
@@ -173,6 +177,15 @@ extension SolitaireGame {
     }
 
     public func solverCommittedMoves() -> [Move] { [] }
+
+    public func solverSearchMoves() -> [Move] {
+        let committed = solverCommittedMoves()
+        var moves = committed.isEmpty ? proposedMoves() : committed
+        moves.sort { $0.hintScore > $1.hintScore }
+        var seen: Set<MoveAction> = []
+        moves.removeAll { !seen.insert($0.action).inserted }
+        return moves
+    }
 
     public func destinations(from pile: Int, count: Int) -> [Int] {
         proposedMoves().compactMap { move in

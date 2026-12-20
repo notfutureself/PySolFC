@@ -5,67 +5,87 @@ import Foundation
 /// stored on a `Move` are left out for the same reason.
 public struct SolverPositionKey: Hashable, Sendable {
     fileprivate var bytes: [UInt8]
+    /// FNV-1a of `bytes`. Equal positions share it. A clash still compares `bytes`.
+    fileprivate var fingerprint: UInt64
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fingerprint)
+    }
+
+    public static func == (lhs: SolverPositionKey, rhs: SolverPositionKey) -> Bool {
+        lhs.fingerprint == rhs.fingerprint && lhs.bytes == rhs.bytes
+    }
 }
 
 public enum SolverPosition {
     /// Piles, including which cards are face up, plus the round, the foundation
     /// base, and the sequence. Piles in a symmetry group are sorted first.
     public static func key(of game: some SolitaireGame) -> SolverPositionKey {
-        var stamps = game.state.piles.map(PileStamp.init)
-        var used = Array(repeating: false, count: stamps.count)
+        let piles = game.state.piles
+        var order = Array(piles.indices)
+        var used = Array(repeating: false, count: piles.count)
         for group in game.solverSymmetryGroups() {
-            let indexes = group.filter { stamps.indices.contains($0) && !used[$0] }
+            let indexes = group.filter { piles.indices.contains($0) && !used[$0] }
             guard indexes.count > 1 else { continue }
-            let ordered = indexes.map { stamps[$0] }.sorted()
-            for (slot, index) in indexes.sorted().enumerated() {
-                stamps[index] = ordered[slot]
-                used[index] = true
+            let slots = indexes.sorted()
+            let sources = indexes.sorted { pilePrecedes(piles[$0], piles[$1]) }
+            for (slot, source) in zip(slots, sources) {
+                order[slot] = source
+                used[slot] = true
             }
         }
 
         var bytes: [UInt8] = []
-        bytes.reserveCapacity(stamps.count * 48)
-        for stamp in stamps {
-            bytes.append(stamp.kind)
-            bytes.append(stamp.suit)
-            write(UInt32(stamp.cards.count), into: &bytes)
-            for card in stamp.cards {
-                write(card, into: &bytes)
+        let cardCount = piles.reduce(0) { $0 + $1.cards.count }
+        bytes.reserveCapacity(piles.count * 8 + cardCount * 4 + 16)
+        var fingerprint: UInt64 = 14_695_981_039_346_656_037
+        func emit(_ byte: UInt8) {
+            bytes.append(byte)
+            fingerprint ^= UInt64(byte)
+            fingerprint &*= 1_099_511_628_211
+        }
+        func emit32(_ value: UInt32) {
+            emit(UInt8(value & 0xff))
+            emit(UInt8((value >> 8) & 0xff))
+            emit(UInt8((value >> 16) & 0xff))
+            emit(UInt8((value >> 24) & 0xff))
+        }
+
+        for index in order {
+            let pile = piles[index]
+            emit(kindCode(pile.kind))
+            emit(pile.suit.map { UInt8(clamping: $0.rawValue) } ?? 255)
+            emit32(UInt32(pile.cards.count))
+            for card in pile.cards {
+                emit32(encode(card))
             }
         }
-        write(UInt32(bitPattern: Int32(clamping: game.state.round)), into: &bytes)
-        bytes.append(game.state.baseRank.map { UInt8(clamping: $0.rawValue) } ?? 255)
-        write(UInt32(bitPattern: Int32(clamping: game.state.sequence)), into: &bytes)
-        return SolverPositionKey(bytes: bytes)
+        emit32(UInt32(bitPattern: Int32(clamping: game.state.round)))
+        emit(game.state.baseRank.map { UInt8(clamping: $0.rawValue) } ?? 255)
+        emit32(UInt32(bitPattern: Int32(clamping: game.state.sequence)))
+        return SolverPositionKey(bytes: bytes, fingerprint: fingerprint)
     }
 
-    private static func write(_ value: UInt32, into bytes: inout [UInt8]) {
-        bytes.append(UInt8(value & 0xff))
-        bytes.append(UInt8((value >> 8) & 0xff))
-        bytes.append(UInt8((value >> 16) & 0xff))
-        bytes.append(UInt8((value >> 24) & 0xff))
-    }
-}
-
-private struct PileStamp: Comparable {
-    var kind: UInt8
-    var suit: UInt8
-    var cards: [UInt32]
-
-    init(_ pile: Pile) {
-        kind = Self.kindCode(pile.kind)
-        suit = pile.suit.map { UInt8(clamping: $0.rawValue) } ?? 255
-        cards = pile.cards.map { card in
-            let id = UInt32(truncatingIfNeeded: card.id)
-            return (id << 1) | (card.faceUp ? 1 : 0)
-        }
+    private static func encode(_ card: Card) -> UInt32 {
+        let id = UInt32(truncatingIfNeeded: card.id)
+        return (id << 1) | (card.faceUp ? 1 : 0)
     }
 
-    static func < (lhs: PileStamp, rhs: PileStamp) -> Bool {
-        if lhs.kind != rhs.kind { return lhs.kind < rhs.kind }
-        if lhs.suit != rhs.suit { return lhs.suit < rhs.suit }
+    /// Same order as the old pile stamp: kind, suit, length, then each card.
+    private static func pilePrecedes(_ lhs: Pile, _ rhs: Pile) -> Bool {
+        let leftKind = kindCode(lhs.kind)
+        let rightKind = kindCode(rhs.kind)
+        if leftKind != rightKind { return leftKind < rightKind }
+        let leftSuit = lhs.suit.map { UInt8(clamping: $0.rawValue) } ?? 255
+        let rightSuit = rhs.suit.map { UInt8(clamping: $0.rawValue) } ?? 255
+        if leftSuit != rightSuit { return leftSuit < rightSuit }
         if lhs.cards.count != rhs.cards.count { return lhs.cards.count < rhs.cards.count }
-        return lhs.cards.lexicographicallyPrecedes(rhs.cards)
+        for index in lhs.cards.indices {
+            let left = encode(lhs.cards[index])
+            let right = encode(rhs.cards[index])
+            if left != right { return left < right }
+        }
+        return false
     }
 
     private static func kindCode(_ kind: PileKind) -> UInt8 {
@@ -151,13 +171,24 @@ public final class SolverControl: @unchecked Sendable {
     }
 }
 
-/// Depth-first search over copies of a game. One implementation serves every ruleset.
+/// Depth-first search. One implementation serves every ruleset.
+/// The concrete game is mutated and put back with `StateCheckpoint`. A budget
+/// stop is undetermined, never unwinnable.
 public enum WinnabilitySolver {
     public static func solve(
         game: PlayableGame,
         budget: SolverBudget,
         control: SolverControl,
         progress: (@Sendable (SolverProgress) -> Void)? = nil
+    ) -> SolverResult {
+        game.openedSolverSearch(budget: budget, control: control, progress: progress)
+    }
+
+    static func searchConcrete<G: SolitaireGame>(
+        _ game: G,
+        budget: SolverBudget,
+        control: SolverControl,
+        progress: (@Sendable (SolverProgress) -> Void)?
     ) -> SolverResult {
         let clock = ContinuousClock()
         let started = clock.now
@@ -178,97 +209,144 @@ public enum WinnabilitySolver {
             return finish(.undetermined, .nodeBudget, route: [], nodes: 0, table: 0)
         }
 
-        var root = game
-        root.history.clear()
+        var working = game
+        working.history.clear()
+        let root = working.state.checkpoint
         let deadline = started + .milliseconds(max(1, Int(budget.maxSeconds * 1000)))
-        var visited: Set<SolverPositionKey> = []
-        var stack: [Frame] = []
-        var route: [MoveAction] = []
         var nodes = 0
 
-        func stopped() -> SolverStop? {
+        func globalStop() -> SolverStop? {
             if control.isCancelled || Task.isCancelled { return .cancelled }
             if clock.now >= deadline { return .timeBudget }
             return nil
         }
 
-        func note() {
-            if nodes == 1 || nodes % 400 == 0 {
-                progress?(SolverProgress(nodes: nodes, tableEntries: visited.count))
-            }
-        }
+        func explore(movePrefix: Int?, nodeCeiling: Int, timeLimit: ContinuousClock.Instant) -> SolverExploration {
+            var visited: Set<SolverPositionKey> = []
+            var stack: [SolverFrame] = []
+            var route: [MoveAction] = []
+            var truncated = false
+            let quickTime = timeLimit < deadline
 
-        /// `.win` appends `edge` to the route. `.descend` pushes a frame and appends `edge`.
-        func open(_ position: PlayableGame, edge: MoveAction?) -> Open {
-            if let stop = stopped() { return .halt(stop) }
-            nodes += 1
-            if nodes > budget.maxNodes { return .halt(.nodeBudget) }
-            note()
-            if position.isWonState() {
-                if let edge { route.append(edge) }
-                return .win
-            }
-            let key = SolverPosition.key(of: position)
-            if visited.contains(key) { return .dead }
-            if visited.count >= budget.maxTableEntries { return .halt(.memoryBudget) }
-            let moves = orderedMoves(for: position)
-            visited.insert(key)
-            if moves.isEmpty { return .dead }
-            if let edge { route.append(edge) }
-            stack.append(Frame(game: position, moves: moves, cursor: 0))
-            return .descend
-        }
-
-        switch open(root, edge: nil) {
-        case .win:
-            return finish(.winnable, .solved, route: route, nodes: nodes, table: visited.count)
-        case .dead:
-            return finish(.unwinnable, .exhausted, route: [], nodes: nodes, table: visited.count)
-        case .halt(let stop):
-            return finish(.undetermined, stop, route: [], nodes: nodes, table: visited.count)
-        case .descend:
-            break
-        }
-
-        while let frame = stack.last {
-            if let stop = stopped() {
-                return finish(.undetermined, stop, route: [], nodes: nodes, table: visited.count)
-            }
-            if frame.cursor >= frame.moves.count {
-                let finishingRoot = stack.count == 1
-                stack.removeLast()
-                if !finishingRoot, !route.isEmpty {
-                    route.removeLast()
+            func note() {
+                if nodes == 1 || nodes % 400 == 0 {
+                    progress?(SolverProgress(nodes: nodes, tableEntries: visited.count))
                 }
-                continue
             }
-            let move = frame.moves[frame.cursor]
-            stack[stack.count - 1].cursor += 1
-            var child = frame.game
-            child.performProposed(move)
-            child.normalizeAfterMove()
-            switch open(child, edge: move.action) {
+
+            func locallyCapped() -> Bool {
+                if nodes > nodeCeiling { return true }
+                if quickTime, clock.now >= timeLimit { return true }
+                return false
+            }
+
+            func open(edge: MoveAction?) -> Open {
+                if let stop = globalStop() { return .halt(stop) }
+                nodes += 1
+                if nodes > budget.maxNodes { return .halt(.nodeBudget) }
+                note()
+                if working.isWonState() {
+                    if let edge { route.append(edge) }
+                    return .win
+                }
+                if locallyCapped() { return .cap }
+                let key = SolverPosition.key(of: working)
+                if visited.contains(key) { return .dead }
+                if visited.count >= budget.maxTableEntries { return .halt(.memoryBudget) }
+                var moves = working.solverSearchMoves()
+                if let movePrefix, moves.count > movePrefix {
+                    truncated = true
+                    moves.removeSubrange(movePrefix..<moves.count)
+                }
+                visited.insert(key)
+                if moves.isEmpty { return .dead }
+                if let edge { route.append(edge) }
+                stack.append(SolverFrame(checkpoint: working.state.checkpoint, moves: moves, cursor: 0))
+                return .descend
+            }
+
+            switch open(edge: nil) {
             case .win:
-                return finish(.winnable, .solved, route: route, nodes: nodes, table: visited.count)
+                return .won(route, visited.count)
             case .dead:
-                break
+                return truncated ? .capped(visited.count) : .exhausted(visited.count)
             case .halt(let stop):
-                return finish(.undetermined, stop, route: [], nodes: nodes, table: visited.count)
+                return .halted(stop, visited.count)
+            case .cap:
+                return .capped(visited.count)
             case .descend:
                 break
             }
+
+            while !stack.isEmpty {
+                if let stop = globalStop() {
+                    return .halted(stop, visited.count)
+                }
+                if locallyCapped() {
+                    return .capped(visited.count)
+                }
+                let index = stack.count - 1
+                if stack[index].cursor >= stack[index].moves.count {
+                    let finishingRoot = stack.count == 1
+                    stack.removeLast()
+                    if !finishingRoot {
+                        if !route.isEmpty { route.removeLast() }
+                        if let parent = stack.last {
+                            working.state.restore(parent.checkpoint)
+                        }
+                    }
+                    continue
+                }
+                let move = stack[index].moves[stack[index].cursor]
+                stack[index].cursor += 1
+                working.performProposed(move)
+                working.normalizeAfterMove()
+                switch open(edge: move.action) {
+                case .win:
+                    return .won(route, visited.count)
+                case .dead:
+                    working.state.restore(stack[stack.count - 1].checkpoint)
+                case .halt(let stop):
+                    return .halted(stop, visited.count)
+                case .cap:
+                    return .capped(visited.count)
+                case .descend:
+                    break
+                }
+            }
+            return truncated ? .capped(visited.count) : .exhausted(visited.count)
         }
 
-        return finish(.unwinnable, .exhausted, route: [], nodes: nodes, table: visited.count)
-    }
+        // A short pass tries the two best moves at each position. It can find a win,
+        // or prove a loss when every position had at most two moves. It keeps a slice
+        // of the budget so the full search still runs when the slice is not enough.
+        // A capped or abandoned pass is not a loss.
+        let quickNodes = min(2_000, budget.maxNodes / 5)
+        let quickMillis = min(50, Int(budget.maxSeconds * 1000) / 5)
+        if quickNodes >= 64, quickMillis >= 5 {
+            let quickLimit = min(deadline, started + .milliseconds(quickMillis))
+            switch explore(movePrefix: 2, nodeCeiling: nodes + quickNodes, timeLimit: quickLimit) {
+            case .won(let route, let table):
+                return finish(.winnable, .solved, route: route, nodes: nodes, table: table)
+            case .exhausted(let table):
+                return finish(.unwinnable, .exhausted, route: [], nodes: nodes, table: table)
+            case .halted(let stop, let table):
+                return finish(.undetermined, stop, route: [], nodes: nodes, table: table)
+            case .capped:
+                working.state.restore(root)
+            }
+        }
 
-    private static func orderedMoves(for game: PlayableGame) -> [Move] {
-        let committed = game.solverCommittedMoves()
-        var moves = committed.isEmpty ? game.proposedMoves() : committed
-        moves.sort { $0.hintScore > $1.hintScore }
-        var seen: Set<MoveAction> = []
-        moves.removeAll { !seen.insert($0.action).inserted }
-        return moves
+        switch explore(movePrefix: nil, nodeCeiling: budget.maxNodes, timeLimit: deadline) {
+        case .won(let route, let table):
+            return finish(.winnable, .solved, route: route, nodes: nodes, table: table)
+        case .exhausted(let table):
+            return finish(.unwinnable, .exhausted, route: [], nodes: nodes, table: table)
+        case .halted(let stop, let table):
+            return finish(.undetermined, stop, route: [], nodes: nodes, table: table)
+        case .capped(let table):
+            return finish(.undetermined, .nodeBudget, route: [], nodes: nodes, table: table)
+        }
     }
 }
 
@@ -283,10 +361,19 @@ public enum SolverRoute {
     }
 }
 
-private struct Frame {
-    var game: PlayableGame
+private struct SolverFrame {
+    var checkpoint: StateCheckpoint
     var moves: [Move]
     var cursor: Int
+}
+
+/// `.won` keeps the route. `.exhausted` finished a tree. That is a loss only when
+/// no move was ignored. `.capped` hit the quick pass's own limit.
+private enum SolverExploration {
+    case won([MoveAction], Int)
+    case exhausted(Int)
+    case halted(SolverStop, Int)
+    case capped(Int)
 }
 
 private enum Open {
@@ -294,4 +381,5 @@ private enum Open {
     case dead
     case descend
     case halt(SolverStop)
+    case cap
 }

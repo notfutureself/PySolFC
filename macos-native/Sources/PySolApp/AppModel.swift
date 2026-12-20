@@ -289,7 +289,21 @@ final class AppModel {
 
     func noteGameWindow(_ window: NSWindow?) {
         gameWindow = window
-        if let window { GameWindows.claim(window) }
+        if let window {
+            GameWindows.claim(window)
+            applyWindowTitle(window)
+        }
+    }
+
+    /// The Dock and the menus use the bundle name. This keeps the same word in the title bar.
+    func applyWindowTitle(_ window: NSWindow) {
+        let title = text("app.title")
+        if window.title != title {
+            window.title = title
+        }
+        if window.titleVisibility != .visible {
+            window.titleVisibility = .visible
+        }
     }
 
     func updateTableArea(_ area: CGSize) {

@@ -26,8 +26,9 @@ public enum RulePrimitives {
         }
     }
 
-    /// `cards` is top-to-bottom? No: index 0 is the bottom of the moved stack (the card that lands first).
-    public static func isDescendingRun(_ cards: [Card], suits: SuitMatch, wrap: Bool) -> Bool {
+    /// The first card is the bottom of the moved stack (the card that lands first).
+    /// A slice keeps the source pile's indexes, so this walks the collection instead of assuming index 0.
+    public static func isDescendingRun<C: Collection>(_ cards: C, suits: SuitMatch, wrap: Bool) -> Bool where C.Element == Card {
         guard let first = cards.first else { return false }
         guard cards.allSatisfy(\.faceUp) else { return false }
         var previous = first
@@ -39,13 +40,13 @@ public enum RulePrimitives {
         return true
     }
 
-    public static func isSameSuitDescending(_ cards: [Card]) -> Bool {
+    public static func isSameSuitDescending<C: Collection>(_ cards: C) -> Bool where C.Element == Card {
         isDescendingRun(cards, suits: .sameSuit, wrap: false)
     }
 
     /// King through Ace, same suit, bottom to top of the thirteen-card stack.
-    public static func isCompleteSuit(_ cards: [Card]) -> Bool {
-        guard cards.count == 13, cards[0].rank == .king, cards[12].rank == .ace else { return false }
+    public static func isCompleteSuit<C: BidirectionalCollection>(_ cards: C) -> Bool where C.Element == Card {
+        guard cards.count == 13, cards.first?.rank == .king, cards.last?.rank == .ace else { return false }
         guard isSameSuitDescending(cards) else { return false }
         return true
     }

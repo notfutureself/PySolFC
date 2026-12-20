@@ -1,6 +1,6 @@
-# PySol Native
+# PySol
 
-Native Apple Silicon solitaire for macOS. The app is Swift 6 and SwiftUI, and it links only Apple frameworks: Foundation, SwiftUI, AppKit, CoreGraphics, and AVFoundation. It targets `arm64-apple-macos14.0`. There is no Python, Tcl/Tk, Rosetta, or third-party package.
+Native Apple Silicon solitaire for macOS. The app is shown as PySol. The bundle on disk is still `PySolNative.app`, and saves stay in an Application Support folder named `PySolNative`. The app is Swift 6 and SwiftUI, and it links only Apple frameworks: Foundation, SwiftUI, AppKit, CoreGraphics, and AVFoundation. It targets `arm64-apple-macos14.0`. There is no Python, Tcl/Tk, Rosetta, or third-party package.
 
 The upstream Python tree is the rules reference. Building and running this app does not need it.
 
@@ -58,7 +58,7 @@ Tableau families include Klondike, Gypsy, FreeCell, Spider, Yukon, Forty Thieves
 
 Every new game has to work with the solver. A ruleset is not finished until a fresh deal can be passed to `WinnabilitySolver` and the search returns one of three answers without crashing: winnable, unwinnable, or undetermined. A winnable answer carries a route, and playing that route with the game's own `apply` must reach a won position.
 
-The solver does not keep a second copy of the rules. It copies the game and calls `proposedMoves()`, `performProposed(_:)`, `normalizeAfterMove()`, and `isWonState()`. Face-up flips, Spider suit removal, and reserve fills belong in `performProposed` (the current games already do this) or in `normalizeAfterMove()`. The default of `normalizeAfterMove()` does nothing, and a second call must be harmless.
+The solver does not keep a second copy of the rules. It searches one game value in place. Each step calls `solverSearchMoves()` (the game's `proposedMoves()`, unless that game has a proved shorter set), `performProposed(_:)`, and `normalizeAfterMove()`, then restores a checkpoint of the piles, the move count, the score, the round, the base rank, the won flag, and the sequence. It does not copy the whole game for every position. Face-up flips, Spider suit removal, and reserve fills belong in `performProposed` (the current games already do this) or in `normalizeAfterMove()`. The default of `normalizeAfterMove()` does nothing, and a second call must be harmless. A search that stops for time, nodes, or memory is undetermined, never unwinnable.
 
 `everyRegisteredGameAnswersTheSolver` deals every game in `GameCatalog` and checks that contract.
 

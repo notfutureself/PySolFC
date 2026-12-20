@@ -2,6 +2,14 @@ import Foundation
 import Testing
 @testable import PySolEngine
 
+@Test func theVisibleNameIsPySolInBothLanguages() {
+    #expect(StringCatalog.table(.en)["app.title"] == "PySol")
+    #expect(StringCatalog.table(.ptBR)["app.title"] == "PySol")
+    #expect(StringCatalog.table(.en)["about.menu"] == "About PySol")
+    #expect(StringCatalog.table(.ptBR)["about.menu"] == "Sobre o PySol")
+    #expect(GameStore.folderName == "PySolNative")
+}
+
 @Test func englishAndPortugueseHaveTheSameKeysAndNoEmptyStrings() {
     let english = StringCatalog.table(.en)
     let portuguese = StringCatalog.table(.ptBR)

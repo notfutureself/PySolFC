@@ -410,6 +410,13 @@ enum SidebarTitlebarButton {
         if window.toolbar?.isVisible == true {
             window.toolbar?.isVisible = false
         }
+        let title = model.text("app.title")
+        if window.title != title {
+            window.title = title
+        }
+        if window.titleVisibility != .visible {
+            window.titleVisibility = .visible
+        }
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)
         }

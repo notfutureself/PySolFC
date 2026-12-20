@@ -9,7 +9,7 @@ struct LocalizedLine: Sendable {
 /// Every interface string, in English and Brazilian Portuguese.
 enum InterfaceCopy {
     static let lines: [LocalizedLine] = [
-        LocalizedLine(key: "app.title", en: "PySol Native", ptBR: "PySol Native"),
+        LocalizedLine(key: "app.title", en: "PySol", ptBR: "PySol"),
         LocalizedLine(key: "browser.allGames", en: "All games", ptBR: "Todos os jogos"),
         LocalizedLine(key: "browser.favorites", en: "Favorites", ptBR: "Favoritos"),
         LocalizedLine(key: "browser.noFavorites", en: "No favorites", ptBR: "Nenhum favorito"),
@@ -48,7 +48,9 @@ enum InterfaceCopy {
         LocalizedLine(key: "solver.interrupt.confirm", en: "Continue", ptBR: "Continuar"),
         LocalizedLine(key: "solver.interrupt.cancel", en: "Go back", ptBR: "Voltar"),
         LocalizedLine(key: "menu.stopSolver", en: "Stop Solver", ptBR: "Parar solucionador"),
-        LocalizedLine(key: "about.menu", en: "About PySol Native", ptBR: "Sobre o PySol Native"),
+        LocalizedLine(key: "about.menu", en: "About PySol", ptBR: "Sobre o PySol"),
+        LocalizedLine(key: "about.original.heading", en: "Original project", ptBR: "Projeto original"),
+        LocalizedLine(key: "about.original.intro", en: "This app is a native port of PySolFC.", ptBR: "Este aplicativo é uma versão nativa do PySolFC."),
         LocalizedLine(key: "about.credits", en: "Solver credits", ptBR: "Créditos do solucionador"),
         LocalizedLine(key: "about.gpl", en: "PySolFC is free software under the GNU General Public License, version 3.", ptBR: "PySolFC é software livre sob a Licença Pública Geral GNU, versão 3."),
         LocalizedLine(key: "about.note", en: "The solver in this app was written from scratch. The work below suggested a search over positions, a table of positions already seen, and a limit on how long to search. No code was copied from those programs.", ptBR: "O solucionador deste aplicativo foi escrito do zero. Os trabalhos abaixo sugeriram uma busca pelas posições, uma tabela das posições já vistas e um limite de tempo. Nenhum código foi copiado desses programas."),

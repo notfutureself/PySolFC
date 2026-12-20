@@ -158,6 +158,71 @@ import Testing
     }
 }
 
+@Test func sampledDealsKeepTheProvedVerdicts() throws {
+    let budget = SolverBudget(maxNodes: 200_000, maxSeconds: 5, maxTableEntries: 200_000)
+    for deal in [1, 2] {
+        let game = try #require(GameCatalog.make(id: "russian-solitaire", dealNumber: deal))
+        let result = WinnabilitySolver.solve(game: game, budget: budget, control: SolverControl())
+        #expect(result.verdict == .unwinnable, "russian \(deal) \(result.verdict) \(result.stop)")
+        #expect(result.stop == .exhausted)
+        #expect(result.route.isEmpty)
+    }
+    for deal in [27, 38] {
+        let game = try #require(GameCatalog.make(id: "russian-solitaire", dealNumber: deal))
+        let result = WinnabilitySolver.solve(game: game, budget: budget, control: SolverControl())
+        #expect(result.verdict == .winnable, "russian \(deal) \(result.verdict) \(result.stop)")
+        #expect(result.stop == .solved)
+        #expect(SolverRoute.wins(result.route, from: game))
+    }
+    let yukon = try #require(GameCatalog.make(id: "yukon", dealNumber: 2))
+    let yukonResult = WinnabilitySolver.solve(game: yukon, budget: budget, control: SolverControl())
+    #expect(yukonResult.verdict == .winnable, "yukon 2 \(yukonResult.verdict) \(yukonResult.stop)")
+    #expect(SolverRoute.wins(yukonResult.route, from: yukon))
+}
+
+@Test func alternateColorRunsCommitSafeFoundationMovesAndSameSuitDoesNot() throws {
+    let russian = try planted("russian-solitaire", columns: [
+        [Card(id: 1, suit: .hearts, rank: .ace, faceUp: true)],
+        [Card(id: 2, suit: .hearts, rank: .two, faceUp: true)]
+    ])
+    let russianMoves = russian.solverSearchMoves()
+    #expect(russianMoves.contains { isFoundation($0) })
+    #expect(russianMoves.contains { isTableau($0, in: russian) })
+
+    let klondike = try planted("klondike", columns: [
+        [Card(id: 1, suit: .hearts, rank: .ace, faceUp: true)],
+        [Card(id: 2, suit: .hearts, rank: .two, faceUp: true)]
+    ])
+    let klondikeMoves = klondike.solverSearchMoves()
+    #expect(!klondikeMoves.isEmpty)
+    #expect(klondikeMoves.allSatisfy { isFoundation($0) })
+    let klondikeResult = WinnabilitySolver.solve(
+        game: klondike,
+        budget: SolverBudget(maxNodes: 100, maxSeconds: 2, maxTableEntries: 100),
+        control: SolverControl()
+    )
+    #expect(klondikeResult.verdict == .winnable)
+    #expect(SolverRoute.wins(klondikeResult.route, from: klondike))
+
+    let yukon = try planted("yukon", columns: [
+        [Card(id: 1, suit: .hearts, rank: .ace, faceUp: true)],
+        [Card(id: 2, suit: .spades, rank: .two, faceUp: true)]
+    ])
+    #expect(yukon.solverSearchMoves().contains { isTableau($0, in: yukon) })
+}
+
+@Test func restoringACheckpointPutsThePositionKeyBack() throws {
+    var game = try #require(GameCatalog.make(id: "freecell", dealNumber: 1))
+    let before = SolverPosition.key(of: game)
+    let move = try #require(game.solverSearchMoves().first)
+    let checkpoint = game.state.checkpoint
+    game.performProposed(move)
+    game.normalizeAfterMove()
+    #expect(SolverPosition.key(of: game) != before)
+    game.state.restore(checkpoint)
+    #expect(SolverPosition.key(of: game) == before)
+}
+
 @Test func favoriteSolveTimes() throws {
     guard ProcessInfo.processInfo.environment["PYSOL_SOLVER_BENCHMARK"] == "1" else { return }
     let deals = [1, 2]
@@ -179,6 +244,31 @@ import Testing
     }
     let url = URL(fileURLWithPath: "/tmp/solver-benchmark.csv")
     try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+}
+
+private func isFoundation(_ move: Move) -> Bool {
+    guard case .transfer(_, _, let count) = move.action else { return false }
+    return count == 1 && move.hintScore >= HintEngine.safeFoundationScore
+}
+
+private func isTableau(_ move: Move, in game: PlayableGame) -> Bool {
+    guard case .transfer(_, let to, _) = move.action else { return false }
+    return game.layout.tableau.contains(to)
+}
+
+private func planted(_ id: String, columns: [[Card]]) throws -> PlayableGame {
+    var game = try #require(GameCatalog.make(id: id, dealNumber: 1))
+    for index in game.state.piles.indices {
+        game.state.piles[index].cards = []
+    }
+    for (offset, cards) in columns.enumerated() {
+        let pile = game.layout.tableau[offset]
+        game.state.piles[pile].cards = cards
+    }
+    game.state.won = false
+    game.state.moveCount = 0
+    game.state.score = 0
+    return game
 }
 
 private func russian(columns: [[Card]]) throws -> PlayableGame {

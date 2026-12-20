@@ -7,10 +7,23 @@ public struct TableauGame: SolitaireGame {
     public var history: UndoRedoStack<Move>
     public var nextMoveID: Int
 
-    private var spec: TableauSpec { variant.spec }
+    /// Built once. `variant.spec` allocates nothing large, but `makeLayout()` builds
+    /// a labeled pile for every slot, and the solver used to ask for that on every move check.
+    private let spec: TableauSpec
+    public let layout: LayoutMap
+    private let solverSources: [Int]
+    private let solverDestinations: [Int]
+    private let symmetryGroups: [[Int]]
 
     public init(variant: TableauVariant, dealNumber: Int = 1) {
         self.variant = variant
+        let spec = variant.spec
+        self.spec = spec
+        let layout = spec.makeLayout().layout
+        self.layout = layout
+        self.solverSources = layout.tableau + layout.waste + layout.freeCells + layout.reserves + layout.foundations
+        self.solverDestinations = layout.tableau + layout.freeCells + layout.foundations
+        self.symmetryGroups = [layout.tableau, layout.freeCells, layout.foundations].filter { $0.count > 1 }
         self.state = .empty
         self.history = UndoRedoStack()
         self.nextMoveID = 1
@@ -18,7 +31,6 @@ public struct TableauGame: SolitaireGame {
     }
 
     public var metadata: GameMetadata { variant.metadata }
-    public var layout: LayoutMap { variant.layout }
     public var presentsStock: Bool { spec.hasStock }
     public var presentsWaste: Bool { spec.hasWaste }
 
@@ -291,33 +303,110 @@ public struct TableauGame: SolitaireGame {
     }
 
     public func proposedMoves() -> [Move] {
+        collectMoves(labeled: true, destinations: solverDestinations, minimumScore: nil)
+    }
+
+    /// A legal move of rank R to a suit foundation is committed only when both
+    /// opposite-color foundations already hold rank R-1 (aces and twos always).
+    /// Nothing still in play needs that card as a parent on an alternate-color
+    /// descending run. That is Klondike (group `.run`) and FreeCell. Same-suit builds
+    /// are excluded: the next rank of that suit may still need this card. Wrapping
+    /// builds are excluded for the same reason. Yukon is excluded too: grabbing a
+    /// card takes the stack above it, and deal 2 is a short win the shortcut missed.
+    private var commitsSafeFoundations: Bool {
+        guard spec.build == .alternate,
+              spec.direction == .down,
+              !spec.wrap,
+              spec.foundationBuild == .suit,
+              spec.foundationBase == .ace,
+              !spec.spiderRemove
+        else { return false }
+        switch spec.group {
+        case .run, .freeCell:
+            return true
+        case .yukon, .sameSuitRun, .canfield, .cellRun, .single, .simon:
+            return false
+        }
+    }
+
+    public func solverSearchMoves() -> [Move] {
+        if commitsSafeFoundations {
+            let safe = collectMoves(
+                labeled: false,
+                destinations: layout.foundations,
+                minimumScore: HintEngine.safeFoundationScore
+            )
+            if !safe.isEmpty {
+                return Self.orderedSearchMoves(safe)
+            }
+        }
+        var moves = collectMoves(labeled: false, destinations: solverDestinations, minimumScore: nil)
+        if spec.spiderRemove {
+            let committed = moves.filter { move in
+                guard move.hintScore >= 1_200 else { return false }
+                guard case .transfer(let from, let to, _) = move.action else { return false }
+                return layout.tableau.contains(from) && layout.tableau.contains(to)
+            }
+            if !committed.isEmpty {
+                moves = committed
+            }
+        }
+        return Self.orderedSearchMoves(moves)
+    }
+
+    private static func orderedSearchMoves(_ moves: [Move]) -> [Move] {
+        var moves = moves
+        moves.sort { $0.hintScore > $1.hintScore }
+        var seen: Set<MoveAction> = []
+        moves.removeAll { !seen.insert($0.action).inserted }
+        return moves
+    }
+
+    /// `destinations` limits the piles that are tested. The solver uses that to look at
+    /// foundations first. Labels are for the player; the search passes `labeled: false`.
+    private func collectMoves(labeled: Bool, destinations: [Int], minimumScore: Int?) -> [Move] {
         var moves: [Move] = []
-        for sourceID in sourcePiles {
+        let emptyCells = layout.freeCells.reduce(0) { $0 + (state.piles[$1].cards.isEmpty ? 1 : 0) }
+        let emptyColumns = layout.tableau.reduce(0) { $0 + (state.piles[$1].cards.isEmpty ? 1 : 0) }
+        for sourceID in solverSources {
             let source = state.piles[sourceID]
             for count in movableCounts(source) {
-                let moving = source.suffix(count)
+                let moving = source.cards.suffix(count)
                 guard moving.count == count else { continue }
-                for destinationID in destinationPiles where destinationID != sourceID {
-                    guard accepts(moving: moving, from: source, onto: state.piles[destinationID]) else { continue }
-                    let score = hintScore(moving: moving, from: source, onto: state.piles[destinationID], count: count)
+                for destinationID in destinations where destinationID != sourceID {
+                    let destination = state.piles[destinationID]
+                    guard accepts(
+                        moving: moving,
+                        from: source,
+                        onto: destination,
+                        emptyCells: emptyCells,
+                        emptyColumns: emptyColumns
+                    ) else { continue }
+                    let score = hintScore(moving: moving, from: source, onto: destination, count: count)
+                    if let minimumScore, score < minimumScore { continue }
+                    let label = labeled ? transferLabel(moving: moving, onto: destination, count: count) : ""
                     moves.append(Move(
                         action: .transfer(from: sourceID, to: destinationID, count: count),
-                        label: transferLabel(moving: moving, onto: state.piles[destinationID], count: count),
+                        label: label,
                         hintScore: score
                     ))
                 }
             }
         }
-        if canDealStock() {
+        if minimumScore == nil, canDealStock() {
             let recycling = layout.talon.first.map { state.piles[$0].cards.isEmpty } ?? false
             let label: String
-            switch spec.stock {
-            case .fanRedeal, .cruelRedeal:
-                label = "Redeal the tableau"
-            case .waste where recycling:
-                label = "Turn the waste"
-            default:
-                label = "Deal from the stock"
+            if !labeled {
+                label = ""
+            } else {
+                switch spec.stock {
+                case .fanRedeal, .cruelRedeal:
+                    label = "Redeal the tableau"
+                case .waste where recycling:
+                    label = "Turn the waste"
+                default:
+                    label = "Deal from the stock"
+                }
             }
             moves.append(Move(action: .stockDeal, label: label, hintScore: 40))
         }
@@ -379,7 +468,7 @@ public struct TableauGame: SolitaireGame {
     /// piles inside a group does not change a later move. Reserves stay put:
     /// a reserve is not a column.
     public func solverSymmetryGroups() -> [[Int]] {
-        [layout.tableau, layout.freeCells, layout.foundations].filter { $0.count > 1 }
+        symmetryGroups
     }
 
     /// Removing a finished King-to-Ace suit cannot take a card the rest of the
@@ -396,14 +485,6 @@ public struct TableauGame: SolitaireGame {
 }
 
 extension TableauGame {
-    private var sourcePiles: [Int] {
-        layout.tableau + layout.waste + layout.freeCells + layout.reserves + layout.foundations
-    }
-
-    private var destinationPiles: [Int] {
-        layout.tableau + layout.freeCells + layout.foundations
-    }
-
     public func canPickUp(pile: Int, at index: Int) -> Bool {
         guard state.piles.indices.contains(pile) else { return false }
         let model = state.piles[pile]
@@ -449,7 +530,7 @@ extension TableauGame {
     private func runLengths(in cards: [Card], limit: Int, sameSuitOnly: Bool) -> [Int] {
         var counts: [Int] = []
         for count in 1...limit {
-            let suffix = Array(cards.suffix(count))
+            let suffix = cards.suffix(count)
             let ordered = sameSuitOnly
                 ? RulePrimitives.isSameSuitDescending(suffix)
                 : isOrdered(suffix)
@@ -462,12 +543,12 @@ extension TableauGame {
         return counts
     }
 
-    private func isOrdered(_ cards: [Card]) -> Bool {
+    private func isOrdered(_ cards: some Collection<Card>) -> Bool {
         RulePrimitives.isDescendingRun(cards, suits: spec.suitMatch, wrap: spec.wrap)
     }
 
     /// How many same-suit pieces a descending sequence contains. Simple Simon's supermove counts these.
-    private func suitGroups(_ cards: [Card]) -> Int {
+    private func suitGroups(_ cards: some Collection<Card>) -> Int {
         guard var suit = cards.first?.suit else { return 0 }
         var groups = 1
         for card in cards.dropFirst() {
@@ -479,7 +560,13 @@ extension TableauGame {
         return groups
     }
 
-    private func accepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
+    private func accepts(
+        moving: ArraySlice<Card>,
+        from source: Pile,
+        onto destination: Pile,
+        emptyCells: Int,
+        emptyColumns: Int
+    ) -> Bool {
         guard let bottom = moving.first, moving.allSatisfy(\.faceUp) else { return false }
         switch destination.kind {
         case .foundation:
@@ -494,13 +581,25 @@ extension TableauGame {
         case .freeCell:
             return destination.cards.isEmpty && moving.count == 1
         case .tableau:
-            return tableauAccepts(moving: moving, from: source, onto: destination)
+            return tableauAccepts(
+                moving: moving,
+                from: source,
+                onto: destination,
+                emptyCells: emptyCells,
+                emptyColumns: emptyColumns
+            )
         case .waste, .reserve, .talon:
             return false
         }
     }
 
-    private func tableauAccepts(moving: [Card], from source: Pile, onto destination: Pile) -> Bool {
+    private func tableauAccepts(
+        moving: ArraySlice<Card>,
+        from source: Pile,
+        onto destination: Pile,
+        emptyCells: Int,
+        emptyColumns: Int
+    ) -> Bool {
         guard let bottom = moving.first else { return false }
         if spec.maxCards > 0, destination.cards.count + moving.count > spec.maxCards {
             return false
@@ -512,19 +611,17 @@ extension TableauGame {
             if moving.count > 1 && !isOrdered(moving) { return false }
         case .freeCell:
             guard isOrdered(moving) else { return false }
-            let cells = layout.freeCells.filter { state.piles[$0].isEmpty }.count
-            var empties = layout.tableau.filter { state.piles[$0].isEmpty }.count
+            var empties = emptyColumns
             if destination.cards.isEmpty { empties -= 1 }
-            if moving.count > RulePrimitives.freeCellCapacity(freeCells: cells, emptyColumns: empties) {
+            if moving.count > RulePrimitives.freeCellCapacity(freeCells: emptyCells, emptyColumns: empties) {
                 return false
             }
         case .cellRun:
             guard isOrdered(moving) else { return false }
-            let cells = layout.freeCells.filter { state.piles[$0].isEmpty }.count
-            if moving.count > cells + 1 { return false }
+            if moving.count > emptyCells + 1 { return false }
         case .simon:
             guard isOrdered(moving) else { return false }
-            var empties = layout.tableau.filter { state.piles[$0].isEmpty }.count
+            var empties = emptyColumns
             if destination.cards.isEmpty { empties -= 1 }
             let room = RulePrimitives.freeCellCapacity(freeCells: 0, emptyColumns: max(empties, 0))
             if suitGroups(moving) > room { return false }
@@ -569,7 +666,7 @@ extension TableauGame {
         }
     }
 
-    private func hintScore(moving: [Card], from source: Pile, onto destination: Pile, count: Int) -> Int {
+    private func hintScore(moving: ArraySlice<Card>, from source: Pile, onto destination: Pile, count: Int) -> Int {
         let reveals = source.kind == .tableau
             && count == RulePrimitives.faceUpSuffixCount(source.cards)
             && source.cards.count > count
@@ -585,7 +682,7 @@ extension TableauGame {
         }
         if reveals { return 840 }
         if source.kind == .waste || source.kind == .reserve { return 650 }
-        if spec.group == .sameSuitRun, let top = destination.top, top.suit == moving[0].suit {
+        if spec.group == .sameSuitRun, let top = destination.top, let bottom = moving.first, top.suit == bottom.suit {
             return 700
         }
         if destination.cards.isEmpty { return 360 }
@@ -597,7 +694,7 @@ extension TableauGame {
         return 420
     }
 
-    private func completesSuit(moving: [Card], onto destination: Pile) -> Bool {
+    private func completesSuit(moving: ArraySlice<Card>, onto destination: Pile) -> Bool {
         guard let top = destination.top, let bottom = moving.first else { return false }
         guard bottom.suit == top.suit, top.rank.predecessor(wrap: false) == bottom.rank else { return false }
         var cards = destination.cards
@@ -606,19 +703,20 @@ extension TableauGame {
         return RulePrimitives.isCompleteSuit(Array(cards.suffix(13)))
     }
 
-    private func reversibleTableauShuffle(moving: [Card], from source: Pile, onto destination: Pile, count: Int) -> Bool {
+    private func reversibleTableauShuffle(moving: ArraySlice<Card>, from source: Pile, onto destination: Pile, count: Int) -> Bool {
+        guard let bottom = moving.first else { return false }
         guard source.kind == .tableau, destination.kind == .tableau, !destination.cards.isEmpty else { return false }
         let reveals = count == RulePrimitives.faceUpSuffixCount(source.cards) && source.cards.count > count
         guard !reveals else { return false }
-        let exposed = Array(source.cards.dropLast(count))
+        let exposed = source.cards.dropLast(count)
         guard let exposedTop = exposed.last, exposedTop.faceUp else {
             return exposed.isEmpty && spec.empty == .any
         }
-        return buildsOnTableau(moving[0], onto: exposedTop)
+        return buildsOnTableau(bottom, onto: exposedTop)
             && (spec.group != .sameSuitRun || moving.allSatisfy { $0.suit == exposedTop.suit })
     }
 
-    private func transferLabel(moving: [Card], onto destination: Pile, count: Int) -> String {
+    private func transferLabel(moving: ArraySlice<Card>, onto destination: Pile, count: Int) -> String {
         if count == 1, let card = moving.first {
             if destination.kind == .foundation {
                 return "Move \(card.displayName) to \(destination.label)"

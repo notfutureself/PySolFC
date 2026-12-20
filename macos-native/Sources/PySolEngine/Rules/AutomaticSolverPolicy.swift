@@ -7,12 +7,15 @@ import Foundation
 /// sampled deals (1 and 2) returned a determined verdict inside `automaticBudget`.
 /// The manual check stays available either way.
 ///
-/// Measured 20 Dec 2026. russian-solitaire finished both deals as unwinnable
-/// (505 nodes in 0.125s, 565 nodes in 0.125s). A wider pass of deals 1...40
-/// found real wins (deals 27 and 38) and proved most of the rest lost, so those
-/// two short losses are not a collapsed search. Klondike, FreeCell, Spider
-/// (1, 2, and 4 suits), Yukon, TriPeaks, Pyramid, and Golf each hit the time
-/// limit on at least one of deals 1 and 2, including a patient 3 second pass.
+/// Measured again on 20 Dec 2026, release build, after the search stopped
+/// copying a whole game at every position. russian-solitaire still settles
+/// both deals inside the automatic budget (unwinnable, 616 and 654 nodes,
+/// about 0.002s). Deals 27 and 38 of that game are wins, so those two losses
+/// are not a collapsed search. Klondike, FreeCell, Spider (1, 2, and 4 suits),
+/// Yukon, TriPeaks, Pyramid, and Golf each hit the 40_000 node cap on at least
+/// one of deals 1 and 2 while still inside 0.35s. Yukon deal 2 and TriPeaks
+/// deal 2 are winnable, but the other sample of each game is not settled.
+/// A faster search that still stops on the node cap does not join the set.
 public enum AutomaticSolverPolicy {
     /// Short enough that a check between moves does not sit on the machine.
     public static let automaticBudget = SolverBudget(maxNodes: 40_000, maxSeconds: 0.35, maxTableEntries: 40_000)
