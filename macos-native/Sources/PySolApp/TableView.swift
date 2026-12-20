@@ -187,10 +187,17 @@ struct ToolbarIconLabel: View {
     var enabled: Bool = true
 
     var body: some View {
-        // The system image keeps the toolbar item's size and the hover plate. The bitmap is drawn
-        // on top, because the toolbar retints that symbol and then leaves the hover color in place.
-        Label(title, systemImage: systemImage)
-            .overlay(ToolbarSymbol(name: systemImage, enabled: enabled))
+        // The system image keeps the toolbar item's size and the hover plate, but it is the
+        // symbol the toolbar paints faint gray. Drawing the bitmap on top left that gray glyph
+        // visible behind it, larger and shifted, so each enabled icon looked doubled.
+        // The system image stays in the layout and is not drawn.
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .opacity(0)
+        }
+        .overlay(ToolbarSymbol(name: systemImage, enabled: enabled))
     }
 }
 
