@@ -197,7 +197,19 @@ struct ToolbarIconLabel: View {
             Image(systemName: systemImage)
                 .opacity(0)
         }
-        .overlay(ToolbarSymbol(name: systemImage, enabled: enabled))
+        .overlay {
+            // Keep the bitmap view in the tree, not drawn, so the enabled-state check
+            // can still read whether this control can be used.
+            ToolbarSymbol(name: systemImage, enabled: enabled)
+                .opacity(0)
+        }
+        .overlay {
+            // Draw the same system symbol SwiftUI uses for the toolbar, so size and
+            // centering match the untouched icons. The bitmap path drew it smaller and low.
+            Image(systemName: systemImage)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(enabled ? Color(nsColor: .labelColor) : Color(nsColor: .disabledControlTextColor))
+        }
     }
 }
 
