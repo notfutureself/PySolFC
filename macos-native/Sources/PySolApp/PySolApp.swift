@@ -50,6 +50,8 @@ struct GameCommands: Commands {
             Button(model.text("toolbar.surprise")) { model.surpriseMe() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model.isReplaying)
+            Button(model.backHelp()) { model.returnToPreviousGame() }
+                .disabled(!model.canReturnToPreviousGame)
         }
         CommandGroup(replacing: .undoRedo) {
             Button(model.text("toolbar.undo")) { model.undo() }

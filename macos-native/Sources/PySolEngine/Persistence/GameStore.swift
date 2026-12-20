@@ -10,6 +10,8 @@ public enum GameStoreError: Error, Equatable {
 public struct GameStore: Sendable {
     public static let profileFileName = "profile.json"
     public static let sessionFileName = "current-game.json"
+    /// The deal that was left so the player can return to it.
+    public static let previousSessionFileName = "previous-game.json"
     public static let folderName = "PySolNative"
 
     public let directory: URL
@@ -44,7 +46,31 @@ public struct GameStore: Sendable {
     }
 
     public func loadSession() throws -> SavedSession? {
-        let url = directory.appendingPathComponent(Self.sessionFileName)
+        try readSession(Self.sessionFileName)
+    }
+
+    public func saveSession(_ session: SavedSession) throws {
+        try write(session, to: directory.appendingPathComponent(Self.sessionFileName))
+    }
+
+    public func clearSession() throws {
+        try remove(Self.sessionFileName)
+    }
+
+    public func loadPreviousSession() throws -> SavedSession? {
+        try readSession(Self.previousSessionFileName)
+    }
+
+    public func savePreviousSession(_ session: SavedSession) throws {
+        try write(session, to: directory.appendingPathComponent(Self.previousSessionFileName))
+    }
+
+    public func clearPreviousSession() throws {
+        try remove(Self.previousSessionFileName)
+    }
+
+    private func readSession(_ fileName: String) throws -> SavedSession? {
+        let url = directory.appendingPathComponent(fileName)
         guard FileManager.default.fileExists(atPath: url.path) else {
             return nil
         }
@@ -61,12 +87,8 @@ public struct GameStore: Sendable {
         return session
     }
 
-    public func saveSession(_ session: SavedSession) throws {
-        try write(session, to: directory.appendingPathComponent(Self.sessionFileName))
-    }
-
-    public func clearSession() throws {
-        let url = directory.appendingPathComponent(Self.sessionFileName)
+    private func remove(_ fileName: String) throws {
+        let url = directory.appendingPathComponent(fileName)
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }

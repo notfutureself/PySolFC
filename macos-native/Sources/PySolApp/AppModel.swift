@@ -29,6 +29,49 @@ enum CardStacking {
     }
 }
 
+/// The timer runs only while a deal is in progress and the game window is the active window.
+enum PlayClock {
+    static func advances(won: Bool, replaying: Bool, appActive: Bool, gameWindowIsKey: Bool) -> Bool {
+        !won && !replaying && appActive && gameWindowIsKey
+    }
+}
+
+/// What the table draws under a card that is in the hand. The deal itself does not change until the drop.
+enum DragReveal {
+    static func restingCards(_ pile: Pile, held: Set<Int>) -> [Card] {
+        pile.cards.filter { !held.contains($0.id) }
+    }
+
+    /// An empty outline, including a foundation suit or a free-cell mark, while the last cards are held.
+    static func showsEmptyOutline(_ pile: Pile, held: Set<Int>) -> Bool {
+        restingCards(pile, held: held).isEmpty
+    }
+
+    /// Cards that stay on the table. A single-card slot draws only its top card, so the card under
+    /// a lifted top card is added at that same rect. A cascade already draws every card.
+    static func homeFrames(cards: [CardFrame], piles: [Pile], held: Set<Int>) -> [CardFrame] {
+        var frames = cards.filter { !held.contains($0.cardID) }
+        let drawn = Dictionary(grouping: cards, by: \.pile)
+        for (pileIndex, pileFrames) in drawn {
+            guard piles.indices.contains(pileIndex) else { continue }
+            let pile = piles[pileIndex]
+            let resting = pile.cards.enumerated().filter { !held.contains($0.element.id) }
+            guard let revealed = resting.last else { continue }
+            if pileFrames.contains(where: { !held.contains($0.cardID) }) { continue }
+            guard let anchor = pileFrames.min(by: { $0.index < $1.index }) else { continue }
+            frames.append(CardFrame(
+                cardID: revealed.element.id,
+                pile: pileIndex,
+                index: revealed.offset,
+                count: max(1, pile.cards.count - revealed.offset),
+                rect: anchor.rect,
+                z: anchor.z
+            ))
+        }
+        return frames
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -75,6 +118,11 @@ final class AppModel {
     private var flightPinnedForDrag: Set<Int> = []
     private var statusTask: Task<Void, Never>?
     private(set) var statusGeneration = 0
+    /// The deal that was playing before the last game switch. Nil when there is nothing to return to.
+    private(set) var parkedSession: SavedSession?
+    /// The window that hosts the table. The clock pauses while this window is not key.
+    @ObservationIgnored
+    private weak var gameWindow: NSWindow?
     /// How long a table message stays before it fades. Tests use a shorter wait.
     var statusLifetime: TimeInterval = AppModel.standardStatusLifetime
     /// How long a moved card keeps the flight layer. Tests use a shorter wait.
@@ -132,9 +180,20 @@ final class AppModel {
         resultRecorded = restoredRecorded
         dealField = String(restored.state.dealNumber)
         rulesTarget = restored.metadata.id
+        if let previous = try? store.loadPreviousSession(),
+           previous.gameID != restored.metadata.id,
+           GameCatalog.metadata(id: previous.gameID) != nil {
+            parkedSession = previous
+        } else if (try? store.loadPreviousSession()) != nil {
+            try? store.clearPreviousSession()
+        }
         reloadMoves()
         noteLayoutAnchor()
         startClock()
+    }
+
+    func noteGameWindow(_ window: NSWindow?) {
+        gameWindow = window
     }
 
     func updateTableArea(_ area: CGSize) {
@@ -205,6 +264,16 @@ final class AppModel {
 
     func feltTitle(_ theme: FeltTheme) -> String {
         text(theme.localizationKey)
+    }
+
+    var canReturnToPreviousGame: Bool {
+        parkedSession != nil && !isReplaying
+    }
+
+    func backHelp() -> String {
+        guard let parked = parkedSession else { return text("toolbar.back") }
+        let name = StringCatalog.text("game.\(parked.gameID).name", catalogLanguage)
+        return StringCatalog.format("toolbar.backHelp", catalogLanguage, name)
     }
 
     var activeCardset: CardsetInfo? {
@@ -371,7 +440,11 @@ final class AppModel {
     func selectGame(_ id: String) {
         guard id != game.metadata.id, !isReplaying else { return }
         guard GameCatalog.metadata(id: id) != nil else { return }
-        closeDeal()
+        if parkedSession?.gameID == id {
+            returnToPreviousGame()
+            return
+        }
+        parkCurrentDeal()
         let number = profile.dealNumber(for: id)
         // A different ruleset has a different pile count. Animating that swap keeps the old
         // slot views alive for a frame and they index the new, shorter pile array.
@@ -381,6 +454,15 @@ final class AppModel {
             game = Self.make(id: id, dealNumber: number)
         }
         beginFreshDeal()
+    }
+
+    /// Restores the deal that was playing before the last switch, including its cards, undo stack, and time.
+    func returnToPreviousGame() {
+        guard canReturnToPreviousGame, let parked = parkedSession else { return }
+        closeDeal()
+        parkedSession = nil
+        try? store.clearPreviousSession()
+        restore(parked)
     }
 
     func toggleFavorite(_ id: String) {
@@ -643,6 +725,15 @@ final class AppModel {
         return lifts(frame, drag)
     }
 
+    /// Cards currently in the hand. The piles still contain them until the drop.
+    var heldCardIDs: Set<Int> {
+        guard let drag, pilesContain(drag.pile) else { return [] }
+        let cards = game.state.piles[drag.pile].cards
+        let end = min(cards.count, drag.anchorIndex + drag.count)
+        guard drag.anchorIndex >= 0, drag.anchorIndex < end else { return [] }
+        return Set(cards[drag.anchorIndex..<end].map(\.id))
+    }
+
     func isLifted(_ frame: CardFrame) -> Bool {
         if isDragged(frame) { return true }
         return settleOffsets[frame.cardID] != nil
@@ -719,7 +810,7 @@ final class AppModel {
     func placeholder(for slot: SlotFrame) -> String {
         guard pilesContain(slot.pile) else { return "" }
         let pile = game.state.piles[slot.pile]
-        guard pile.cards.isEmpty else { return "" }
+        guard DragReveal.showsEmptyOutline(pile, held: heldCardIDs) else { return "" }
         switch pile.kind {
         case .foundation:
             if let rank = game.state.baseRank { return rank.symbol }
@@ -737,11 +828,12 @@ final class AppModel {
     func badge(for slot: SlotFrame) -> String? {
         guard pilesContain(slot.pile) else { return nil }
         let pile = game.state.piles[slot.pile]
+        let count = DragReveal.restingCards(pile, held: heldCardIDs).count
         switch pile.kind {
         case .talon:
-            return pile.cards.isEmpty ? nil : "\(pile.cards.count)"
+            return count == 0 ? nil : "\(count)"
         case .waste, .reserve:
-            return pile.cards.count > 1 ? "\(pile.cards.count)" : nil
+            return count > 1 ? "\(count)" : nil
         case .foundation, .tableau, .freeCell:
             return nil
         }
@@ -795,6 +887,48 @@ final class AppModel {
         } else {
             abandonIfNeeded()
         }
+    }
+
+    /// Keeps the current deal so the player can come back to it. A deal that was already parked,
+    /// and can no longer be restored, is recorded with the usual win or abandon rule.
+    private func parkCurrentDeal() {
+        if game.state.won {
+            finishIfWon()
+        }
+        if let parked = parkedSession {
+            recordLeftBehind(parked)
+        }
+        let parked = currentSession()
+        parkedSession = parked
+        try? store.savePreviousSession(parked)
+    }
+
+    private func restore(_ session: SavedSession) {
+        guard var restored = GameCatalog.make(id: session.gameID, dealNumber: session.state.dealNumber),
+              session.apply(to: &restored) else {
+            beginFreshDeal()
+            return
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            game = restored
+        }
+        elapsed = session.elapsedSeconds
+        resultRecorded = session.resultRecorded
+        selection = nil
+        clearMotion()
+        clearHint()
+        noteLayoutAnchor()
+        dealField = String(game.state.dealNumber)
+        rulesTarget = game.metadata.id
+        reloadMoves()
+        persist()
+    }
+
+    private func recordLeftBehind(_ session: SavedSession) {
+        var session = session
+        SessionBookkeeping.recordIfNeeded(profile: &profile, session: &session, won: session.state.won)
     }
 
     private func abandonIfNeeded() {
@@ -1173,11 +1307,22 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
-                if !self.game.state.won && !self.isReplaying {
-                    self.elapsed += 1
-                    self.persist()
-                }
+                self.advanceClock()
             }
         }
+    }
+
+    /// Adds one second when the deal is still being played in the active game window.
+    func advanceClock(appActive: Bool? = nil, gameWindowIsKey: Bool? = nil) {
+        let active = appActive ?? NSApp.isActive
+        let key = gameWindowIsKey ?? (gameWindow?.isKeyWindow == true)
+        guard PlayClock.advances(
+            won: game.state.won,
+            replaying: isReplaying,
+            appActive: active,
+            gameWindowIsKey: key
+        ) else { return }
+        elapsed += 1
+        persist()
     }
 }

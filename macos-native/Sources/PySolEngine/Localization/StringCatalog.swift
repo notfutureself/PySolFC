@@ -37,6 +37,8 @@ enum InterfaceCopy {
         LocalizedLine(key: "stats.done", en: "Done", ptBR: "OK"),
         LocalizedLine(key: "toolbar.surprise", en: "Surprise Me", ptBR: "Jogo Aleatório"),
         LocalizedLine(key: "toolbar.surpriseHelp", en: "Play a random game", ptBR: "Jogar um jogo aleatório"),
+        LocalizedLine(key: "toolbar.back", en: "Back", ptBR: "Voltar"),
+        LocalizedLine(key: "toolbar.backHelp", en: "Back to %@", ptBR: "Voltar para %@"),
         LocalizedLine(key: "toolbar.newDeal", en: "New Deal", ptBR: "Nova distribuição"),
         LocalizedLine(key: "toolbar.restartDeal", en: "Restart Deal", ptBR: "Recomeçar distribuição"),
         LocalizedLine(key: "toolbar.deal", en: "Deal", ptBR: "Distribuição"),

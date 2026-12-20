@@ -142,4 +142,20 @@ import Testing
     }
     #expect(rejected)
     #expect(GameStore.applicationSupportDirectory().lastPathComponent == GameStore.folderName)
+
+    session.version = SavedSession.currentVersion
+    try store.savePreviousSession(session)
+    #expect(try store.loadPreviousSession() == session)
+    try store.clearPreviousSession()
+    #expect(try store.loadPreviousSession() == nil)
+
+    session.version = 99
+    try store.savePreviousSession(session)
+    var previousRejected = false
+    do {
+        _ = try store.loadPreviousSession()
+    } catch let error as GameStoreError {
+        previousRejected = error == .unsupportedVersion(99)
+    }
+    #expect(previousRejected)
 }

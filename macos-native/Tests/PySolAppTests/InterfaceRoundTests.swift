@@ -186,6 +186,42 @@ import PySolEngine
 }
 
 @MainActor
+@Test func longGameNamesStayClearOfTheScore() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    if let long = GameCatalog.make(id: "klondike-draw3", dealNumber: 1) {
+        model.installGame(long)
+    }
+    #expect(model.game.metadata.id == "klondike-draw3")
+    let cases: [(CGFloat, NavigationSplitViewVisibility, AppLanguage, Bool)] = [
+        (1440, .detailOnly, .en, true),
+        (1440, .all, .ptBR, false),
+        (1120, .all, .ptBR, false),
+        (1120, .detailOnly, .en, false)
+    ]
+    for (width, sidebar, language, wide) in cases {
+        model.setLanguage(language)
+        let window = try await host(model, width: width, height: 860, sidebar: sidebar)
+        var thrown: Error?
+        do {
+            let controls = probeControls(in: window)
+            let report = "frame \(window.frame) toolbar \(toolbarDump(window))\n\(describe(controls))"
+            try expectToolbar(model, controls: controls, window: window, wide: wide, sidebarOpen: sidebar == .all, report: report)
+        } catch {
+            thrown = error
+        }
+        window.contentViewController = nil
+        window.close()
+        for _ in 0..<4 {
+            await nextMainTurn()
+        }
+        if let thrown { throw thrown }
+    }
+}
+
+@MainActor
 private func expectRunOnTop(_ model: AppModel, run: [CardFrame], among cards: [CardFrame]) {
     let held = cards.filter { model.isDragged($0) }
     #expect(held.map(\.cardID).sorted() == run.map(\.cardID).sorted())
@@ -228,9 +264,7 @@ private func expectToolbar(
     #expect(beforeActions >= (wide ? 20 : 4), Comment(rawValue: "before actions \(beforeActions)\n\(report)"))
     #expect(abs(moves.frame.midY - undo.frame.midY) < 24, Comment(rawValue: "moves y \(moves.frame.midY) undo y \(undo.frame.midY)\n\(report)"))
     #expect(labelCenterIsVisible("stat.moves", in: window), Comment(rawValue: report))
-    if let title = topmost(model.gameTitle(model.game.metadata), in: controls) {
-        #expect(moves.frame.minX + 2 >= title.frame.maxX, Comment(rawValue: "moves \(moves.frame.minX) title \(title.frame.maxX)\n\(report)"))
-    }
+    try expectGameTitleClear(model, stats: stats, controls: controls, report: report)
     let rightEdge = window.contentView?.convert(window.contentView?.bounds ?? .zero, to: nil).maxX ?? window.frame.width
     let toolbarY = undo.frame.midY
     let overflow = controls.filter { $0.label == "more toolbar items" }
@@ -252,6 +286,39 @@ private func expectToolbar(
         model.text("language.portuguese")
     ]
     #expect(controls.allSatisfy { languageLabels.contains($0.label) == false }, Comment(rawValue: report))
+}
+
+/// The game name is a text field in the leading group. It stays the full string, and the score
+/// labels start after it. A second field with the same name (the old centered title) fails this too.
+@MainActor
+private func expectGameTitleClear(
+    _ model: AppModel,
+    stats: [ProbeControl],
+    controls: [ProbeControl],
+    report: String
+) throws {
+    let titleName = model.gameTitle(model.game.metadata)
+    let titles = controls.filter { control in
+        control.isField && (control.identifier == "toolbar.gameTitle" || control.label == titleName)
+    }
+    let title = try #require(titles.first { $0.identifier == "toolbar.gameTitle" }, Comment(rawValue: report))
+    #expect(titles.count == 1, Comment(rawValue: "titles \(titles.map { "\($0.identifier) \($0.frame)" })\n\(report)"))
+    #expect(title.label == titleName, Comment(rawValue: report))
+    #expect(!title.label.contains("…"), Comment(rawValue: report))
+    let font = NSFont.preferredFont(forTextStyle: .headline)
+    let textWidth = (titleName as NSString).size(withAttributes: [.font: font]).width
+    #expect(title.frame.width + 1 >= textWidth * 0.9, Comment(rawValue: "title \(title.frame.width) text \(textWidth)\n\(report)"))
+    for field in titles {
+        #expect(field.frame.width + 1 >= textWidth * 0.9, Comment(rawValue: "field \(field.identifier) \(field.frame.width) text \(textWidth)\n\(report)"))
+        for stat in stats {
+            let overlap = field.frame.intersection(stat.frame)
+            let clear = overlap.isNull || overlap.width < 1 || overlap.height < 1
+            #expect(clear, Comment(rawValue: "title \(field.frame) stat \(stat.identifier) \(stat.frame)\n\(report)"))
+        }
+    }
+    if let moves = stats.first {
+        #expect(moves.frame.minX + 1 >= title.frame.maxX, Comment(rawValue: "moves \(moves.frame.minX) title \(title.frame.maxX)\n\(report)"))
+    }
 }
 
 @MainActor
@@ -315,6 +382,7 @@ private struct ProbeControl {
     var identifier: String
     var frame: NSRect
     var isButton: Bool
+    var isField: Bool
 }
 
 @MainActor
@@ -328,7 +396,13 @@ private func probeControls(in window: NSWindow) -> [ProbeControl] {
         let identifier = view.identifier?.rawValue ?? ""
         let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("sidebar.")
         if marked || (!label.isEmpty && frame.width > 1 && frame.height > 1) {
-            found.append(ProbeControl(label: label, identifier: identifier, frame: frame, isButton: view is NSButton))
+            found.append(ProbeControl(
+                label: label,
+                identifier: identifier,
+                frame: frame,
+                isButton: view is NSButton,
+                isField: view is NSTextField
+            ))
         }
         for subview in view.subviews {
             walk(subview)
@@ -373,7 +447,7 @@ private func toolbarControls(_ window: NSWindow) -> [ProbeControl] {
         guard !item.label.isEmpty, let view = item.view else { return nil }
         let frame = view.convert(view.bounds, to: nil)
         guard frame.width > 1, frame.height > 1 else { return nil }
-        return ProbeControl(label: item.label, identifier: item.itemIdentifier.rawValue, frame: frame, isButton: true)
+        return ProbeControl(label: item.label, identifier: item.itemIdentifier.rawValue, frame: frame, isButton: true, isField: false)
     }
 }
 
