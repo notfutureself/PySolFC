@@ -276,28 +276,75 @@ enum TableTitlebarBand {
 enum SidebarTitlebarButton {
     private static var hostKey: UInt8 = 0
     private static var syncing = false
+    private static var cachedDraw: SymbolDraw?
     static let identifier = "sidebar.toggle"
+    static let symbolName = "sidebar.leading"
     /// Hit target beside the traffic lights. The glyph is drawn inside it, not scaled by the button cell.
     static let buttonSize = NSSize(width: 32, height: 24)
-    /// Visible symbol after the system image's padding is cropped. Traffic lights are about 14 points.
+    /// Visible symbol after the system image's padding is ignored. Traffic lights are about 14 points.
     static let glyphBox = NSSize(width: 17, height: 15)
 
-    /// `sidebar.leading` keeps its strokes in a corner of a much larger image. Crop to the ink, then
-    /// scale that ink into `glyphBox`, so the button matches the traffic lights instead of looking like a dot.
-    static func preparedGlyph(dark: Bool) -> NSImage {
-        let source = ToolbarIconInk.symbol(
-            named: "sidebar.leading",
-            pointSize: 26,
-            weight: .semibold,
-            enabled: true,
-            dark: dark
-        )
-        let trimmed = trimmedInk(source)
-        return scaled(trimmed, toFit: glyphBox)
+    /// Where the vector symbol sits. `sidebar.leading` keeps its strokes in a corner of a much
+    /// larger typographic image. The point size is chosen so that ink fills `glyphBox`, and the
+    /// image is the system symbol itself, not a cropped bitmap.
+    struct SymbolDraw: Equatable {
+        var pointSize: CGFloat
+        var imageSize: NSSize
+        /// Ink bounds in the image's point coordinates, origin at the bottom left.
+        var ink: CGRect
     }
 
-    private static func trimmedInk(_ image: NSImage) -> NSImage {
-        let scale: CGFloat = 2
+    static func symbol(pointSize: CGFloat) -> NSImage {
+        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+            ?? NSImage(size: NSSize(width: pointSize, height: pointSize))
+        image.isTemplate = true
+        return image
+    }
+
+    static func symbolDraw() -> SymbolDraw {
+        if let cachedDraw { return cachedDraw }
+        let referenceSize: CGFloat = 64
+        let reference = symbol(pointSize: referenceSize)
+        let referenceInk = inkBounds(of: reference)
+        let factor = min(glyphBox.width / max(referenceInk.width, 0.5), glyphBox.height / max(referenceInk.height, 0.5))
+        let pointSize = referenceSize * factor
+        let fitted = symbol(pointSize: pointSize)
+        let draw = SymbolDraw(
+            pointSize: pointSize,
+            imageSize: fitted.size,
+            ink: inkBounds(of: fitted)
+        )
+        cachedDraw = draw
+        return draw
+    }
+
+    /// Draws the system symbol into the current context. The image is a vector symbol, so the
+    /// context's backing scale is what rasterizes it.
+    static func drawSymbol(in bounds: NSRect) {
+        let placement = symbolDraw()
+        let image = symbol(pointSize: placement.pointSize)
+        let origin = CGPoint(
+            x: bounds.midX - placement.ink.midX,
+            y: bounds.midY - placement.ink.midY
+        )
+        image.isTemplate = true
+        NSColor.labelColor.set()
+        image.draw(
+            in: NSRect(origin: origin, size: image.size),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1,
+            respectFlipped: false,
+            hints: nil
+        )
+    }
+
+    /// Tight bounds of the symbol's opaque pixels, in the image's point space (origin bottom-left).
+    /// Used only to place the vector. The pixels themselves are not what the button shows.
+    private static func inkBounds(of image: NSImage) -> CGRect {
+        let scale: CGFloat = 4
         let pixelsWide = max(1, Int((image.size.width * scale).rounded(.up)))
         let pixelsHigh = max(1, Int((image.size.height * scale).rounded(.up)))
         guard image.size.width > 0.5, image.size.height > 0.5,
@@ -312,10 +359,24 @@ enum SidebarTitlebarButton {
                 colorSpaceName: .deviceRGB,
                 bytesPerRow: 0,
                 bitsPerPixel: 0
-              ) else { return image }
+              ) else {
+            return CGRect(origin: .zero, size: image.size)
+        }
+        // The rep's default size is its pixel size. Drawing the image into its point size
+        // then only covers a corner, and the ink rect is not in image coordinates.
+        rep.size = image.size
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        image.draw(in: NSRect(origin: .zero, size: image.size), from: .zero, operation: .sourceOver, fraction: 1)
+        image.isTemplate = true
+        NSColor.black.set()
+        image.draw(
+            in: NSRect(origin: .zero, size: image.size),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1,
+            respectFlipped: false,
+            hints: nil
+        )
         NSGraphicsContext.restoreGraphicsState()
         var minX = pixelsWide
         var minY = pixelsHigh
@@ -323,38 +384,23 @@ enum SidebarTitlebarButton {
         var maxY = -1
         for y in 0..<pixelsHigh {
             for x in 0..<pixelsWide {
-                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.2 else { continue }
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      color.alphaComponent > 0.2 else { continue }
                 minX = min(minX, x)
                 maxX = max(maxX, x)
                 minY = min(minY, y)
                 maxY = max(maxY, y)
             }
         }
-        guard maxX >= minX, maxY >= minY,
-              let cropped = rep.cgImage?.cropping(to: CGRect(
-                x: minX,
-                y: minY,
-                width: maxX - minX + 1,
-                height: maxY - minY + 1
-              )) else { return image }
-        let result = NSImage(cgImage: cropped, size: NSSize(
-            width: CGFloat(cropped.width) / scale,
-            height: CGFloat(cropped.height) / scale
-        ))
-        result.isTemplate = false
-        return result
-    }
-
-    private static func scaled(_ image: NSImage, toFit box: NSSize) -> NSImage {
-        guard image.size.width > 0.5, image.size.height > 0.5, box.width > 0.5, box.height > 0.5 else { return image }
-        let factor = min(box.width / image.size.width, box.height / image.size.height)
-        let size = NSSize(width: image.size.width * factor, height: image.size.height * factor)
-        let result = NSImage(size: size, flipped: false) { rect in
-            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
-            return true
+        guard maxX >= minX, maxY >= minY else {
+            return CGRect(origin: .zero, size: image.size)
         }
-        result.isTemplate = false
-        return result
+        return CGRect(
+            x: CGFloat(minX) / scale,
+            y: CGFloat(minY) / scale,
+            width: CGFloat(maxX - minX + 1) / scale,
+            height: CGFloat(maxY - minY + 1) / scale
+        )
     }
 
     static func sync(window: NSWindow, model: AppModel) {
@@ -449,14 +495,6 @@ private final class SidebarToggleButton: NSButton {
 
     override var wantsUpdateLayer: Bool { false }
 
-    var glyph: NSImage? {
-        get { glyphView.image }
-        set {
-            image = nil
-            glyphView.image = newValue
-        }
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         guard isHighlighted else { return }
         NSColor.labelColor.withAlphaComponent(0.14).setFill()
@@ -473,34 +511,28 @@ private final class SilentButtonCell: NSButtonCell {
     override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {}
 }
 
-/// Centers the sidebar symbol at the size it was rendered. Clicks pass through to the button.
+/// Draws the sidebar symbol as a vector system image. Clicks pass through to the button.
 private final class SidebarGlyphView: NSView {
-    var image: NSImage? {
-        didSet { needsDisplay = true }
-    }
-
     override var isOpaque: Bool { false }
     override var wantsUpdateLayer: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard let image, image.size.width > 0.5, image.size.height > 0.5 else { return }
-        let size = image.size
-        let rect = NSRect(
-            x: bounds.midX - size.width / 2,
-            y: bounds.midY - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            SidebarTitlebarButton.drawSymbol(in: bounds)
+        }
     }
 }
 
 @MainActor
 private final class SidebarToggleHost: NSObject {
     weak var model: AppModel?
-    private var painted: String?
 
     @objc func toggle(_ sender: NSButton) {
         model?.toggleSidebar()
@@ -514,19 +546,14 @@ private final class SidebarToggleHost: NSObject {
             button.toolTip = title
             button.setAccessibilityLabel(title)
         }
-        let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let key = "\(title)|\(dark)"
-        guard let toggle = button as? SidebarToggleButton else { return }
-        if painted != key || toggle.glyph == nil {
-            painted = key
-            toggle.glyph = SidebarTitlebarButton.preparedGlyph(dark: dark)
-        }
     }
 }
 
 /// What a request for the game window should do. Command-N deals only while that window is open.
 enum GameWindowPolicy {
     static let quitsWhenLastWindowCloses = false
+    /// One game, one window. The tab bar, the tab overview, and opening another game as a tab stay off.
+    static let allowsWindowTabbing = false
 
     enum Request: Equatable {
         case commandN
@@ -576,14 +603,75 @@ enum GameWindows {
     static let identifier = "game"
     private static var opener: (() -> Void)?
     private static var monitor: Any?
+    private static var tabbingObserver: NSObjectProtocol?
+    private static var menuObserver: NSObjectProtocol?
+
+    static let tabActions: [Selector] = [
+        #selector(NSWindow.toggleTabBar(_:)),
+        #selector(NSWindow.toggleTabOverview(_:)),
+        #selector(NSWindow.mergeAllWindows(_:)),
+        #selector(NSWindow.moveTabToNewWindow(_:)),
+        #selector(NSWindow.selectNextTab(_:)),
+        #selector(NSWindow.selectPreviousTab(_:))
+    ]
 
     static func register(open: @escaping () -> Void) {
         opener = open
     }
 
+    /// Turns off automatic tabbing for the process. Call this before the first window is shown,
+    /// or the View menu keeps Show Tab Bar and the tab overview.
+    static func disallowTabbing() {
+        NSWindow.allowsAutomaticWindowTabbing = GameWindowPolicy.allowsWindowTabbing
+        guard tabbingObserver == nil else { return }
+        tabbingObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                guard window.level == .normal, window.styleMask.contains(.titled) else { return }
+                applyTabbing(window)
+            }
+        }
+        guard menuObserver == nil else { return }
+        menuObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            nonisolated(unsafe) let menu = note.object as? NSMenu
+            MainActor.assumeIsolated {
+                guard let menu else { return }
+                removeTabCommands(from: menu)
+            }
+        }
+    }
+
+    static func applyTabbing(_ window: NSWindow) {
+        if window.tabbingMode != .disallowed {
+            window.tabbingMode = .disallowed
+        }
+    }
+
+    /// Drops Show Tab Bar, Show All Tabs, and the other tab commands. AppKit inserts them by
+    /// selector, so this does not depend on the menu language.
+    static func removeTabCommands(from menu: NSMenu) {
+        for item in menu.items.reversed() {
+            if let action = item.action, tabActions.contains(action) {
+                menu.removeItem(item)
+            } else if let submenu = item.submenu {
+                removeTabCommands(from: submenu)
+            }
+        }
+    }
+
     static func claim(_ window: NSWindow) {
         window.identifier = NSUserInterfaceItemIdentifier(identifier)
         window.isReleasedWhenClosed = false
+        disallowTabbing()
+        applyTabbing(window)
     }
 
     static var hasVisibleGameWindow: Bool {

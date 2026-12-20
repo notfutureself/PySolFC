@@ -35,7 +35,7 @@ open PySolNative.app
 
 1. `swift build -c release --arch arm64` for `PySolApp`.
 2. Packs `PySolNative.app` with `Info.plist`, `PkgInfo`, and the arm64 executable.
-3. Draws `AppIcon.icns` with CoreGraphics, then `sips` and `iconutil`.
+3. Draws `AppIcon.icns` with CoreGraphics, then `sips` and `iconutil`. The same artwork is also packed as a layered Icon Composer icon (`Assets.car`) so macOS can draw the default, dark, tinted, and clear appearances. The `.icns` remains for older systems.
 4. Checks `file` and stops if the executable is not a Mach-O 64-bit `arm64` binary, or if it contains `x86_64`.
 
 The bundle is ad-hoc signed so Finder can launch it. `PySolNative.app` is a build product and is not committed.

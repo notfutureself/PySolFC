@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import PySolEngine
@@ -59,6 +60,7 @@ import PySolEngine
 
 @Test func closingTheLastWindowDoesNotQuitAndCommandNDealsOnlyWhileItIsOpen() {
     #expect(GameWindowPolicy.quitsWhenLastWindowCloses == false)
+    #expect(GameWindowPolicy.allowsWindowTabbing == false)
     #expect(GameWindowPolicy.action(for: .commandN, gameWindowVisible: true) == .newDeal)
     #expect(GameWindowPolicy.action(for: .commandN, gameWindowVisible: false) == .reopen)
     #expect(GameWindowPolicy.action(for: .dock, gameWindowVisible: true) == .none)
@@ -66,6 +68,108 @@ import PySolEngine
     #expect(GameWindowPolicy.action(for: .showGame, gameWindowVisible: true) == .reopen)
     #expect(GameWindowPolicy.action(for: .showGame, gameWindowVisible: false) == .reopen)
 }
+
+@MainActor
+@Test func windowTabbingIsBlocked() throws {
+    #expect(GameWindowPolicy.allowsWindowTabbing == false)
+    GameWindows.disallowTabbing()
+    #expect(NSWindow.allowsAutomaticWindowTabbing == false)
+
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    window.tabbingMode = .automatic
+    GameWindows.claim(window)
+    #expect(window.tabbingMode == .disallowed)
+    #expect(window.isReleasedWhenClosed == false)
+    #expect(window.identifier?.rawValue == GameWindows.identifier)
+
+    let menu = NSMenu()
+    menu.addItem(NSMenuItem(title: "Show Tab Bar", action: #selector(NSWindow.toggleTabBar(_:)), keyEquivalent: ""))
+    menu.addItem(NSMenuItem(title: "Show All Tabs", action: #selector(NSWindow.toggleTabOverview(_:)), keyEquivalent: ""))
+    menu.addItem(NSMenuItem(title: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)), keyEquivalent: ""))
+    menu.addItem(NSMenuItem(title: "New Deal", action: nil, keyEquivalent: "n"))
+    GameWindows.removeTabCommands(from: menu)
+    #expect(menu.items.map(\.title) == ["New Deal"])
+
+}
+
+@MainActor
+@Test func sidebarSymbolIsAVectorAtTheTrafficLightSize() throws {
+    let symbol = SidebarTitlebarButton.symbol(pointSize: 32)
+    #expect(symbol.representations.contains { $0 is NSBitmapImageRep } == false)
+    let draw = SidebarTitlebarButton.symbolDraw()
+    // `sidebar.leading` draws its strokes larger than the symbol point size and inside a
+    // bigger typographic image. The point size is the one whose ink fills the 17×15 box.
+    #expect(draw.pointSize > 12)
+    #expect(draw.pointSize < 20)
+    #expect(draw.imageSize.width > draw.ink.width)
+    #expect(draw.imageSize.height > draw.ink.height)
+    #expect(draw.ink.width >= 14)
+    #expect(draw.ink.width <= 18)
+    #expect(draw.ink.height >= 12)
+    #expect(draw.ink.height <= 16)
+
+    let scale: CGFloat = 3
+    let bounds = NSRect(origin: .zero, size: SidebarTitlebarButton.buttonSize)
+    let pixelsWide = Int((bounds.width * scale).rounded(.up))
+    let pixelsHigh = Int((bounds.height * scale).rounded(.up))
+    let rep = try #require(NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelsWide,
+        pixelsHigh: pixelsHigh,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ))
+    rep.size = bounds.size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+        SidebarTitlebarButton.drawSymbol(in: bounds)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+
+    var minX = pixelsWide
+    var minY = pixelsHigh
+    var maxX = -1
+    var maxY = -1
+    var partial = 0
+    for y in 0..<pixelsHigh {
+        for x in 0..<pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let alpha = color.alphaComponent
+            if alpha > 0.08, alpha < 0.92 { partial += 1 }
+            guard alpha > 0.25 else { continue }
+            let luminance = color.redComponent + color.greenComponent + color.blueComponent
+            guard luminance < 1.6 else { continue }
+            minX = min(minX, x)
+            maxX = max(maxX, x)
+            minY = min(minY, y)
+            maxY = max(maxY, y)
+        }
+    }
+    #expect(maxX >= minX)
+    let ink = CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
+    #expect(ink.width >= 14)
+    #expect(ink.height >= 12)
+    let midX = (CGFloat(minX) + CGFloat(maxX)) / 2 / scale
+    let midY = (CGFloat(minY) + CGFloat(maxY)) / 2 / scale
+    #expect(abs(midX - bounds.midX) < 2)
+    #expect(abs(midY - bounds.midY) < 2)
+    // A vector drawn at this scale antialiases. A bitmap cropped at scale 2 and enlarged does not
+    // leave this many partial pixels across a 17-point glyph.
+    #expect(partial > 40)
+}
+
+
 
 @Test func dryOverlapKeepsACoveredCardUntilTheHoldEndsAndFadeDoesNot() {
     let now = Date(timeIntervalSinceReferenceDate: 10_000)

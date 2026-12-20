@@ -36,6 +36,8 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<string>PySolNative</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>org.pysolfc.native</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -65,7 +67,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 swiftc -target arm64-apple-macos14.0 -O "$root/scripts/draw-icon.swift" -o "$work/draw-icon"
-"$work/draw-icon" "$work/icon-1024.png"
+"$work/draw-icon" "$work/icon-1024.png" "$work/AppIcon.icon"
 
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -81,6 +83,42 @@ sips -z 512 512 "$work/icon-1024.png" --out "$iconset/icon_256x256@2x.png" >/dev
 sips -z 512 512 "$work/icon-1024.png" --out "$iconset/icon_512x512.png" >/dev/null
 cp "$work/icon-1024.png" "$iconset/icon_512x512@2x.png"
 iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" "$iconset"
+
+# Layered icon for macOS 26 and later. actool writes Assets.car (default, dark, tinted, clear)
+# and a small fallback icns. The iconutil icns above stays, because it still has the 1024 image
+# older systems use. CFBundleIconName selects the stack; CFBundleIconFile selects this icns.
+actool="/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
+if [[ ! -x "$actool" ]]; then
+    echo "actool is not at $actool, so the layered icon was not compiled. AppIcon.icns is unchanged." >&2
+    exit 1
+fi
+icon_out="$work/icon-compiled"
+mkdir -p "$icon_out"
+DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" "$actool" "$work/AppIcon.icon" \
+    --compile "$icon_out" \
+    --app-icon AppIcon \
+    --output-format human-readable-text \
+    --notices --warnings --errors \
+    --output-partial-info-plist "$icon_out/partial.plist" \
+    --include-all-app-icons \
+    --enable-on-demand-resources NO \
+    --development-region en \
+    --target-device mac \
+    --minimum-deployment-target 14.0 \
+    --platform macosx
+if [[ ! -f "$icon_out/Assets.car" ]]; then
+    echo "actool did not write Assets.car. AppIcon.icns is unchanged." >&2
+    exit 1
+fi
+cp "$icon_out/Assets.car" "$app/Contents/Resources/Assets.car"
+# Confirm the car actually holds the layered stack for light, dark, and tinted.
+assetutil="/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/usr/bin/assetutil"
+if [[ -x "$assetutil" ]]; then
+    if ! "$assetutil" --info "$app/Contents/Resources/Assets.car" | grep -q "IconImageStack"; then
+        echo "Assets.car has no icon stack. The layered icon did not compile." >&2
+        exit 1
+    fi
+fi
 
 classic_src="$root/Resources/ClassicDeck"
 classic_dst="$app/Contents/Resources/ClassicDeck"

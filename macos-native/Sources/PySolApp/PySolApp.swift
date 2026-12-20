@@ -6,6 +6,10 @@ import PySolEngine
 struct PySolNativeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        GameWindows.disallowTabbing()
+    }
+
     var body: some Scene {
         WindowGroup(id: GameWindows.sceneID) {
             ContentView(model: AppRuntime.model)
@@ -19,8 +23,16 @@ struct PySolNativeApp: App {
 /// Closing the game window leaves the app running. A Dock click, or Show Game, brings that same deal back.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        GameWindows.disallowTabbing()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        GameWindows.disallowTabbing()
         GameWindows.installKeyMonitor()
+        if let menu = NSApp.mainMenu {
+            GameWindows.removeTabCommands(from: menu)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
