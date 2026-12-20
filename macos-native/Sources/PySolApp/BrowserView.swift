@@ -146,9 +146,7 @@ private struct SidebarCommands: View {
                 Label(model.text("toolbar.surprise"), systemImage: "dice")
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .frame(maxWidth: .infinity)
+            .sidebarButtonChrome(prominent: true)
             .background(FrameMarker(name: "sidebar.surprise"))
             .disabled(model.isReplaying)
             .help(model.text("toolbar.surpriseHelp"))
@@ -162,15 +160,50 @@ private struct SidebarCommands: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .frame(maxWidth: .infinity)
+            .sidebarButtonChrome(prominent: false)
             .background(FrameMarker(name: "sidebar.favorites"))
             .accessibilityAddTraits(model.favoritesOnly ? .isSelected : [])
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)
         .padding(.bottom, 6)
+    }
+}
+
+/// The large rounded sidebar button. Actions use the blue prominent style.
+/// Choosers and the favorites filter use the same size and shape without the blue fill.
+extension View {
+    @ViewBuilder
+    func sidebarButtonChrome(prominent: Bool) -> some View {
+        if prominent {
+            // The sidebar column washes out the system prominent bezel, so the fill is drawn here.
+            self
+                .buttonStyle(SidebarActionButtonStyle())
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The blue action button. Same capsule and height family as the bordered choosers.
+private struct SidebarActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? Color.white : Color(nsColor: .disabledControlTextColor))
+            .frame(maxWidth: .infinity, minHeight: 20)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(isEnabled ? Color.accentColor : Color(nsColor: .quaternarySystemFill))
+            }
+            .opacity(configuration.isPressed ? 0.84 : 1)
     }
 }
 
@@ -257,6 +290,7 @@ private struct CurrentGamePage: View {
                 }
             }
             .padding(.horizontal, 10)
+            .padding(.top, 4)
             .padding(.bottom, 12)
         }
     }
@@ -267,15 +301,16 @@ private struct SettingsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                LanguagePicker(model: model)
-                CardsetPicker(model: model)
-                TablePicker(model: model)
-                SoundPicker(model: model)
-                HintModePicker(model: model)
-                MotionPicker(model: model)
+            VStack(alignment: .leading, spacing: 8) {
+                LanguagePicker(model: model, inSidebar: true)
+                CardsetPicker(model: model, inSidebar: true)
+                TablePicker(model: model, inSidebar: true)
+                SoundPicker(model: model, inSidebar: true)
+                HintModePicker(model: model, inSidebar: true)
+                MotionPicker(model: model, inSidebar: true)
             }
             .padding(.horizontal, 10)
+            .padding(.top, 4)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -366,9 +401,8 @@ private struct DealStepControl: NSViewRepresentable {
     }
 }
 
-/// Enabled actions use the label color, which is black on a light sidebar.
-/// Gray is reserved for a control that cannot be used right now.
-/// An AppKit button so the title and its ink are the control itself, not a SwiftUI overlay.
+/// A current-game command. It uses the same large blue button as Surprise Me.
+/// A command that cannot be used stays on screen and draws disabled.
 private struct TextCommand: View {
     var title: String
     var enabled: Bool = true
@@ -376,81 +410,20 @@ private struct TextCommand: View {
     var action: @MainActor () -> Void
 
     var body: some View {
-        CommandButton(title: title, enabled: enabled, marker: marker, action: action)
-            .disabled(!enabled)
-    }
-}
-
-private struct CommandButton: NSViewRepresentable {
-    var title: String
-    var enabled: Bool = true
-    var marker: String?
-    var action: @MainActor () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(action: action)
-    }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton()
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.press(_:))
-        button.bezelStyle = .rounded
-        button.setButtonType(.momentaryPushIn)
-        button.alignment = .left
-        button.lineBreakMode = .byWordWrapping
-        button.font = .systemFont(ofSize: NSFont.systemFontSize)
-        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        (button.cell as? NSButtonCell)?.wraps = true
-        context.coordinator.apply(title: title, enabled: enabled, marker: marker, to: button)
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.action = action
-        context.coordinator.apply(title: title, enabled: enabled, marker: marker, to: button)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        let width = proposal.width ?? nsView.intrinsicContentSize.width
-        let fitting = nsView.sizeThatFits(NSSize(width: max(width, 40), height: 80))
-        return CGSize(width: width, height: max(28, fitting.height))
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var action: @MainActor () -> Void
-
-        init(action: @escaping @MainActor () -> Void) {
-            self.action = action
+        Button(action: action) {
+            Text(title)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .center)
         }
-
-        @objc func press(_ sender: NSButton) {
-            MainActor.assumeIsolated {
-                action()
-            }
-        }
-
-        func apply(title: String, enabled: Bool, marker: String?, to button: NSButton) {
+        .sidebarButtonChrome(prominent: true)
+        .disabled(!enabled)
+        .help(title)
+        .accessibilityLabel(title)
+        .background {
             if let marker {
-                button.identifier = NSUserInterfaceItemIdentifier(marker)
+                FrameMarker(name: marker)
             }
-            button.isEnabled = enabled
-            let color: NSColor = enabled ? .labelColor : .disabledControlTextColor
-            let style = NSMutableParagraphStyle()
-            style.alignment = .left
-            style.lineBreakMode = .byWordWrapping
-            button.attributedTitle = NSAttributedString(
-                string: title,
-                attributes: [
-                    .foregroundColor: color,
-                    .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-                    .paragraphStyle: style
-                ]
-            )
-            button.contentTintColor = color
-            button.toolTip = title
         }
     }
 }
@@ -514,6 +487,14 @@ struct RulesPopover: View {
             Text(model.text("rules.sameDeal"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            HStack {
+                Spacer(minLength: 0)
+                Button(model.text("stats.done")) { model.showRules = false }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("rules.done.button")
+                    .accessibilityLabel(model.text("stats.done"))
+                    .background(FrameMarker(name: "rules.done"))
+            }
         }
         .padding(16)
         .frame(width: 340)

@@ -76,6 +76,7 @@ enum InterfaceCopy {
         LocalizedLine(key: "settings.tiles", en: "Table tiles", ptBR: "Ladrilhos da mesa"),
         LocalizedLine(key: "settings.soundOn", en: "Sound on", ptBR: "Som ligado"),
         LocalizedLine(key: "settings.soundOff", en: "Sound off", ptBR: "Som desligado"),
+        LocalizedLine(key: "settings.automaticHints", en: "Automatic hints", ptBR: "Dicas automáticas"),
         LocalizedLine(key: "settings.automaticHintsOn", en: "Automatic hints on", ptBR: "Dicas automáticas ligadas"),
         LocalizedLine(key: "settings.automaticHintsOff", en: "Automatic hints off", ptBR: "Dicas automáticas desligadas"),
         LocalizedLine(key: "settings.automaticHintsHelp", en: "Outline a legal place while a card is selected", ptBR: "Marcar um destino válido enquanto uma carta está selecionada"),

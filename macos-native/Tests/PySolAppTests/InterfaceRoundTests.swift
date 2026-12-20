@@ -204,17 +204,22 @@ import PySolEngine
         window.layoutIfNeeded()
         await nextMainTurn()
     }
-    let report = toolbarDump(window) + "\n" + describe(probeControls(in: window))
-    let hint = try #require(findButton(model.text("toolbar.hint"), in: window), Comment(rawValue: report))
-    let undo = try #require(findButton(model.text("toolbar.undo"), in: window), Comment(rawValue: report))
-    let redo = try #require(findButton(model.text("toolbar.redo"), in: window), Comment(rawValue: report))
-    #expect(hint.isEnabled)
-    #expect(undo.isEnabled == false)
-    #expect(redo.isEnabled == false)
-    let hintInk = try #require(buttonInk(hint), Comment(rawValue: report))
-    let undoInk = try #require(buttonInk(undo), Comment(rawValue: report))
-    #expect(hintInk < 0.35, Comment(rawValue: "hint ink \(hintInk)\n\(report)"))
-    #expect(hintInk < undoInk, Comment(rawValue: "hint \(hintInk) undo \(undoInk)\n\(report)"))
+    let controls = probeControls(in: window)
+    let report = toolbarDump(window) + "\n" + describe(controls)
+    let hintBox = try #require(marker("sidebar.hint", fallback: model.text("toolbar.hint"), in: controls, window: window), Comment(rawValue: report))
+    let undoBox = try #require(marker("sidebar.undo", fallback: model.text("toolbar.undo"), in: controls, window: window), Comment(rawValue: report))
+    let redoBox = try #require(marker("sidebar.redo", fallback: model.text("toolbar.redo"), in: controls, window: window), Comment(rawValue: report))
+    let action = try #require(buttonChromeSample(prominent: true, enabled: true))
+    let chooser = try #require(buttonChromeSample(prominent: false, enabled: true))
+    // The same chrome Surprise Me uses. A command is the accent button. A chooser is the bordered button, not the blue fill.
+    #expect(action.chroma > chooser.chroma + 0.08, Comment(rawValue: "action \(action) chooser \(chooser)"))
+    if accentIsBlue() {
+        #expect(action.blueShare > 0.2, Comment(rawValue: "action \(action)"))
+    }
+    #expect(hintBox.frame.height >= 26, Comment(rawValue: "hint frame \(hintBox.frame)\n\(report)"))
+    #expect(abs(hintBox.frame.width - undoBox.frame.width) < 8, Comment(rawValue: report))
+    #expect(abs(hintBox.frame.height - undoBox.frame.height) < 8, Comment(rawValue: report))
+    #expect(abs(hintBox.frame.height - redoBox.frame.height) < 8, Comment(rawValue: report))
 
     let previous = try #require(findButton(model.text("deal.previous"), in: window), Comment(rawValue: report))
     let next = try #require(findButton(model.text("deal.next"), in: window), Comment(rawValue: report))
@@ -240,6 +245,187 @@ import PySolEngine
     let forwardInk = try #require(buttonInk(forward), Comment(rawValue: atFloor))
     #expect(forwardInk < 0.35, Comment(rawValue: "next ink \(forwardInk)\n\(atFloor)"))
     #expect(forwardInk < heldInk, Comment(rawValue: "next \(forwardInk) previous \(heldInk)\n\(atFloor)"))
+    #expect(held.frame.height < hintBox.frame.height, Comment(rawValue: "deal step \(held.frame) hint \(hintBox.frame)\n\(atFloor)"))
+
+    model.sidebarPage = .games
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    let games = probeControls(in: window)
+    let gamesReport = describe(games)
+    let surprise = try #require(marker("sidebar.surprise", fallback: model.text("toolbar.surprise"), in: games, window: window), Comment(rawValue: gamesReport))
+    let favorites = try #require(marker("sidebar.favorites", fallback: model.text("browser.favorites"), in: games, window: window), Comment(rawValue: gamesReport))
+    #expect(abs(surprise.frame.height - hintBox.frame.height) < 8, Comment(rawValue: "surprise \(surprise.frame) hint \(hintBox.frame)\n\(gamesReport)"))
+    #expect(abs(surprise.frame.width - hintBox.frame.width) < 12, Comment(rawValue: gamesReport))
+    #expect(abs(favorites.frame.height - hintBox.frame.height) < 8, Comment(rawValue: gamesReport))
+}
+
+@MainActor
+@Test func settingsSwitchesKeepSoundAndAutomaticHints() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    #expect(model.profile.soundEnabled)
+    #expect(model.profile.automaticHints)
+    model.setLanguage(.en)
+    model.sidebarPage = .settings
+    let window = try await host(model, width: 1440, height: 860, sidebar: .all)
+    defer {
+        window.contentViewController = nil
+        window.close()
+    }
+    let report = describe(probeControls(in: window))
+    let sound = try #require(findSwitch(marker: "sidebar.sound", in: window), Comment(rawValue: report))
+    let hints = try #require(findSwitch(marker: "sidebar.automaticHints", in: window), Comment(rawValue: report))
+    #expect(sound.state == .on)
+    #expect(hints.state == .on)
+    #expect(findButton(model.text("settings.soundOn"), in: window) == nil)
+    #expect(findButton(model.text("settings.automaticHintsOn"), in: window) == nil)
+    let fresh = probeControls(in: window)
+    let soundRow = try #require(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: fresh, window: window), Comment(rawValue: report))
+    let language = try #require(marker("sidebar.language", fallback: model.text("language.menu"), in: fresh, window: window), Comment(rawValue: report))
+    #expect(abs(soundRow.frame.width - language.frame.width) < 16, Comment(rawValue: "sound \(soundRow.frame) language \(language.frame)\n\(report)"))
+    #expect(abs(soundRow.frame.height - language.frame.height) < 8, Comment(rawValue: report))
+    #expect(language.frame.height >= 26, Comment(rawValue: report))
+    let hintsRow = try #require(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: fresh, window: window), Comment(rawValue: report))
+    let soundFrame = sound.convert(sound.bounds, to: nil)
+    let hintsFrame = hints.convert(hints.bounds, to: nil)
+    #expect(soundFrame.midX > soundRow.frame.midX, Comment(rawValue: "switch \(soundFrame) row \(soundRow.frame)"))
+    #expect(hintsFrame.midX > hintsRow.frame.midX, Comment(rawValue: "switch \(hintsFrame) row \(hintsRow.frame)"))
+
+    sound.performClick(nil)
+    for _ in 0..<4 { await nextMainTurn() }
+    #expect(model.profile.soundEnabled == false)
+    #expect(try GameStore(directory: directory).loadProfile().soundEnabled == false)
+    #expect(sound.state == .off)
+    #expect(model.profile.automaticHints)
+
+    hints.performClick(nil)
+    for _ in 0..<4 { await nextMainTurn() }
+    #expect(model.profile.automaticHints == false)
+    #expect(try GameStore(directory: directory).loadProfile().automaticHints == false)
+    #expect(try GameStore(directory: directory).loadProfile().soundEnabled == false)
+
+    sound.performClick(nil)
+    hints.performClick(nil)
+    for _ in 0..<4 { await nextMainTurn() }
+    let saved = try GameStore(directory: directory).loadProfile()
+    #expect(saved.soundEnabled)
+    #expect(saved.automaticHints)
+    #expect(sound.state == .on)
+    #expect(hints.state == .on)
+
+    model.setLanguage(.ptBR)
+    for _ in 0..<4 { await nextMainTurn() }
+    #expect(model.text("settings.automaticHints") == "Dicas automáticas")
+    #expect(model.text("toolbar.sound") == "Som")
+    #expect(model.text("stats.done") == "OK")
+    #expect(findButton(model.text("settings.soundOn"), in: window) == nil)
+    #expect(findButton(model.text("settings.soundOff"), in: window) == nil)
+    #expect(findButton(model.text("settings.automaticHintsOn"), in: window) == nil)
+    #expect(findButton(model.text("settings.automaticHintsOff"), in: window) == nil)
+    let translated = probeControls(in: window)
+    #expect(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: translated, window: window) != nil)
+    #expect(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: translated, window: window) != nil)
+    #expect(try GameStore(directory: directory).loadProfile().soundEnabled)
+    #expect(try GameStore(directory: directory).loadProfile().automaticHints)
+}
+
+@MainActor
+@Test func hintMessageIsMilkyLargeAndCentered() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    #expect(TableStatusChrome.fontSize >= 20)
+    #expect(TableStatusChrome.fillOpacity >= 0.9)
+    #expect(TableStatusChrome.fillOpacity > 0.28)
+    #expect(TableStatusChrome.alignment == .center)
+    #expect(AppModel.standardStatusLifetime == 6)
+    let onFelt = contrast(
+        foreground: (TableStatusChrome.textRed, TableStatusChrome.textGreen, TableStatusChrome.textBlue),
+        background: composite(
+            fill: (TableStatusChrome.fillRed, TableStatusChrome.fillGreen, TableStatusChrome.fillBlue),
+            opacity: TableStatusChrome.fillOpacity,
+            over: (0.04, 0.33, 0.22)
+        )
+    )
+    let onCard = contrast(
+        foreground: (TableStatusChrome.textRed, TableStatusChrome.textGreen, TableStatusChrome.textBlue),
+        background: composite(
+            fill: (TableStatusChrome.fillRed, TableStatusChrome.fillGreen, TableStatusChrome.fillBlue),
+            opacity: TableStatusChrome.fillOpacity,
+            over: (1, 1, 1)
+        )
+    )
+    #expect(onFelt > 7)
+    #expect(onCard > 7)
+
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.statusLifetime = 600
+    model.sidebarPage = .current
+    model.showHint()
+    let note = try #require(model.statusNote)
+    let window = try await host(model, width: 1440, height: 860, sidebar: .all)
+    defer {
+        window.contentViewController = nil
+        window.close()
+    }
+    window.appearance = NSAppearance(named: .darkAqua)
+    for _ in 0..<3 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    let controls = probeControls(in: window)
+    let report = describe(controls)
+    let status = try #require(marker("table.status", fallback: note, in: controls, window: window), Comment(rawValue: report))
+    let content = try #require(window.contentView)
+    let bounds = content.convert(content.bounds, to: nil)
+    let centerDistance = abs(status.frame.midY - bounds.midY)
+    #expect(centerDistance < bounds.height * 0.2, Comment(rawValue: "status \(status.frame) bounds \(bounds)\n\(report)"))
+    #expect(bounds.maxY - status.frame.midY > 140, Comment(rawValue: "status \(status.frame) bounds \(bounds)\n\(report)"))
+    if let tabs = marker("sidebar.tabs", fallback: model.text("sidebar.games"), in: controls, window: window) {
+        #expect(status.frame.midX > tabs.frame.maxX, Comment(rawValue: "status \(status.frame) tabs \(tabs.frame)\n\(report)"))
+        let detailMid = (tabs.frame.maxX + bounds.maxX) / 2
+        #expect(abs(status.frame.midX - detailMid) < 100, Comment(rawValue: "status \(status.frame) detail mid \(detailMid)\n\(report)"))
+    }
+    let plate = try #require(await renderedPlate(of: note, appearance: .darkAqua), Comment(rawValue: report))
+    #expect(plate.lightFraction > 0.45, Comment(rawValue: "dark appearance plate \(plate)"))
+    #expect(plate.darkFraction > 0.01, Comment(rawValue: "dark appearance plate \(plate)"))
+    let lightPlate = try #require(await renderedPlate(of: note, appearance: .aqua))
+    #expect(lightPlate.lightFraction > 0.45)
+    #expect(lightPlate.darkFraction > 0.01)
+
+    model.setLanguage(.en)
+    model.showRules = true
+    let rulesHost = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 420),
+        styleMask: [.titled, .closable],
+        backing: .buffered,
+        defer: false
+    )
+    rulesHost.isReleasedWhenClosed = false
+    rulesHost.alphaValue = 0
+    rulesHost.contentViewController = NSHostingController(
+        rootView: RulesPopover(model: model, meta: model.rulesMetadata)
+    )
+    rulesHost.orderFrontRegardless()
+    for _ in 0..<4 {
+        rulesHost.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    let rulesReport = describe(probeControls(in: rulesHost))
+    let doneBox = try #require(marker("rules.done", fallback: "Done", in: probeControls(in: rulesHost), window: rulesHost), Comment(rawValue: rulesReport))
+    #expect(doneBox.frame.width > 40, Comment(rawValue: rulesReport))
+    #expect(doneBox.frame.height >= 20, Comment(rawValue: rulesReport))
+    #expect(model.text("stats.done") == "Done")
+    let doneChrome = try #require(buttonChromeSample(prominent: true, enabled: true))
+    #expect(doneChrome.chroma > 0.08, Comment(rawValue: "done \(doneChrome)"))
+    model.setLanguage(.ptBR)
+    #expect(model.text("stats.done") == "OK")
+    rulesHost.contentViewController = nil
+    rulesHost.close()
 }
 
 @MainActor
@@ -537,7 +723,7 @@ private func probeControls(in window: NSWindow) -> [ProbeControl] {
         let frame = view.convert(view.bounds, to: nil)
         let label = controlLabel(view)
         let identifier = view.identifier?.rawValue ?? ""
-        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("card.")
+        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("card.") || identifier.hasPrefix("table.") || identifier.hasPrefix("rules.")
         if marked || (!label.isEmpty && frame.width > 1 && frame.height > 1) {
             found.append(ProbeControl(
                 label: label,
@@ -620,6 +806,188 @@ private func findButton(_ title: String, in window: NSWindow) -> NSButton? {
     }
     if let content = window.contentView { walk(content) }
     return found
+}
+
+private struct ChromeSample: CustomStringConvertible {
+    var chroma: CGFloat
+    var blueShare: CGFloat
+    var red: CGFloat
+    var green: CGFloat
+    var blue: CGFloat
+
+    var description: String {
+        String(format: "chroma=%.2f blue=%.2f rgb=%.2f,%.2f,%.2f", chroma, blueShare, red, green, blue)
+    }
+}
+
+/// The sidebar button chrome, drawn on its own so the accent fill can be measured.
+/// A window snapshot does not include SwiftUI bezels.
+@MainActor
+private func buttonChromeSample(prominent: Bool, enabled: Bool) -> ChromeSample? {
+    let renderer = ImageRenderer(
+        content: Button("Sample") {}
+            .sidebarButtonChrome(prominent: prominent)
+            .disabled(!enabled)
+            .frame(width: 220)
+            .padding(8)
+    )
+    renderer.scale = 2
+    renderer.proposedSize = ProposedViewSize(width: 236, height: 64)
+    guard let image = renderer.cgImage else { return nil }
+    let rep = NSBitmapImageRep(cgImage: image)
+    var chroma = 0.0
+    var red = 0.0
+    var green = 0.0
+    var blue = 0.0
+    var accent = 0
+    var counted = 0
+    for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            guard color.alphaComponent > 0.15 else { continue }
+            counted += 1
+            red += color.redComponent
+            green += color.greenComponent
+            blue += color.blueComponent
+            let high = max(color.redComponent, color.greenComponent, color.blueComponent)
+            let low = min(color.redComponent, color.greenComponent, color.blueComponent)
+            chroma += high - low
+            if color.blueComponent > color.redComponent + 0.08, color.blueComponent > color.greenComponent, color.blueComponent > 0.32 {
+                accent += 1
+            }
+        }
+    }
+    guard counted > 8 else { return nil }
+    let count = CGFloat(counted)
+    return ChromeSample(
+        chroma: chroma / count,
+        blueShare: CGFloat(accent) / count,
+        red: red / count,
+        green: green / count,
+        blue: blue / count
+    )
+}
+
+@MainActor
+private func accentIsBlue() -> Bool {
+    var color: NSColor?
+    NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+        color = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+    }
+    guard let color else { return false }
+    return color.blueComponent > color.redComponent + 0.05 && color.blueComponent > color.greenComponent
+}
+
+@MainActor
+private func findSwitch(marker: String, in window: NSWindow) -> NSSwitch? {
+    guard let content = window.contentView else { return nil }
+    var marked: NSView?
+    var switches: [NSSwitch] = []
+    func walk(_ view: NSView) {
+        if marked == nil, view.identifier?.rawValue == marker {
+            marked = view
+        }
+        if let toggle = view as? NSSwitch {
+            switches.append(toggle)
+        }
+        for subview in view.subviews { walk(subview) }
+    }
+    walk(content)
+    guard let marked else { return nil }
+    let row = marked.convert(marked.bounds, to: nil)
+    return switches.min { lhs, rhs in
+        let left = lhs.convert(lhs.bounds, to: nil)
+        let right = rhs.convert(rhs.bounds, to: nil)
+        let leftDistance = abs(left.midY - row.midY) + (row.intersects(left) ? 0 : 10_000)
+        let rightDistance = abs(right.midY - row.midY) + (row.intersects(right) ? 0 : 10_000)
+        return leftDistance < rightDistance
+    }
+}
+
+private struct PlateReading {
+    var lightFraction: CGFloat
+    var darkFraction: CGFloat
+}
+
+@MainActor
+private func renderedPlate(of text: String, appearance: NSAppearance.Name) async -> PlateReading? {
+    let host = NSHostingView(
+        rootView: TableStatusMessage(text: text)
+            .frame(width: 520, height: 180)
+    )
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 520, height: 180),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.appearance = NSAppearance(named: appearance)
+    window.contentView = host
+    window.orderFrontRegardless()
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        host.layoutSubtreeIfNeeded()
+        await nextMainTurn()
+    }
+    let bounds = host.bounds
+    guard bounds.width > 1, let rep = host.bitmapImageRepForCachingDisplay(in: bounds) else {
+        window.contentView = nil
+        window.close()
+        return nil
+    }
+    host.cacheDisplay(in: bounds, to: rep)
+    var light = 0
+    var dark = 0
+    var counted = 0
+    for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            guard color.alphaComponent > 0.55 else { continue }
+            counted += 1
+            let luma = (color.redComponent + color.greenComponent + color.blueComponent) / 3
+            if luma > 0.75 { light += 1 }
+            if luma < 0.30 { dark += 1 }
+        }
+    }
+    window.contentView = nil
+    window.close()
+    guard counted > 40 else { return nil }
+    return PlateReading(
+        lightFraction: CGFloat(light) / CGFloat(counted),
+        darkFraction: CGFloat(dark) / CGFloat(counted)
+    )
+}
+
+private func composite(
+    fill: (CGFloat, CGFloat, CGFloat),
+    opacity: CGFloat,
+    over background: (CGFloat, CGFloat, CGFloat)
+) -> (CGFloat, CGFloat, CGFloat) {
+    let mix = { (front: CGFloat, back: CGFloat) -> CGFloat in
+        front * opacity + back * (1 - opacity)
+    }
+    return (mix(fill.0, background.0), mix(fill.1, background.1), mix(fill.2, background.2))
+}
+
+private func contrast(
+    foreground: (CGFloat, CGFloat, CGFloat),
+    background: (CGFloat, CGFloat, CGFloat)
+) -> CGFloat {
+    func channel(_ value: CGFloat) -> CGFloat {
+        let adjusted = Double(value)
+        let linear = adjusted <= 0.04045
+            ? adjusted / 12.92
+            : pow((adjusted + 0.055) / 1.055, 2.4)
+        return CGFloat(linear)
+    }
+    func luminance(_ rgb: (CGFloat, CGFloat, CGFloat)) -> CGFloat {
+        0.2126 * channel(rgb.0) + 0.7152 * channel(rgb.1) + 0.0722 * channel(rgb.2)
+    }
+    let lighter = max(luminance(foreground), luminance(background))
+    let darker = min(luminance(foreground), luminance(background))
+    return (lighter + 0.05) / (darker + 0.05)
 }
 
 /// Brightness of the button's title ink. Lower is darker. Catalog colors resolve in the button's appearance.

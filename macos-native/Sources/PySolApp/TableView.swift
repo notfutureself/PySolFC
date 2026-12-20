@@ -38,27 +38,19 @@ struct TableScreen: View {
                     )
                 }
             }
+            if model.sidebarIsHidden {
+                FloatingStats(model: model)
+            }
             Group {
                 if let note = model.statusNote {
-                    VStack {
-                        Text(note)
-                            .font(.callout)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.black.opacity(0.28), in: Capsule())
-                            .padding(.top, 8)
-                        Spacer()
-                    }
-                    .transition(.opacity)
+                    TableStatusMessage(text: note)
+                        .padding(28)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: TableStatusChrome.alignment)
+                        .transition(.opacity)
                 }
             }
             .animation(TableMotion.fade, value: model.statusNote)
             .allowsHitTesting(false)
-            if model.sidebarIsHidden {
-                FloatingStats(model: model)
-            }
             Group {
                 if model.game.state.won {
                     WinOverlay(model: model)
@@ -935,6 +927,7 @@ struct FeltBackground: View {
 
 struct CardsetPicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
         Menu {
@@ -964,14 +957,16 @@ struct CardsetPicker: View {
                 }
             }
         } label: {
-            SettingsLabel(title: model.text("toolbar.cardset"))
+            SidebarMenuLabel(title: model.text("toolbar.cardset"), inSidebar: inSidebar)
         }
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.cardset"))
         .help(model.text("toolbar.cardset"))
     }
 }
 
 struct TablePicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
         Menu {
@@ -996,40 +991,62 @@ struct TablePicker: View {
                 }
             }
         } label: {
-            SettingsLabel(title: model.text("toolbar.table"))
+            SidebarMenuLabel(title: model.text("toolbar.table"), inSidebar: inSidebar)
         }
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.table"))
         .help(model.text("toolbar.table"))
     }
 }
 
 struct SoundPicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
-        Button {
-            model.setSoundEnabled(!model.profile.soundEnabled)
-        } label: {
-            SettingsLabel(title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"))
+        if inSidebar {
+            SettingsSwitchRow(
+                title: model.text("toolbar.sound"),
+                help: model.text("toolbar.sound"),
+                isOn: model.profile.soundEnabled,
+                marker: "sidebar.sound"
+            ) { model.setSoundEnabled($0) }
+        } else {
+            Button {
+                model.setSoundEnabled(!model.profile.soundEnabled)
+            } label: {
+                SettingsLabel(title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"))
+            }
+            .help(model.text("toolbar.sound"))
         }
-        .help(model.text("toolbar.sound"))
     }
 }
 
 struct HintModePicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
-        Button {
-            model.setAutomaticHints(!model.profile.automaticHints)
-        } label: {
-            SettingsLabel(title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"))
+        if inSidebar {
+            SettingsSwitchRow(
+                title: model.text("settings.automaticHints"),
+                help: model.text("settings.automaticHintsHelp"),
+                isOn: model.profile.automaticHints,
+                marker: "sidebar.automaticHints"
+            ) { model.setAutomaticHints($0) }
+        } else {
+            Button {
+                model.setAutomaticHints(!model.profile.automaticHints)
+            } label: {
+                SettingsLabel(title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"))
+            }
+            .help(model.text("settings.automaticHintsHelp"))
         }
-        .help(model.text("settings.automaticHintsHelp"))
     }
 }
 
 struct MotionPicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
         Menu {
@@ -1041,14 +1058,16 @@ struct MotionPicker: View {
                 }
             }
         } label: {
-            SettingsLabel(title: model.text("settings.motion"))
+            SidebarMenuLabel(title: model.text("settings.motion"), inSidebar: inSidebar)
         }
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.motion"))
         .help(model.text("settings.motionHelp"))
     }
 }
 
 struct LanguagePicker: View {
     @Bindable var model: AppModel
+    var inSidebar: Bool = false
 
     var body: some View {
         Menu {
@@ -1060,8 +1079,151 @@ struct LanguagePicker: View {
                 }
             }
         } label: {
-            SettingsLabel(title: model.text("language.menu"))
+            SidebarMenuLabel(title: model.text("language.menu"), inSidebar: inSidebar)
         }
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.language"))
+    }
+}
+
+/// The name of a setting on the left, and the system I/O switch on the right.
+struct SettingsSwitchRow: View {
+    var title: String
+    var help: String
+    var isOn: Bool
+    var marker: String
+    var set: @MainActor (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(
+                title,
+                isOn: Binding(
+                    get: { isOn },
+                    set: { value in
+                        MainActor.assumeIsolated {
+                            set(value)
+                        }
+                    }
+                )
+            )
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .controlSize(.large)
+            .accessibilityLabel(title)
+        }
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .center)
+        .padding(.horizontal, 12)
+        .help(help)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(marker)
+        .background(FrameMarker(name: marker))
+    }
+}
+
+/// A chooser keeps its menu. In the sidebar the title sits in the same capsule as the other buttons.
+/// The fill is drawn behind the menu, because a borderless menu does not paint a background on its label.
+private struct SidebarMenuLabel: View {
+    var title: String
+    var inSidebar: Bool
+
+    var body: some View {
+        if inSidebar {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(2)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            }
+            .foregroundStyle(Color(nsColor: .labelColor))
+            .frame(maxWidth: .infinity, minHeight: 20)
+        } else {
+            SettingsLabel(title: title)
+        }
+    }
+}
+
+private struct SidebarMenuChrome: ViewModifier {
+    var inSidebar: Bool
+    var marker: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if inSidebar {
+            content
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background {
+                    Capsule(style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                }
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.14), lineWidth: 1)
+                }
+                .background(FrameMarker(name: marker))
+        } else {
+            content
+        }
+    }
+}
+
+/// A written table message. Milky and large, centered, so it can be read over the felt and the cards.
+enum TableStatusChrome {
+    /// A callout is 16 points. The message is larger than that.
+    static let fontSize: CGFloat = 22
+    /// The previous plate was black at 28% opacity.
+    static let fillOpacity: CGFloat = 1
+    static let fillRed: CGFloat = 0.98
+    static let fillGreen: CGFloat = 0.98
+    static let fillBlue: CGFloat = 0.96
+    static let textRed: CGFloat = 0.07
+    static let textGreen: CGFloat = 0.08
+    static let textBlue: CGFloat = 0.10
+    static let cornerRadius: CGFloat = 18
+    static let maxTextWidth: CGFloat = 460
+    static let alignment: Alignment = .center
+
+    static var fill: Color {
+        Color(red: fillRed, green: fillGreen, blue: fillBlue)
+    }
+
+    static var foreground: Color {
+        Color(red: textRed, green: textGreen, blue: textBlue)
+    }
+}
+
+struct TableStatusMessage: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: TableStatusChrome.fontSize, weight: .semibold))
+            .foregroundStyle(TableStatusChrome.foreground)
+            .multilineTextAlignment(.center)
+            .lineSpacing(2)
+            .lineLimit(4)
+            .frame(maxWidth: TableStatusChrome.maxTextWidth)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+            .background {
+                RoundedRectangle(cornerRadius: TableStatusChrome.cornerRadius, style: .continuous)
+                    .fill(TableStatusChrome.fill.opacity(TableStatusChrome.fillOpacity))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: TableStatusChrome.cornerRadius, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.16), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.34), radius: 18, y: 6)
+            .environment(\.colorScheme, .light)
+            .background(FrameMarker(name: "table.status"))
     }
 }
 
