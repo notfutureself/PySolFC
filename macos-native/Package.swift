@@ -34,6 +34,14 @@ let package = Package(
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
+        ),
+        .testTarget(
+            name: "PySolAppTests",
+            dependencies: ["PySolApp"],
+            path: "Tests/PySolAppTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
         )
     ]
 )

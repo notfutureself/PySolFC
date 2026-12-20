@@ -7,14 +7,20 @@ struct TableScreen: View {
 
     var body: some View {
         ZStack {
-            ScrollView([.horizontal, .vertical]) {
-                // Identity follows the ruleset so a switch never diffs the previous game's slots.
-                TableCanvas(model: model)
-                    .id(model.game.metadata.id)
-                    .coordinateSpace(name: "table")
-            }
-            .background {
-                FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+            GeometryReader { proxy in
+                let area = proxy.size
+                ScrollView([.horizontal, .vertical]) {
+                    // Identity follows the ruleset so a switch never diffs the previous game's slots.
+                    TableCanvas(model: model, area: area)
+                        .id(model.game.metadata.id)
+                        .coordinateSpace(name: "table")
+                }
+                .background {
+                    FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+                }
+                .onChange(of: area, initial: true) { _, newValue in
+                    model.updateTableArea(newValue)
+                }
             }
             if let note = model.statusNote {
                 VStack {
@@ -137,19 +143,26 @@ private struct TableToolbar: ToolbarContent {
 
 private struct TableCanvas: View {
     var model: AppModel
+    var area: CGSize
 
     var body: some View {
         // One snapshot: slot indices and the pile array come from the same game value.
         let game = model.game
         let piles = game.state.piles
-        let geometry = TableGeometry.build(game: game)
+        let usable = resolvedArea
+        let geometry = model.layout(in: usable)
+        let metrics = geometry.metrics
+        let board = CGSize(
+            width: max(geometry.size.width, usable.width),
+            height: max(geometry.size.height, usable.height)
+        )
         return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
-                .frame(width: geometry.size.width, height: geometry.size.height)
+                .frame(width: board.width, height: board.height)
                 .onTapGesture { model.performClick(nil) }
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), piles[slot.pile].cards.isEmpty {
-                    slotView(slot)
+                    slotView(slot, metrics: metrics)
                 }
             }
             ForEach(geometry.cards) { frame in
@@ -160,31 +173,36 @@ private struct TableCanvas: View {
             ForEach(geometry.slots) { slot in
                 if let badge = model.badge(for: slot) {
                     Text(badge)
-                        .font(.caption2.weight(.semibold))
+                        .font(.system(size: max(9, 11 * metrics.scale), weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, 5 * metrics.scale)
+                        .padding(.vertical, 1 * metrics.scale)
                         .background(.black.opacity(0.5), in: Capsule())
-                        .position(x: slot.rect.midX, y: slot.rect.maxY + 8)
+                        .position(x: slot.rect.midX, y: slot.rect.maxY + 8 * metrics.scale)
                         .allowsHitTesting(false)
                 }
             }
         }
-        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+        .frame(width: board.width, height: board.height, alignment: .topLeading)
+    }
+
+    private var resolvedArea: CGSize {
+        area.width > 40 && area.height > 40 ? area : model.tableArea
     }
 
     /// Every card uses the same gesture stack so a deal can animate the view from the stock
     /// to the waste. There is no double-tap recognizer: that waits ~250–300ms before a
     /// single click. The stock deals inside `receiveTap` before that wait.
     @ViewBuilder
-    private func slotView(_ slot: SlotFrame) -> some View {
+    private func slotView(_ slot: SlotFrame, metrics: CardMetrics) -> some View {
         let hit = TableHit.slot(slot)
         EmptySlot(
             symbol: model.placeholder(for: slot),
-            highlighted: model.isDestination(pile: slot.pile, index: nil) || model.isHinted(pile: slot.pile, index: nil)
+            highlighted: model.isDestination(pile: slot.pile, index: nil) || model.isHinted(pile: slot.pile, index: nil),
+            metrics: metrics
         )
-        .frame(width: slot.rect.width, height: min(slot.rect.height, CardMetrics.height))
-        .position(x: slot.rect.midX, y: slot.rect.minY + CardMetrics.height / 2)
+        .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
+        .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
         .zIndex(slot.z)
         .onTapGesture { model.receiveTap(hit) }
     }
@@ -204,23 +222,24 @@ private struct TableCanvas: View {
             selected: model.isSelected(pile: frame.pile, index: frame.index),
             hinted: model.isHinted(pile: frame.pile, index: frame.index),
             destination: model.isDestination(pile: frame.pile, index: frame.index),
-            lifted: model.isLifted(frame)
+            lifted: model.isLifted(frame),
+            metrics: geometry.metrics
         )
         .position(x: frame.rect.midX, y: frame.rect.midY)
         .offset(model.presentationOffset(for: frame))
         .zIndex(model.stackOrder(for: frame))
         .onTapGesture { model.receiveTap(hit) }
-        .highPriorityGesture(dragGesture(frame))
+        .highPriorityGesture(dragGesture(frame, area: resolvedArea))
     }
 
-    private func dragGesture(_ frame: CardFrame) -> some Gesture {
+    private func dragGesture(_ frame: CardFrame, area: CGSize) -> some Gesture {
         // A card that cannot be lifted keeps a huge minimum so a shaky click still deals.
         DragGesture(minimumDistance: model.canDrag(frame) ? 6 : 10_000, coordinateSpace: .named("table"))
             .onChanged { value in
                 model.updateDrag(frame: frame, translation: value.translation)
             }
             .onEnded { value in
-                model.endDrag(at: value.location)
+                model.endDrag(at: value.location, area: area)
             }
     }
 
@@ -230,8 +249,8 @@ private struct TableCanvas: View {
             return false
         }
         let dy = below.rect.minY - frame.rect.minY
-        let sameColumn = abs(below.rect.minX - frame.rect.minX) < 2
-        return sameColumn && dy > 1 && dy < CardMetrics.height
+        let sameColumn = abs(below.rect.minX - frame.rect.minX) < max(2, geometry.metrics.width * 0.02)
+        return sameColumn && dy > 1 && dy < geometry.metrics.height
     }
 }
 
@@ -247,14 +266,19 @@ private struct CardChrome: View {
     var hinted: Bool
     var destination: Bool
     var lifted: Bool
+    var metrics: CardMetrics
 
     var body: some View {
         cardBody
             .overlay {
-                RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
-                    .strokeBorder(ring ?? .clear, lineWidth: ring == nil ? 0 : 3)
+                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
+                    .strokeBorder(ring ?? .clear, lineWidth: ring == nil ? 0 : max(2, 3 * metrics.scale))
             }
-            .shadow(color: .black.opacity(lifted ? 0.45 : 0.30), radius: lifted ? 16 : 3, y: lifted ? 10 : 2)
+            .shadow(
+                color: .black.opacity(lifted ? 0.45 : 0.30),
+                radius: (lifted ? 16 : 3) * metrics.scale,
+                y: (lifted ? 10 : 2) * metrics.scale
+            )
             .scaleEffect(lifted ? 1.04 : 1)
             .rotationEffect(.degrees(lifted ? 2 : 0))
     }
@@ -262,13 +286,13 @@ private struct CardChrome: View {
     @ViewBuilder
     private var cardBody: some View {
         if classicFace, let faceImage {
-            ClassicCardFace(card: card, image: faceImage, covered: covered, language: language)
+            ClassicCardFace(card: card, image: faceImage, covered: covered, language: language, metrics: metrics)
         } else if card.faceUp, let faceImage {
             scaledCard(faceImage)
         } else if !card.faceUp, let backImage {
             scaledCard(backImage)
         } else {
-            CardFace(card: card, theme: theme, language: language)
+            CardFace(card: card, theme: theme, language: language, metrics: metrics)
         }
     }
 
@@ -276,8 +300,8 @@ private struct CardChrome: View {
         Image(nsImage: image)
             .resizable()
             .interpolation(.high)
-            .frame(width: CardMetrics.width, height: CardMetrics.height)
-            .clipShape(RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous))
+            .frame(width: metrics.width, height: metrics.height)
+            .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
             .accessibilityLabel(card.faceUp ? card.named(language) : StringCatalog.text("card.faceDown", language))
     }
 
@@ -296,26 +320,27 @@ private struct ClassicCardFace: View {
     var image: NSImage
     var covered: Bool
     var language: CatalogLanguage
+    var metrics: CardMetrics
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
                 .fill(Self.paper)
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .padding(.horizontal, 5)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 5 * metrics.scale)
+                .padding(.vertical, 4 * metrics.scale)
             if covered {
-                CoveredSuitMark(suit: card.suit)
+                CoveredSuitMark(suit: card.suit, scale: metrics.scale)
             }
         }
-        .frame(width: CardMetrics.width, height: CardMetrics.height)
-        .clipShape(RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous))
+        .frame(width: metrics.width, height: metrics.height)
+        .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.28), lineWidth: 1)
+            RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.28), lineWidth: max(1, metrics.scale))
         }
         .accessibilityLabel(card.named(language))
     }
@@ -325,6 +350,7 @@ private struct ClassicCardFace: View {
 
 private struct CoveredSuitMark: View {
     var suit: Suit
+    var scale: CGFloat
 
     private var ink: Color {
         suit.isRed
@@ -334,29 +360,33 @@ private struct CoveredSuitMark: View {
 
     var body: some View {
         Text(suit.symbol)
-            .font(.system(size: 13, weight: .bold))
+            .font(.system(size: 13 * scale, weight: .bold))
             .foregroundStyle(ink)
-            .shadow(color: ClassicCardFace.paper, radius: 1)
+            .shadow(color: ClassicCardFace.paper, radius: scale)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 1)
-            .padding(.trailing, 4)
+            .padding(.top, scale)
+            .padding(.trailing, 4 * scale)
     }
 }
 
 private struct EmptySlot: View {
     var symbol: String
     var highlighted: Bool
+    var metrics: CardMetrics
 
     var body: some View {
-        RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
+        RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
             .fill(Color.black.opacity(0.16))
             .overlay {
-                RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
-                    .strokeBorder(highlighted ? Color.white.opacity(0.95) : Color.white.opacity(0.38), lineWidth: highlighted ? 2.5 : 1.2)
+                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
+                    .strokeBorder(
+                        highlighted ? Color.white.opacity(0.95) : Color.white.opacity(0.38),
+                        lineWidth: (highlighted ? 2.5 : 1.2) * metrics.scale
+                    )
             }
             .overlay {
                 Text(symbol)
-                    .font(.system(size: symbol.count > 1 ? 18 : 26, weight: .semibold, design: .serif))
+                    .font(.system(size: (symbol.count > 1 ? 18 : 26) * metrics.scale, weight: .semibold, design: .serif))
                     .foregroundStyle(.white.opacity(0.62))
             }
     }

@@ -246,6 +246,12 @@ Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium
 - Each classic face is drawn inside a rounded white frame with a hairline border. The table shadow is the same one used for the other cards. A face-up card covered by the next card in a vertical cascade keeps a small suit in the top-right of that frame. The exposed card is the artwork alone. Face-down cards keep the canvas back.
 - `scripts/build-app.sh` copies `Resources/ClassicDeck` into `PySolNative.app/Contents/Resources/ClassicDeck` and refuses a bundle that does not contain all 52 images.
 
+### Table scale
+
+Card size, gaps, margins, and cascade offsets are one scale of the 86×120 design card. The scale is the largest factor that fits the opening layout into the current table width and height, keeping the card aspect ratio. A growing cascade keeps that scale and scrolls if it no longer fits, so a move does not resize every card. Below a 54-point card the table stops shrinking and scrolls. Resize and full screen only change the scale. The deal stays put.
+
+Double Russian Solitaire, measured from the design layout: a 950×700 point table (about 1900×1400 pixels at 2×) uses 81×113 point cards, and all ten columns fit. A 1450×900 point table (about 2900 pixels wide at 2×) uses 124×172 point cards. The same factor scales Klondike, Spider, Pyramid, TriPeaks, Clock, Accordion, Montana, and Royal Marriage.
+
 ### Table feel — stock click, free drag, and flight order
 
 - Clicking the stock or an empty talon deals on that tap. The table no longer uses a double-tap recognizer, which held every single click for the system double-click interval. A second tap on any other card still auto-moves; that wait now lives in the model.
@@ -254,7 +260,7 @@ Still open in these files: Dial, Hemispheres, Big Ben, German Clock, Open Osmium
 
 ### Latest verification
 
-- `swift test --disable-sandbox`: passed, 108 tests, 0 failures (Swift Testing), about 13.4 seconds. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game. `PickupTests` covers the lift rules above. `classicDeckNamesEveryFrenchCard` checks that all 52 Classic deck filenames map to a rank and suit and are on disk.
+- `swift test --disable-sandbox`: passed, 115 tests, 0 failures (Swift Testing). The engine suite is 108 tests, about 13.5 seconds, and `PySolAppTests` adds 7 table-scale tests. SwiftPM's sandbox cannot start in this environment, so the command includes `--disable-sandbox`. Layout bounds and game-switching tests cover every registered game. `PickupTests` covers the lift rules above. `classicDeckNamesEveryFrenchCard` checks that all 52 Classic deck filenames map to a rank and suit and are on disk. `TableScaleTests` checks that a larger table uses larger cards, a narrow table fits every column, the aspect ratio and cascade offsets stay proportional, and specialty layouts scale with the design.
 - `swift build --disable-sandbox`: succeeded. The debug `PySolApp` binary is a Mach-O 64-bit executable `arm64`.
 - `./scripts/build-app.sh`: succeeded. The release executable inside `PySolNative.app` is a non-fat Mach-O 64-bit executable `arm64`, with no `x86_64` slice. `Contents/Resources/ClassicDeck` contains the same 52 PNGs as `Resources/ClassicDeck`.
 - 220 games registered (173 tableau games and 47 specialty games).

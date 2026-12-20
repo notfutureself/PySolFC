@@ -58,18 +58,6 @@ enum FeltTheme: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum CardMetrics {
-    static let width: CGFloat = 86
-    static let height: CGFloat = 120
-    static let gap: CGFloat = 12
-    static let margin: CGFloat = 20
-    static let fanUp: CGFloat = 24
-    static let fanDown: CGFloat = 12
-    static let corner: CGFloat = 8
-    static var size: CGSize { CGSize(width: width, height: height) }
-    static var step: CGFloat { width + gap }
-}
-
 enum ClockFormat {
     static func string(seconds: Double) -> String {
         let total = max(0, Int(seconds.rounded(.down)))

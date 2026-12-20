@@ -49,6 +49,9 @@ final class AppModel {
     var drag: DragSession?
     var legalMoves: [Move] = []
     var isReplaying = false
+    /// Viewport the table last measured. Layout uses this when a gesture ends outside the canvas body.
+    var tableArea = CGSize(width: 950, height: 700)
+    private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
     private var raisedUntil: [Int: Date] = [:]
@@ -105,7 +108,32 @@ final class AppModel {
         dealField = String(restored.state.dealNumber)
         rulesTarget = restored.metadata.id
         reloadMoves()
+        noteLayoutAnchor()
         startClock()
+    }
+
+    func updateTableArea(_ area: CGSize) {
+        guard area.width > 40, area.height > 40 else { return }
+        guard abs(area.width - tableArea.width) > 0.5 || abs(area.height - tableArea.height) > 0.5 else { return }
+        tableArea = area
+    }
+
+    func layout(in area: CGSize) -> TableGeometry {
+        TableGeometry.fitted(game: game, area: area, basisHeight: layoutAnchor.basisHeight)
+    }
+
+    private func layout() -> TableGeometry {
+        layout(in: tableArea)
+    }
+
+    private func noteLayoutAnchor() {
+        let design = TableGeometry.build(game: game, metrics: .design)
+        layoutAnchor.note(
+            gameID: game.metadata.id,
+            dealNumber: game.state.dealNumber,
+            designHeight: design.size.height,
+            reset: true
+        )
     }
 
     var canUndo: Bool { game.history.canUndo && !isReplaying }
@@ -260,26 +288,26 @@ final class AppModel {
         guard !isReplaying else { return }
         closeDeal()
         let number = game.state.dealNumber + 1
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         clearMotion()
         withAnimation(Self.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
     }
 
     func restartDeal() {
         guard !isReplaying else { return }
         closeDeal()
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         clearMotion()
         withAnimation(Self.flight) {
             game.restartDeal()
         }
         beginFreshDeal()
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
     }
 
     func commitDealField() {
@@ -289,14 +317,14 @@ final class AppModel {
             return
         }
         closeDeal()
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         clearMotion()
         withAnimation(Self.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
     }
 
     func surpriseMe() {
@@ -334,7 +362,7 @@ final class AppModel {
     func undo() {
         guard canUndo else { return }
         cancelReplay()
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         clearMotion()
         withAnimation(Self.flight) {
             _ = game.undo()
@@ -344,13 +372,13 @@ final class AppModel {
         reloadMoves()
         persist()
         play("undo")
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
     }
 
     func redo() {
         guard canRedo else { return }
         cancelReplay()
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         clearMotion()
         withAnimation(Self.flight) {
             _ = game.redo()
@@ -364,7 +392,7 @@ final class AppModel {
         if !wonBefore {
             play("redo")
         }
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
     }
 
     func showHint() {
@@ -522,14 +550,16 @@ final class AppModel {
         }
     }
 
-    func endDrag(at location: CGPoint) {
+    func endDrag(at location: CGPoint, area: CGSize) {
+        updateTableArea(area)
         lastDragEnded = Date()
         cancelPendingClick()
         guard let drag else { return }
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         let moving = before.cards.filter { lifts($0, drag) }
         let current = CardSelection(pile: drag.pile, index: drag.anchorIndex, count: drag.count)
-        if !isReplaying, !game.state.won, let hit = before.hit(location, slop: 16), let move = move(from: current, to: hit) {
+        let slop = max(12, 16 * before.metrics.scale)
+        if !isReplaying, !game.state.won, let hit = before.hit(location, slop: slop), let move = move(from: current, to: hit) {
             var visuals: [Int: CGPoint] = [:]
             for card in moving {
                 visuals[card.cardID] = CGPoint(
@@ -686,6 +716,7 @@ final class AppModel {
         selection = nil
         clearMotion()
         clearHint()
+        noteLayoutAnchor()
         dealField = String(game.state.dealNumber)
         rulesTarget = game.metadata.id
         reloadMoves()
@@ -721,7 +752,7 @@ final class AppModel {
 
     @discardableResult
     private func apply(_ move: Move) -> Bool {
-        let before = TableGeometry.build(game: game)
+        let before = layout()
         settleGeneration += 1
         var played = false
         withAnimation(Self.flight) {
@@ -733,7 +764,7 @@ final class AppModel {
         }
         guard played else { return false }
         recordApplied(move)
-        raise(movedCardIDs(from: before, to: TableGeometry.build(game: game)))
+        raise(movedCardIDs(from: before, to: layout()))
         return true
     }
 
@@ -749,7 +780,7 @@ final class AppModel {
         withTransaction(transaction) {
             played = game.apply(move)
             guard played else { return }
-            let after = TableGeometry.build(game: game)
+            let after = layout()
             for card in after.cards {
                 guard let visual = visuals[card.cardID] else { continue }
                 let dx = visual.x - card.rect.midX
