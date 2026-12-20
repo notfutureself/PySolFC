@@ -104,6 +104,81 @@ import PySolEngine
     #expect(settled.layoutWidth(proposed: 1200) == 1200)
 }
 
+@Test func openingSlideKeepsTheVisibleWidthAfterTheColumnFrameCatchesUp() {
+    let open = TableColumnSpan(visibleWidth: 1000, columnWidth: 1200)
+    #expect(open.isOpeningSlide)
+    #expect(open.displayWidth(proposed: 1200, followVisible: false) == 1000)
+
+    // The column frame has snapped to the visible width, but SwiftUI still proposes the old width.
+    let snapped = TableColumnSpan(visibleWidth: 960, columnWidth: 960)
+    #expect(snapped.isOpeningSlide == false)
+    #expect(snapped.layoutWidth(proposed: 1200) == 1200)
+    #expect(snapped.displayWidth(proposed: 1200, followVisible: true) == 960)
+    #expect(snapped.displayWidth(proposed: 960, followVisible: false) == 960)
+
+    let follow = TableColumnSpan.nextFollowVisible(followVisible: false, previous: nil, next: open)
+    #expect(follow)
+    let still = TableColumnSpan.nextFollowVisible(followVisible: true, previous: open, next: snapped)
+    #expect(still)
+    let closed = TableColumnSpan(visibleWidth: 1200, columnWidth: 1200)
+    let released = TableColumnSpan.nextFollowVisible(followVisible: true, previous: snapped, next: closed)
+    #expect(released == false)
+}
+
+@MainActor
+@Test func staleProposalDoesNotPopTheTableBackToFullWidth() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-span-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.noteColumnSpan(TableColumnSpan(visibleWidth: 1200, columnWidth: 1200))
+    #expect(model.tableWidth(proposed: 1200) == 1200)
+
+    model.noteColumnSpan(TableColumnSpan(visibleWidth: 1000, columnWidth: 1200))
+    #expect(model.followOpeningWidth)
+    #expect(model.tableWidth(proposed: 1200) == 1000)
+
+    model.noteColumnSpan(TableColumnSpan(visibleWidth: 960, columnWidth: 960))
+    #expect(model.followOpeningWidth)
+    #expect(model.tableWidth(proposed: 1200) == 960)
+
+    model.noteProposedWidth(960)
+    #expect(model.followOpeningWidth == false)
+    #expect(model.tableWidth(proposed: 960) == 960)
+
+    model.noteColumnSpan(TableColumnSpan(visibleWidth: 1100, columnWidth: 1100))
+    #expect(model.followOpeningWidth == false)
+    #expect(model.tableWidth(proposed: 1100) == 1100)
+}
+
+@Test func tableMotionEasesInAndOutWithoutGettingShorter() {
+    #expect(TableMotion.flightDuration >= 0.34)
+    #expect(TableMotion.settleDuration >= 0.24)
+    #expect(TableMotion.fadeDuration >= 0.40)
+    #expect(TableMotion.replayStep >= 0.15)
+    #expect(TableMotion.flightHold + 0.001 >= TableMotion.flightDuration)
+}
+
+@MainActor
+@Test func enabledToolbarIconUsesTheLabelColor() throws {
+    #expect(ToolbarIconInk.color(enabled: true) == .labelColor)
+    #expect(ToolbarIconInk.color(enabled: false) == .disabledControlTextColor)
+    let appearance = NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()
+    let enabledColor = ToolbarIconInk.resolvedColor(enabled: true, appearance: appearance)
+    let disabledColor = ToolbarIconInk.resolvedColor(enabled: false, appearance: appearance)
+    #expect(brightness(enabledColor) < 0.2)
+    #expect(brightness(enabledColor) < brightness(disabledColor))
+
+    let enabled = ToolbarIconInk.symbol(named: "lightbulb", enabled: true, dark: false)
+    let disabled = ToolbarIconInk.symbol(named: "lightbulb", enabled: false, dark: false)
+    #expect(enabled.isTemplate == false)
+    #expect(disabled.isTemplate == false)
+    let enabledInk = try #require(inkBrightness(enabled))
+    let disabledInk = try #require(inkBrightness(disabled))
+    #expect(enabledInk < 0.35)
+    #expect(enabledInk < disabledInk)
+}
+
 @Test func closingSidebarAndResizeKeepTheProposedWidth() {
     let growing = TableColumnSpan(visibleWidth: 1130, columnWidth: 1130)
     #expect(growing.layoutWidth(proposed: 1130) == 1130)
@@ -202,6 +277,28 @@ private func sample(_ image: CGImage, x: Int, y: Int) -> (Int, Int, Int, Int) {
 
 private func distance(_ lhs: (Int, Int, Int, Int), _ rhs: (Int, Int, Int, Int)) -> Int {
     abs(lhs.0 - rhs.0) + abs(lhs.1 - rhs.1) + abs(lhs.2 - rhs.2)
+}
+
+private func brightness(_ color: NSColor) -> CGFloat {
+    let rgb = color.usingColorSpace(.sRGB) ?? color
+    return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+}
+
+/// Average brightness of the opaque ink. Clear pixels are the background, not the glyph.
+private func inkBrightness(_ image: NSImage) -> CGFloat? {
+    guard let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first else { return nil }
+    var sum = 0.0
+    var count = 0.0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.alphaComponent < 0.45 { continue }
+            sum += brightness(color)
+            count += 1
+        }
+    }
+    guard count > 4 else { return nil }
+    return sum / count
 }
 
 private func cascadeStep(in geometry: TableGeometry, pile: Int) throws -> CGFloat {

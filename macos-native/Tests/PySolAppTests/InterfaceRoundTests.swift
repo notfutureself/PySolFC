@@ -186,6 +186,29 @@ import PySolEngine
 }
 
 @MainActor
+@Test func toolbarSymbolFollowsWhetherTheControlCanBeUsed() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let window = try await host(model, width: 1440, height: 860, sidebar: .detailOnly)
+    defer {
+        window.contentViewController = nil
+        window.close()
+    }
+    #expect(model.canUndo == false)
+    #expect(model.canRedo == false)
+    let hint = try #require(toolbarSymbol(model.text("toolbar.hint"), in: window), Comment(rawValue: toolbarDump(window)))
+    let undo = try #require(toolbarSymbol(model.text("toolbar.undo"), in: window))
+    let redo = try #require(toolbarSymbol(model.text("toolbar.redo"), in: window))
+    #expect(hint.enabled)
+    #expect(hint.name == "lightbulb")
+    #expect(undo.enabled == false)
+    #expect(undo.name == "arrow.uturn.backward")
+    #expect(redo.enabled == false)
+}
+
+@MainActor
 @Test func longGameNamesStayClearOfTheScore() async throws {
     await AppKitTurnstile.enter()
     defer { AppKitTurnstile.leave() }
@@ -438,6 +461,21 @@ private func controlLabel(_ view: NSView) -> String {
         return label
     }
     return ""
+}
+
+@MainActor
+private func toolbarSymbol(_ label: String, in window: NSWindow) -> ToolbarSymbolView? {
+    guard let item = window.toolbar?.items.first(where: { $0.label == label }), let root = item.view else { return nil }
+    return firstSymbol(in: root)
+}
+
+@MainActor
+private func firstSymbol(in view: NSView) -> ToolbarSymbolView? {
+    if let symbol = view as? ToolbarSymbolView { return symbol }
+    for subview in view.subviews {
+        if let symbol = firstSymbol(in: subview) { return symbol }
+    }
+    return nil
 }
 
 @MainActor

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 import PySolEngine
 
@@ -9,7 +10,7 @@ struct TableScreen: View {
         ZStack {
             GeometryReader { proxy in
                 let proposed = proxy.size
-                let width = model.columnSpan?.layoutWidth(proposed: proposed.width) ?? proposed.width
+                let width = model.tableWidth(proposed: proposed.width)
                 let area = CGSize(width: width, height: proposed.height)
                 ScrollView([.horizontal, .vertical]) {
                     // Identity follows the ruleset so a switch never diffs the previous game's slots.
@@ -22,6 +23,9 @@ struct TableScreen: View {
                 }
                 .onChange(of: area, initial: true) { _, newValue in
                     model.updateTableArea(newValue)
+                }
+                .onChange(of: proposed.width) { _, newValue in
+                    model.noteProposedWidth(newValue)
                 }
                 .background {
                     ColumnSpanProbe(onChange: { model.noteColumnSpan($0) }, onWindow: { model.noteGameWindow($0) })
@@ -43,11 +47,15 @@ struct TableScreen: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.4), value: model.statusNote)
+            .animation(TableMotion.fade, value: model.statusNote)
             .allowsHitTesting(false)
-            if model.game.state.won {
-                WinOverlay(model: model)
+            Group {
+                if model.game.state.won {
+                    WinOverlay(model: model)
+                        .transition(.opacity)
+                }
             }
+            .animation(TableMotion.fade, value: model.game.state.won)
         }
         .navigationTitle(model.gameTitle(model.game.metadata))
         .modifier(HiddenToolbarTitle())
@@ -91,46 +99,60 @@ private struct ColumnSpanProbe: NSViewRepresentable {
 final class ColumnSpanView: NSView {
     var onChange: (TableColumnSpan) -> Void = { _ in }
     var onWindow: (NSWindow?) -> Void = { _ in }
-    private var timer: Timer?
+    private var displayLink: CADisplayLink?
     private var last: TableColumnSpan?
     private var pending: TableColumnSpan?
     private var deliverQueued = false
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            stopDisplayLink()
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         onWindow(window)
-        timer?.invalidate()
-        timer = nil
-        guard window != nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.sample()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        stopDisplayLink()
+        guard let window else { return }
+        // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
+        let link = window.displayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
         sample()
     }
 
+    @objc private func tick(_ link: CADisplayLink) {
+        _ = link
+        sample()
+    }
+
+    /// The sidebar moves on the display refresh. A fixed timer falls between those frames, so the
+    /// cards step. Sampling from `layout` re-enters the sidebar list, so the link measures the
+    /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
     private func sample() {
         guard let span = TableColumnSpan.measure(from: self) else { return }
-        if let last,
-           abs(last.visibleWidth - span.visibleWidth) < 0.5,
-           abs(last.columnWidth - span.columnWidth) < 0.5 {
-            return
-        }
+        if let last, last.nearlyEquals(span) { return }
         last = span
         pending = span
-        // Delivering here re-enters the sidebar list while AppKit is still inside it.
         guard !deliverQueued else { return }
         deliverQueued = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.deliverQueued = false
-            guard let pending = self.pending else { return }
-            self.pending = nil
-            self.onChange(pending)
+            self?.deliver()
         }
+    }
+
+    private func deliver() {
+        deliverQueued = false
+        guard let pending else { return }
+        self.pending = nil
+        onChange(pending)
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
     }
 }
 
@@ -156,6 +178,213 @@ extension TableColumnSpan {
     }
 }
 
+/// Enabled toolbar icons use the label color, which is black on a light toolbar.
+/// A template symbol is faint gray until the pointer enters, and that hover color then sticks.
+/// Gray is reserved for a control that cannot be used right now. The hover plate is the toolbar's own.
+struct ToolbarIconLabel: View {
+    var title: String
+    var systemImage: String
+    var enabled: Bool = true
+
+    var body: some View {
+        // The system image keeps the toolbar item's size and the hover plate. The bitmap is drawn
+        // on top, because the toolbar retints that symbol and then leaves the hover color in place.
+        Label(title, systemImage: systemImage)
+            .overlay(ToolbarSymbol(name: systemImage, enabled: enabled))
+    }
+}
+
+@MainActor
+enum ToolbarIconInk {
+    /// Matches the toolbar glyph. The bitmap is this size in points, so the item does not grow.
+    static let symbolPointSize: CGFloat = 16
+
+    static func color(enabled: Bool) -> NSColor {
+        enabled ? .labelColor : .disabledControlTextColor
+    }
+
+    /// Label and disabled colors baked to plain sRGB. The catalog colors are black or white with an
+    /// alpha, so reading the components and forcing them opaque made a disabled icon black too.
+    /// Enabled ink is the solid label color. Disabled ink is that color over the window, which is gray
+    /// on a light toolbar. A vibrant toolbar cannot retint a bitmap.
+    static func resolvedColor(enabled: Bool, appearance: NSAppearance) -> NSColor {
+        let ink = sample(color(enabled: enabled), appearance: appearance)
+        if enabled {
+            return NSColor(srgbRed: ink.red, green: ink.green, blue: ink.blue, alpha: 1)
+        }
+        let paper = sample(.windowBackgroundColor, appearance: appearance)
+        let alpha = ink.alpha
+        return NSColor(
+            srgbRed: ink.red * alpha + paper.red * (1 - alpha),
+            green: ink.green * alpha + paper.green * (1 - alpha),
+            blue: ink.blue * alpha + paper.blue * (1 - alpha),
+            alpha: 1
+        )
+    }
+
+    private static func sample(_ color: NSColor, appearance: NSAppearance) -> (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 1,
+            pixelsHigh: 1,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: rep) else {
+            return (0, 0, 0, 1)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        appearance.performAsCurrentDrawingAppearance {
+            color.setFill()
+            NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        }
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        guard let pixel = rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB) else {
+            return (0, 0, 0, 1)
+        }
+        return (pixel.redComponent, pixel.greenComponent, pixel.blueComponent, pixel.alphaComponent)
+    }
+
+    /// A non-template bitmap. Hover can no longer swap the symbol for a resolved tint and leave it there.
+    static func symbol(named name: String, enabled: Bool, dark: Bool) -> NSImage {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) ?? NSAppearance.currentDrawing()
+        let color = resolvedColor(enabled: enabled, appearance: appearance)
+        let configuration = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .regular)
+        let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        let painted = (base?.copy() as? NSImage) ?? NSImage(size: NSSize(width: symbolPointSize, height: symbolPointSize))
+        painted.isTemplate = true
+        return recolor(painted, color: color)
+    }
+
+    /// The symbol is a mask. Its alpha is coverage; the RGB is the baked label or disabled color.
+    private static func recolor(_ symbol: NSImage, color: NSColor) -> NSImage {
+        let ink = color.usingColorSpace(.sRGB) ?? color
+        let size = symbol.size
+        guard size.width > 0.5, size.height > 0.5 else {
+            symbol.isTemplate = false
+            return symbol
+        }
+        let result = NSImage(size: size)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        for scale in [CGFloat(2), CGFloat(3)] {
+            let pixelsWide = max(1, Int((size.width * scale).rounded(.up)))
+            let pixelsHigh = max(1, Int((size.height * scale).rounded(.up)))
+            let bytesPerRow = pixelsWide * 4
+            guard let context = CGContext(
+                data: nil,
+                width: pixelsWide,
+                height: pixelsHigh,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { continue }
+            let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = graphics
+            graphics.imageInterpolation = .high
+            symbol.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { continue }
+            let red = UInt8((min(1, max(0, ink.redComponent)) * 255).rounded())
+            let green = UInt8((min(1, max(0, ink.greenComponent)) * 255).rounded())
+            let blue = UInt8((min(1, max(0, ink.blueComponent)) * 255).rounded())
+            for index in stride(from: 0, to: pixelsWide * pixelsHigh * 4, by: 4) {
+                let coverage = bytes[index + 3]
+                bytes[index] = UInt8((Int(red) * Int(coverage)) / 255)
+                bytes[index + 1] = UInt8((Int(green) * Int(coverage)) / 255)
+                bytes[index + 2] = UInt8((Int(blue) * Int(coverage)) / 255)
+            }
+            guard let cgImage = context.makeImage() else { continue }
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            rep.size = size
+            result.addRepresentation(rep)
+        }
+        result.isTemplate = false
+        return result
+    }
+}
+
+private struct ToolbarSymbol: NSViewRepresentable {
+    var name: String
+    var enabled: Bool
+
+    func makeNSView(context: Context) -> ToolbarSymbolView {
+        let view = ToolbarSymbolView()
+        view.name = name
+        view.enabled = enabled
+        return view
+    }
+
+    func updateNSView(_ view: ToolbarSymbolView, context: Context) {
+        view.setSymbol(name: name, enabled: enabled)
+    }
+}
+
+/// Draws one toolbar glyph. Clicks pass through to the toolbar button, whose hover plate stays.
+final class ToolbarSymbolView: NSView {
+    var name = ""
+    var enabled = true
+    private var cached: NSImage?
+    private var cacheKey = ""
+
+    override var isOpaque: Bool { false }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        setAccessibilityElement(false)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        cacheKey = ""
+        needsDisplay = true
+    }
+
+    func setSymbol(name: String, enabled: Bool) {
+        guard name != self.name || enabled != self.enabled else { return }
+        self.name = name
+        self.enabled = enabled
+        cacheKey = ""
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = "\(name)|\(enabled)|\(dark)"
+        let image: NSImage
+        if key == cacheKey, let cached {
+            image = cached
+        } else {
+            image = ToolbarIconInk.symbol(named: name, enabled: enabled, dark: dark)
+            cached = image
+            cacheKey = key
+        }
+        let size = image.size
+        guard size.width > 0.5, size.height > 0.5 else { return }
+        let rect = NSRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+}
+
 private struct TableToolbar: ToolbarContent {
     @Bindable var model: AppModel
 
@@ -164,19 +393,23 @@ private struct TableToolbar: ToolbarContent {
             Button {
                 model.newDeal()
             } label: {
-                Label(model.text("toolbar.newDeal"), systemImage: "plus.rectangle.on.rectangle")
+                ToolbarIconLabel(title: model.text("toolbar.newDeal"), systemImage: "plus.rectangle.on.rectangle")
             }
             .help(model.text("toolbar.newDeal"))
             Button {
                 model.restartDeal()
             } label: {
-                Label(model.text("toolbar.restartDeal"), systemImage: "arrow.counterclockwise")
+                ToolbarIconLabel(title: model.text("toolbar.restartDeal"), systemImage: "arrow.counterclockwise")
             }
             .help(model.text("toolbar.restartDeal"))
             Button {
                 model.surpriseMe()
             } label: {
-                Label(model.text("toolbar.surprise"), systemImage: "dice")
+                ToolbarIconLabel(
+                    title: model.text("toolbar.surprise"),
+                    systemImage: "dice",
+                    enabled: !model.isReplaying
+                )
             }
             .help(model.text("toolbar.surpriseHelp"))
             .disabled(model.isReplaying)
@@ -184,7 +417,7 @@ private struct TableToolbar: ToolbarContent {
                 Button {
                     model.returnToPreviousGame()
                 } label: {
-                    Label(model.text("toolbar.back"), systemImage: "chevron.backward")
+                    ToolbarIconLabel(title: model.text("toolbar.back"), systemImage: "chevron.backward")
                 }
                 .help(model.backHelp())
             }
@@ -210,35 +443,43 @@ private struct TableToolbar: ToolbarContent {
             Button {
                 model.undo()
             } label: {
-                Label(model.text("toolbar.undo"), systemImage: "arrow.uturn.backward")
+                ToolbarIconLabel(title: model.text("toolbar.undo"), systemImage: "arrow.uturn.backward", enabled: model.canUndo)
             }
             .help(model.text("toolbar.undo"))
             .disabled(!model.canUndo)
             Button {
                 model.redo()
             } label: {
-                Label(model.text("toolbar.redo"), systemImage: "arrow.uturn.forward")
+                ToolbarIconLabel(title: model.text("toolbar.redo"), systemImage: "arrow.uturn.forward", enabled: model.canRedo)
             }
             .help(model.text("toolbar.redo"))
             .disabled(!model.canRedo)
             Button {
                 model.showHint()
             } label: {
-                Label(model.text("toolbar.hint"), systemImage: "lightbulb")
+                ToolbarIconLabel(
+                    title: model.text("toolbar.hint"),
+                    systemImage: "lightbulb",
+                    enabled: !model.isReplaying && !model.game.state.won
+                )
             }
             .help(model.text("toolbar.hint"))
             .disabled(model.isReplaying || model.game.state.won)
             Button {
                 model.autoComplete()
             } label: {
-                Label(model.text("toolbar.autoComplete"), systemImage: "checkmark.circle")
+                ToolbarIconLabel(
+                    title: model.text("toolbar.autoComplete"),
+                    systemImage: "checkmark.circle",
+                    enabled: !model.isReplaying && !model.game.state.won
+                )
             }
             .help(model.text("toolbar.autoComplete"))
             .disabled(model.isReplaying || model.game.state.won)
             Button {
                 model.presentRules()
             } label: {
-                Label(model.text("toolbar.rules"), systemImage: "text.book.closed")
+                ToolbarIconLabel(title: model.text("toolbar.rules"), systemImage: "text.book.closed")
             }
             .help(model.text("toolbar.rules"))
             .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
@@ -247,7 +488,7 @@ private struct TableToolbar: ToolbarContent {
             Button {
                 model.showStats = true
             } label: {
-                Label(model.text("toolbar.statistics"), systemImage: "chart.bar")
+                ToolbarIconLabel(title: model.text("toolbar.statistics"), systemImage: "chart.bar")
             }
             .help(model.text("toolbar.statistics"))
             CardsetPicker(model: model)
@@ -748,6 +989,8 @@ private struct TableCanvas: View {
             }
         }
         .frame(width: board.width, height: board.height, alignment: .topLeading)
+        // The sidebar already eases. Animating the fitted size again would leave the cards behind it.
+        .animation(nil, value: metrics.scale)
     }
 
     private var resolvedArea: CGSize {
@@ -767,6 +1010,7 @@ private struct TableCanvas: View {
         )
         .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
         .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
+        .animation(nil, value: metrics.scale)
         .zIndex(slot.z)
         .onTapGesture { model.receiveTap(hit) }
     }
@@ -791,7 +1035,9 @@ private struct TableCanvas: View {
         let hit = TableHit.card(frame)
         let faceImage = model.faceImage(for: card)
         let hidden = role == .keeper
-        let lifted = role == .hand || (role == .resting && model.isLifted(frame))
+        // The hand lifts while it follows the pointer. A card settling into a slot only eases
+        // its position; a scale and shadow popping on at the drop reads as a hitch.
+        let lifted = role == .hand
         let chrome = CardChrome(
             card: card,
             theme: model.theme,
@@ -809,6 +1055,10 @@ private struct TableCanvas: View {
         .compositingGroup()
         .opacity(hidden ? 0 : 1)
         .position(x: frame.rect.midX, y: frame.rect.midY)
+        // Scale changes with the sidebar. `nil` keeps that motion on the sidebar's curve instead of
+        // starting a second ease that lags and then catches up. A deal or a move does not change the
+        // scale, so the flight transaction still eases the card.
+        .animation(nil, value: metrics.scale)
         .offset(role == .keeper ? .zero : model.presentationOffset(for: frame))
         .zIndex(role == .keeper ? frame.z : model.stackOrder(for: frame))
         if role == .hand {
@@ -1059,7 +1309,7 @@ struct CardsetPicker: View {
                 }
             }
         } label: {
-            Label(model.text("toolbar.cardset"), systemImage: "rectangle.on.rectangle")
+            ToolbarIconLabel(title: model.text("toolbar.cardset"), systemImage: "rectangle.on.rectangle")
         }
         .help(model.text("toolbar.cardset"))
     }
@@ -1091,7 +1341,7 @@ struct TablePicker: View {
                 }
             }
         } label: {
-            Label(model.text("toolbar.table"), systemImage: "paintpalette")
+            ToolbarIconLabel(title: model.text("toolbar.table"), systemImage: "paintpalette")
         }
         .help(model.text("toolbar.table"))
     }
@@ -1104,8 +1354,8 @@ struct SoundPicker: View {
         Button {
             model.setSoundEnabled(!model.profile.soundEnabled)
         } label: {
-            Label(
-                model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"),
+            ToolbarIconLabel(
+                title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"),
                 systemImage: model.profile.soundEnabled ? "speaker.wave.2" : "speaker.slash"
             )
         }
@@ -1158,7 +1408,7 @@ private struct WinOverlay: View {
 
 private struct WinSparkle: View {
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 120.0)) { timeline in
             Canvas { context, size in
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 let symbols = ["♠", "♥", "♦", "♣"]

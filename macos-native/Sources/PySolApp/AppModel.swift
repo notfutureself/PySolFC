@@ -29,6 +29,25 @@ enum CardStacking {
     }
 }
 
+/// Timing for table motion. The curves ease in and out and do not bounce, so a move
+/// does not start or stop with a snap. Durations stay long enough to follow the card.
+enum TableMotion {
+    /// A card crossing the table. Longer than a short spring, with no overshoot at the end.
+    static let flightDuration: TimeInterval = 0.52
+    /// The glide from the drop point into the slot.
+    static let settleDuration: TimeInterval = 0.36
+    /// A table message or the win card fading in or out.
+    static let fadeDuration: TimeInterval = 0.50
+    /// How long a card keeps the flight layer. It covers the whole glide.
+    static let flightHold: TimeInterval = 0.70
+    /// Pause between auto-complete steps, so the next card starts while the last one is still arriving.
+    static let replayStep: TimeInterval = 0.38
+
+    static var flight: Animation { .smooth(duration: flightDuration, extraBounce: 0) }
+    static var settle: Animation { .smooth(duration: settleDuration, extraBounce: 0) }
+    static var fade: Animation { .smooth(duration: fadeDuration, extraBounce: 0) }
+}
+
 /// The timer runs only while a deal is in progress and the game window is the active window.
 enum PlayClock {
     static func advances(won: Bool, replaying: Bool, appActive: Bool, gameWindowIsKey: Bool) -> Bool {
@@ -108,6 +127,9 @@ final class AppModel {
     var tableArea = CGSize(width: 950, height: 700)
     /// Live split-view measurement. Nil until the detail column has been laid out.
     var columnSpan: TableColumnSpan?
+    /// True from the start of an opening slide until the geometry proposal matches the visible width.
+    /// A stale proposal at the end of the slide would otherwise pop the cards back to full size.
+    var followOpeningWidth = false
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -126,12 +148,9 @@ final class AppModel {
     /// How long a table message stays before it fades. Tests use a shorter wait.
     var statusLifetime: TimeInterval = AppModel.standardStatusLifetime
     /// How long a moved card keeps the flight layer. Tests use a shorter wait.
-    var raiseDuration: TimeInterval = 0.58
+    var raiseDuration: TimeInterval = TableMotion.flightHold
 
     nonisolated static let standardStatusLifetime: TimeInterval = 6
-
-    private static let flight = Animation.spring(response: 0.34, dampingFraction: 0.86)
-    private static let settle = Animation.spring(response: 0.24, dampingFraction: 0.9)
 
     init(storeDirectory: URL = GameStore.applicationSupportDirectory()) {
         let store = GameStore(directory: storeDirectory)
@@ -203,12 +222,27 @@ final class AppModel {
     }
 
     func noteColumnSpan(_ span: TableColumnSpan) {
-        if let columnSpan,
-           abs(columnSpan.visibleWidth - span.visibleWidth) < 0.5,
-           abs(columnSpan.columnWidth - span.columnWidth) < 0.5 {
-            return
-        }
+        if let columnSpan, columnSpan.nearlyEquals(span) { return }
+        followOpeningWidth = TableColumnSpan.nextFollowVisible(
+            followVisible: followOpeningWidth,
+            previous: columnSpan,
+            next: span
+        )
         columnSpan = span
+    }
+
+    /// The raw width SwiftUI proposes for the detail column. When it has caught the visible
+    /// width, the opening slide is over and later resizes can trust the proposal again.
+    func noteProposedWidth(_ proposed: CGFloat) {
+        guard followOpeningWidth, let columnSpan, columnSpan.isOpeningSlide == false else { return }
+        if abs(proposed - columnSpan.visibleWidth) < 1.5 {
+            followOpeningWidth = false
+        }
+    }
+
+    func tableWidth(proposed: CGFloat) -> CGFloat {
+        guard let columnSpan else { return proposed }
+        return columnSpan.displayWidth(proposed: proposed, followVisible: followOpeningWidth)
     }
 
     func layout(in area: CGSize) -> TableGeometry {
@@ -393,7 +427,7 @@ final class AppModel {
         let number = game.state.dealNumber + 1
         let before = layout()
         clearMotion()
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
@@ -406,7 +440,7 @@ final class AppModel {
         closeDeal()
         let before = layout()
         clearMotion()
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             game.restartDeal()
         }
         beginFreshDeal()
@@ -422,7 +456,7 @@ final class AppModel {
         closeDeal()
         let before = layout()
         clearMotion()
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
@@ -480,7 +514,7 @@ final class AppModel {
         cancelReplay()
         let before = layout()
         clearMotion()
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             _ = game.undo()
         }
         selection = nil
@@ -496,7 +530,7 @@ final class AppModel {
         cancelReplay()
         let before = layout()
         clearMotion()
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             _ = game.redo()
         }
         selection = nil
@@ -572,7 +606,7 @@ final class AppModel {
             guard let self else { return }
             for move in moves {
                 if Task.isCancelled { break }
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .seconds(TableMotion.replayStep))
                 if Task.isCancelled { break }
                 _ = self.apply(move)
             }
@@ -732,11 +766,6 @@ final class AppModel {
         let end = min(cards.count, drag.anchorIndex + drag.count)
         guard drag.anchorIndex >= 0, drag.anchorIndex < end else { return [] }
         return Set(cards[drag.anchorIndex..<end].map(\.id))
-    }
-
-    func isLifted(_ frame: CardFrame) -> Bool {
-        if isDragged(frame) { return true }
-        return settleOffsets[frame.cardID] != nil
     }
 
     private func isFlying(_ frame: CardFrame) -> Bool {
@@ -954,7 +983,7 @@ final class AppModel {
         let before = layout()
         settleGeneration += 1
         var played = false
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             played = game.apply(move)
             if played {
                 drag = nil
@@ -999,7 +1028,7 @@ final class AppModel {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(32))
             guard let self, generation == self.settleGeneration, !self.settleOffsets.isEmpty else { return }
-            withAnimation(Self.settle) {
+            withAnimation(TableMotion.settle) {
                 guard generation == self.settleGeneration else { return }
                 self.settleOffsets = [:]
             }
@@ -1010,7 +1039,7 @@ final class AppModel {
     private func returnHome(ids: Set<Int>, selection: CardSelection) {
         raise(ids)
         let keepSelection = !matchingMoves(selection).isEmpty
-        withAnimation(Self.flight) {
+        withAnimation(TableMotion.flight) {
             drag = nil
             if !keepSelection {
                 self.selection = nil

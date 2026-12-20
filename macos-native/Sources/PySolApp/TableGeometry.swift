@@ -96,14 +96,50 @@ struct TableColumnSpan: Equatable {
     var visibleWidth: CGFloat
     var columnWidth: CGFloat
 
+    /// The column is still sliding open: its frame is the old width, hanging past the window.
+    var isOpeningSlide: Bool {
+        columnWidth > visibleWidth + 0.5
+    }
+
+    /// Ignore sub-point jitter. Larger than this, and the slow start and end of the sidebar ease are real motion.
+    static let sampleEpsilon: CGFloat = 0.05
+
+    func nearlyEquals(_ other: TableColumnSpan) -> Bool {
+        abs(visibleWidth - other.visibleWidth) < Self.sampleEpsilon
+            && abs(columnWidth - other.columnWidth) < Self.sampleEpsilon
+    }
+
     /// Width the cards should use. Opening the sidebar leaves the column frame wide and slides
     /// it under the window edge, so a proposal from that frame stays large until the slide
     /// finishes. The visible width shrinks with the sidebar. Closing and resizing already change
     /// the proposal every frame; those keep the proposal so the existing animation is untouched.
     func layoutWidth(proposed: CGFloat) -> CGFloat {
-        let overhangs = columnWidth > visibleWidth + 0.5
+        let overhangs = isOpeningSlide
         guard overhangs, visibleWidth > 40 else { return proposed }
         return min(proposed, visibleWidth)
+    }
+
+    /// `followVisible` stays on for the frame after the column frame catches up, while SwiftUI
+    /// may still propose the pre-slide width. Using that proposal would pop the cards wide again.
+    func displayWidth(proposed: CGFloat, followVisible: Bool) -> CGFloat {
+        if followVisible, visibleWidth > 40, isOpeningSlide == false {
+            return min(proposed, visibleWidth)
+        }
+        return layoutWidth(proposed: proposed)
+    }
+
+    /// Keep following the on-screen width through an opening slide. A growing width is a close
+    /// or a resize, and those already update the proposal, so the follow ends.
+    static func nextFollowVisible(
+        followVisible: Bool,
+        previous: TableColumnSpan?,
+        next: TableColumnSpan
+    ) -> Bool {
+        if next.isOpeningSlide { return true }
+        if let previous, next.visibleWidth > previous.visibleWidth + 0.5 {
+            return false
+        }
+        return followVisible
     }
 }
 
