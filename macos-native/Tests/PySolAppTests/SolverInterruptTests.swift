@@ -1,0 +1,78 @@
+import Foundation
+import Testing
+import PySolEngine
+@testable import PySolApp
+
+@MainActor
+@Test func changingTheDealWhileTheSolverRunsAsksBeforeCancelling() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solver-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    let deal = model.game.state.dealNumber
+    model.startManualSolver()
+    #expect(model.solverRunning)
+    model.newDeal()
+    #expect(model.confirmSolverCancel)
+    #expect(model.game.state.dealNumber == deal)
+    model.interruptChoice = .cancel
+    model.confirmSolverCancel = false
+    model.solverDialogDismissed()
+    #expect(model.solverRunning)
+    #expect(model.game.state.dealNumber == deal)
+
+    model.newDeal()
+    #expect(model.confirmSolverCancel)
+    model.interruptChoice = .proceed
+    model.confirmSolverCancel = false
+    model.solverDialogDismissed()
+    #expect(model.game.state.dealNumber == deal + 1)
+    #expect(model.solverRunning == false)
+    model.stopSolver()
+}
+
+@MainActor
+@Test func aCardMoveCancelsTheRunningSolver() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solver-move-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.startManualSolver()
+    #expect(model.solverRunning)
+    model.dealStock()
+    #expect(model.solverRunning == false)
+    #expect(model.solverRoute.isEmpty)
+    model.stopSolver()
+}
+
+@MainActor
+@Test func automaticSwitchRunsForRussianSolitaire() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solver-russian-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.selectGame("russian-solitaire")
+    #expect(model.automaticSolverAvailable)
+    model.setAutomaticSolver(true)
+    #expect(model.profile.automaticSolver)
+    #expect(model.solverRunning)
+    model.stopSolver()
+    #expect(model.solverRunning == false)
+    #expect(model.profile.automaticSolver)
+}
+
+@MainActor
+@Test func automaticSwitchStaysOffWhenTheGameWasNotMeasuredAsFast() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solver-auto-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.selectGame("klondike")
+    if !AutomaticSolverPolicy.isAvailable(gameID: "klondike") {
+        #expect(model.automaticSolverAvailable == false)
+        model.setAutomaticSolver(true)
+        #expect(model.profile.automaticSolver == false)
+        #expect(model.solverRunning == false)
+    }
+    model.stopSolver()
+}

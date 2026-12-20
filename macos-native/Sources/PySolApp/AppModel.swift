@@ -157,6 +157,7 @@ final class AppModel {
     var searchText = ""
     var favoritesOnly = false
     var showStats = false
+    var showAbout = false
     var showRules = false
     var rulesTarget = "klondike"
     var dealField = "1"
@@ -185,6 +186,22 @@ final class AppModel {
     var searchFocusID = 0
     /// Bumped when the deal-number command should focus that field.
     var dealFocusID = 0
+    /// Actions or the solver, inside the current-game page.
+    var currentSection: CurrentSection = .actions
+    /// The sheet that asks before a new game or deal cancels a running solver.
+    var confirmSolverCancel = false
+    var solverVerdict: SolverVerdict?
+    var solverNodes = 0
+    /// Winning moves for the position that was searched. Not offered as a rewind in this round.
+    var solverRoute: [MoveAction] = []
+    var solverRunning = false
+    @ObservationIgnored var interruptChoice: InterruptChoice = .cancel
+    @ObservationIgnored var solverManual = false
+    @ObservationIgnored var solverControl: SolverControl?
+    @ObservationIgnored var holdAutomatic = false
+    @ObservationIgnored var pendingDealChange: DealChange?
+    @ObservationIgnored var solverRunID: UInt64 = 0
+    @ObservationIgnored var solverTask: Task<Void, Never>?
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -267,6 +284,7 @@ final class AppModel {
         reloadMoves()
         noteLayoutAnchor()
         startClock()
+        scheduleAutomaticSolver()
     }
 
     func noteGameWindow(_ window: NSWindow?) {
@@ -570,6 +588,11 @@ final class AppModel {
 
     func newDeal() {
         guard !isReplaying else { return }
+        guard solverAllows(.newDeal) else { return }
+        performNewDeal()
+    }
+
+    func performNewDeal() {
         closeDeal()
         let number = game.state.dealNumber + 1
         let before = layout()
@@ -584,6 +607,11 @@ final class AppModel {
 
     func restartDeal() {
         guard !isReplaying else { return }
+        guard solverAllows(.restart) else { return }
+        performRestartDeal()
+    }
+
+    func performRestartDeal() {
         closeDeal()
         let before = layout()
         clearMotion()
@@ -618,6 +646,11 @@ final class AppModel {
             dealField = String(game.state.dealNumber)
             return
         }
+        guard solverAllows(.commitField(number)) else { return }
+        performCommitDealField(number)
+    }
+
+    func performCommitDealField(_ number: Int) {
         closeDeal()
         let before = layout()
         clearMotion()
@@ -639,8 +672,13 @@ final class AppModel {
     func selectGame(_ id: String) {
         guard id != game.metadata.id, !isReplaying else { return }
         guard GameCatalog.metadata(id: id) != nil else { return }
+        guard solverAllows(.select(id)) else { return }
+        performSelectGame(id)
+    }
+
+    func performSelectGame(_ id: String) {
         if parkedSession?.gameID == id {
-            returnToPreviousGame()
+            performReturnToPreviousGame()
             return
         }
         parkCurrentDeal()
@@ -657,6 +695,12 @@ final class AppModel {
 
     /// Restores the deal that was playing before the last switch, including its cards, undo stack, and time.
     func returnToPreviousGame() {
+        guard canReturnToPreviousGame else { return }
+        guard solverAllows(.returnToPrevious) else { return }
+        performReturnToPreviousGame()
+    }
+
+    func performReturnToPreviousGame() {
         guard canReturnToPreviousGame, let parked = parkedSession else { return }
         closeDeal()
         parkedSession = nil
@@ -686,6 +730,7 @@ final class AppModel {
         selection = nil
         clearHint()
         reloadMoves()
+        noteSolverPositionChanged()
         persist()
         play("undo")
         raise(movedCardIDs(from: before, to: layout()))
@@ -703,6 +748,7 @@ final class AppModel {
         selection = nil
         clearHint()
         reloadMoves()
+        noteSolverPositionChanged()
         let wonBefore = game.state.won
         finishIfWon()
         persist()
@@ -749,6 +795,8 @@ final class AppModel {
     func autoComplete() {
         guard !isReplaying, !game.state.won else { return }
         cancelReplay()
+        holdAutomatic = true
+        cancelSolverSearch()
         isReplaying = true
         var moves: [Move] = []
         var transaction = Transaction()
@@ -764,8 +812,10 @@ final class AppModel {
         reloadMoves()
         guard !moves.isEmpty else {
             isReplaying = false
+            holdAutomatic = false
             hintMove = nil
             showStatus(text("status.nothingToFinish"))
+            scheduleAutomaticSolver()
             return
         }
         clearHint()
@@ -778,10 +828,12 @@ final class AppModel {
                 _ = self.apply(move)
             }
             self.isReplaying = false
+            self.holdAutomatic = false
             if self.game.state.won {
                 self.sounds.play("gamewon")
             }
             self.persist()
+            self.scheduleAutomaticSolver()
         }
     }
 
@@ -1127,6 +1179,7 @@ final class AppModel {
         dealField = String(game.state.dealNumber)
         rulesTarget = game.metadata.id
         reloadMoves()
+        noteSolverPositionChanged()
         persist()
         play("deal01")
         showCurrentGamePage()
@@ -1174,6 +1227,7 @@ final class AppModel {
         dealField = String(game.state.dealNumber)
         rulesTarget = game.metadata.id
         reloadMoves()
+        noteSolverPositionChanged()
         persist()
         showCurrentGamePage()
     }
@@ -1277,6 +1331,7 @@ final class AppModel {
         selection = nil
         clearHint()
         reloadMoves()
+        noteSolverPositionChanged()
         if !game.state.won {
             noteMove(move)
         }
@@ -1293,6 +1348,7 @@ final class AppModel {
         clearMotion()
         clearHint()
         reloadMoves()
+        noteSolverPositionChanged()
         noteLayoutAnchor()
         dealField = String(game.state.dealNumber)
     }
@@ -1612,7 +1668,7 @@ final class AppModel {
         SavedSession(game: game, elapsedSeconds: elapsed, resultRecorded: resultRecorded)
     }
 
-    private func persist() {
+    func persist() {
         var session = currentSession()
         session.resultRecorded = resultRecorded
         try? store.saveSession(session)

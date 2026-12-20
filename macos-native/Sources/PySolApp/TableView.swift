@@ -1090,13 +1090,14 @@ struct SettingsSwitchRow: View {
     var title: String
     var help: String
     var isOn: Bool
+    var enabled: Bool = true
     var marker: String
     var set: @MainActor (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Text(title)
-                .foregroundStyle(Color(nsColor: .labelColor))
+                .foregroundStyle(Color(nsColor: enabled ? .labelColor : .secondaryLabelColor))
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Toggle(
@@ -1113,6 +1114,7 @@ struct SettingsSwitchRow: View {
             .toggleStyle(.switch)
             .labelsHidden()
             .controlSize(.large)
+            .disabled(!enabled)
             .accessibilityLabel(title)
         }
         .frame(maxWidth: .infinity, minHeight: 28, alignment: .center)

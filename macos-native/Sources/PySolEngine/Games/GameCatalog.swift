@@ -3,7 +3,7 @@ import Foundation
 /// One value the interface can store, whichever ruleset is in play.
 /// Requirements forward to the inner game. Undo and hints come from the protocol defaults,
 /// which write state and history back through these setters.
-public struct PlayableGame: SolitaireGame {
+public struct PlayableGame: SolitaireGame, Sendable {
     private var game: any SolitaireGame
 
     public init(game: any SolitaireGame) {
@@ -52,6 +52,18 @@ public struct PlayableGame: SolitaireGame {
     }
 
     public func isWonState() -> Bool { game.isWonState() }
+
+    public mutating func normalizeAfterMove() {
+        game.normalizeAfterMove()
+    }
+
+    public func solverSymmetryGroups() -> [[Int]] {
+        game.solverSymmetryGroups()
+    }
+
+    public func solverCommittedMoves() -> [Move] {
+        game.solverCommittedMoves()
+    }
 
     public mutating func autoComplete() -> [Move] {
         game.autoComplete()

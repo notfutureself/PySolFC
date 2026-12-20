@@ -45,6 +45,7 @@ enum MenuAction: String, CaseIterable {
     case currentPage
     case settingsPage
     case settings
+    case stopSolver
 }
 
 struct MenuShortcut: Equatable {
@@ -100,6 +101,8 @@ enum MenuCatalog {
             return MenuShortcut(key: "3", modifiers: .command)
         case .settings:
             return MenuShortcut(key: ",", modifiers: .command)
+        case .stopSolver:
+            return MenuShortcut(key: ".", modifiers: .command)
         }
     }
 }

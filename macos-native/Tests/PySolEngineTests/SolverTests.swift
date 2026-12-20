@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import PySolEngine
+
+@Test func positionKeyIgnoresScoreAndMoveCountAndKeepsFaceRoundAndSymmetry() throws {
+    var game = try #require(GameCatalog.make(id: "russian-solitaire", dealNumber: 3))
+    let original = SolverPosition.key(of: game)
+    game.state.moveCount = 40
+    game.state.score = -15
+    game.state.seed = 99
+    game.state.dealNumber = 8
+    game.state.won = true
+    game.state.maxRounds = 7
+    #expect(SolverPosition.key(of: game) == original)
+
+    game.state.round = 4
+    #expect(SolverPosition.key(of: game) != original)
+    game.state.round = 1
+    game.state.baseRank = .ace
+    #expect(SolverPosition.key(of: game) != original)
+    game.state.baseRank = nil
+    game.state.sequence = 3
+    #expect(SolverPosition.key(of: game) != original)
+    game.state.sequence = 0
+
+    let column = game.layout.tableau[0]
+    let faceIndex = try #require(game.state.piles[column].cards.indices.first)
+    game.state.piles[column].cards[faceIndex].faceUp.toggle()
+    let flipped = SolverPosition.key(of: game)
+    #expect(flipped != original)
+    game.state.piles[column].cards[faceIndex].faceUp.toggle()
+    #expect(SolverPosition.key(of: game) == original)
+
+    var swapped = game
+    let left = game.layout.tableau[1]
+    let right = game.layout.tableau[4]
+    swapped.state.piles[left].cards = game.state.piles[right].cards
+    swapped.state.piles[right].cards = game.state.piles[left].cards
+    #expect(SolverPosition.key(of: swapped) == SolverPosition.key(of: game))
+
+    let move = Move(
+        action: .transfer(from: left, to: right, count: 1),
+        label: "ignored",
+        checkpointBefore: game.state.checkpoint,
+        checkpointAfter: game.state.checkpoint
+    )
+    #expect(move.checkpointBefore != nil)
+    #expect(SolverPosition.key(of: game) == original)
+}
+
+@Test func russianSolitaireFindsAShortWinAndProvesAStuckDeal() throws {
+    let won = try russian(columns: [
+        [Card(id: 1, suit: .hearts, rank: .ace, faceUp: true)],
+        [Card(id: 2, suit: .hearts, rank: .two, faceUp: true)]
+    ])
+    let result = WinnabilitySolver.solve(
+        game: won,
+        budget: SolverBudget(maxNodes: 100, maxSeconds: 2, maxTableEntries: 100),
+        control: SolverControl()
+    )
+    #expect(result.verdict == .winnable)
+    #expect(result.stop == .solved)
+    #expect(SolverRoute.wins(result.route, from: won))
+
+    let stuck = try russian(columns: [
+        [Card(id: 3, suit: .spades, rank: .five, faceUp: true)]
+    ])
+    let loss = WinnabilitySolver.solve(
+        game: stuck,
+        budget: SolverBudget(maxNodes: 20, maxSeconds: 2, maxTableEntries: 20),
+        control: SolverControl()
+    )
+    #expect(loss.verdict == .unwinnable)
+    #expect(loss.stop == .exhausted)
+    #expect(loss.route.isEmpty)
+}
+
+@Test func aShortBudgetIsUndeterminedRatherThanUnwinnable() throws {
+    let game = try russian(columns: [
+        [Card(id: 1, suit: .hearts, rank: .ace, faceUp: true)],
+        [Card(id: 2, suit: .hearts, rank: .two, faceUp: true)]
+    ])
+    let result = WinnabilitySolver.solve(
+        game: game,
+        budget: SolverBudget(maxNodes: 1, maxSeconds: 2, maxTableEntries: 10),
+        control: SolverControl()
+    )
+    #expect(result.verdict == .undetermined)
+    #expect(result.verdict != .unwinnable)
+    #expect(result.stop == .nodeBudget)
+}
+
+@Test func cancellingTheSearchIsUndetermined() throws {
+    let game = try #require(GameCatalog.make(id: "klondike", dealNumber: 1))
+    let control = SolverControl()
+    control.cancel()
+    let result = WinnabilitySolver.solve(
+        game: game,
+        budget: SolverBudget(maxNodes: 100_000, maxSeconds: 5, maxTableEntries: 10_000),
+        control: control
+    )
+    #expect(result.verdict == .undetermined)
+    #expect(result.stop == .cancelled)
+    #expect(result.verdict != .unwinnable)
+}
+
+@Test func sameSuitGamesDoNotCommitKlondikeFoundationMoves() throws {
+    for id in ["russian-solitaire", "yukon", "klondike"] {
+        let game = try #require(GameCatalog.make(id: id, dealNumber: 1))
+        #expect(game.solverCommittedMoves().isEmpty, "\(id) committed a shortcut")
+    }
+    let russian = try #require(GameCatalog.make(id: "russian-solitaire", dealNumber: 1))
+    #expect(russian.solverSymmetryGroups().contains(russian.layout.tableau))
+}
+
+@Test func oneCoordinatorRunsOneSearchAtATime() async throws {
+    let coordinator = SolverCoordinator()
+    let game = try #require(GameCatalog.make(id: "klondike", dealNumber: 1))
+    let budget = SolverBudget(maxNodes: 5_000_000, maxSeconds: 30, maxTableEntries: 200_000)
+    let firstControl = SolverControl()
+    let first = await coordinator.start(game: game, budget: budget, control: firstControl) { _ in }
+    try await Task.sleep(for: .milliseconds(150))
+    let entered = await coordinator.peakConcurrency()
+    #expect(entered == 1)
+    let secondControl = SolverControl()
+    let second = await coordinator.start(game: game, budget: budget, control: secondControl) { _ in }
+    firstControl.cancel()
+    let firstResult = await first.value()
+    #expect(firstResult.verdict == .undetermined)
+    #expect(firstResult.stop == .cancelled)
+    secondControl.cancel()
+    let secondResult = await second.value()
+    #expect(secondResult.verdict == .undetermined)
+    #expect(secondResult.stop == .cancelled)
+    let peak = await coordinator.peakConcurrency()
+    #expect(peak == 1)
+}
+
+@Test func everyRegisteredGameAnswersTheSolver() throws {
+    let budget = SolverBudget(maxNodes: 60, maxSeconds: 0.05, maxTableEntries: 60)
+    #expect(!GameCatalog.allMetadata.isEmpty)
+    for meta in GameCatalog.allMetadata {
+        let game = try #require(GameCatalog.make(id: meta.id, dealNumber: 1), "\(meta.id) did not deal")
+        let result = WinnabilitySolver.solve(game: game, budget: budget, control: SolverControl())
+        switch result.verdict {
+        case .winnable:
+            #expect(SolverRoute.wins(result.route, from: game), "\(meta.id) route did not win")
+        case .unwinnable, .undetermined:
+            #expect(result.route.isEmpty, "\(meta.id) kept a route without a win")
+        }
+    }
+}
+
+@Test func automaticModeFollowsTheMeasuredDeals() {
+    #expect(AutomaticSolverPolicy.isAvailable(gameID: "russian-solitaire"))
+    for id in AutomaticSolverPolicy.measuredGameIDs where id != "russian-solitaire" {
+        #expect(!AutomaticSolverPolicy.isAvailable(gameID: id))
+    }
+}
+
+@Test func favoriteSolveTimes() throws {
+    guard ProcessInfo.processInfo.environment["PYSOL_SOLVER_BENCHMARK"] == "1" else { return }
+    let deals = [1, 2]
+    let budgets = [
+        ("automatic", AutomaticSolverPolicy.automaticBudget),
+        ("patient", SolverBudget(maxNodes: 200_000, maxSeconds: 3, maxTableEntries: 200_000))
+    ]
+    var lines = ["game,deal,budget,verdict,stop,nodes,seconds"]
+    for id in AutomaticSolverPolicy.measuredGameIDs {
+        for deal in deals where budgets.contains(where: { _ in true }) {
+            for (name, budget) in budgets {
+                let game = try #require(GameCatalog.make(id: id, dealNumber: deal))
+                let result = WinnabilitySolver.solve(game: game, budget: budget, control: SolverControl())
+                let line = "\(id),\(deal),\(name),\(result.verdict.rawValue),\(result.stop.rawValue),\(result.nodes),\(String(format: "%.3f", result.seconds))"
+                lines.append(line)
+                print(line)
+            }
+        }
+    }
+    let url = URL(fileURLWithPath: "/tmp/solver-benchmark.csv")
+    try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+}
+
+private func russian(columns: [[Card]]) throws -> PlayableGame {
+    var game = try #require(GameCatalog.make(id: "russian-solitaire", dealNumber: 1))
+    for index in game.state.piles.indices {
+        game.state.piles[index].cards = []
+    }
+    for (offset, cards) in columns.enumerated() {
+        let pile = game.layout.tableau[offset]
+        game.state.piles[pile].cards = cards
+    }
+    game.state.won = false
+    game.state.moveCount = 0
+    game.state.score = 0
+    return game
+}

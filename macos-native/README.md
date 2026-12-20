@@ -54,6 +54,14 @@ The app ships two languages: English and Brazilian Portuguese. The Game menu and
 
 Tableau families include Klondike, Gypsy, FreeCell, Spider, Yukon, Forty Thieves, Fan, Beleaguered Castle, Baker's Dozen, and Canfield. Specialty families include Pyramid, Golf, TriPeaks, Accordion, Calculation, Numerica, Montana, Terrace, Clock, Sultan, Osmosis, and Carpet. `PROGRESS.md` records the deals in each family and the variants that are still open.
 
+## Solver
+
+Every new game has to work with the solver. A ruleset is not finished until a fresh deal can be passed to `WinnabilitySolver` and the search returns one of three answers without crashing: winnable, unwinnable, or undetermined. A winnable answer carries a route, and playing that route with the game's own `apply` must reach a won position.
+
+The solver does not keep a second copy of the rules. It copies the game and calls `proposedMoves()`, `performProposed(_:)`, `normalizeAfterMove()`, and `isWonState()`. Face-up flips, Spider suit removal, and reserve fills belong in `performProposed` (the current games already do this) or in `normalizeAfterMove()`. The default of `normalizeAfterMove()` does nothing, and a second call must be harmless.
+
+`everyRegisteredGameAnswersTheSolver` deals every game in `GameCatalog` and checks that contract.
+
 ## Layout
 
 - `Sources/PySolEngine` — rules, deals, undo, hints, and saves

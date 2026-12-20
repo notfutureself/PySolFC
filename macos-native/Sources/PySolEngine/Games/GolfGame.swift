@@ -166,6 +166,11 @@ public struct GolfGame: SolitaireGame {
         layout.tableau.allSatisfy { state.piles[$0].cards.isEmpty }
     }
 
+    /// Every column plays by the same rank rule, so the solver may sort them in the position key.
+    public func solverSymmetryGroups() -> [[Int]] {
+        layout.tableau.count > 1 ? [layout.tableau] : []
+    }
+
     private func plays(_ card: Card, onto waste: Card) -> Bool {
         if !kind.kingsPlay, card.rank == .king || waste.rank == .king {
             return false

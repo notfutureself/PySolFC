@@ -215,6 +215,29 @@ private struct CurrentGamePage: View {
     var dealFocused: FocusState<Bool>.Binding
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker(model.text("solver.actions"), selection: $model.currentSection) {
+                Text(model.text("solver.actions")).tag(CurrentSection.actions)
+                Text(model.text("solver.section")).tag(CurrentSection.solver)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("sidebar.current.sections")
+            .background(FrameMarker(name: "sidebar.current.sections"))
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            switch model.currentSection {
+            case .actions:
+                actionList
+            case .solver:
+                SolverPane(model: model)
+            }
+        }
+    }
+
+    private var actionList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 TextCommand(title: model.text("toolbar.newDeal"), marker: "sidebar.newDeal") {
@@ -295,6 +318,71 @@ private struct CurrentGamePage: View {
             .padding(.horizontal, 10)
             .padding(.top, 4)
             .padding(.bottom, 12)
+        }
+    }
+}
+
+/// The check, the answer, and the automatic switch. The sidebar is narrow, so this stays short.
+private struct SolverPane: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(model.text("solver.warning"))
+                    .font(.callout)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(model.text("solver.caveat"))
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.solverRunning {
+                    Text(model.solverProgressText())
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(FrameMarker(name: "sidebar.solver.status"))
+                    TextCommand(title: model.text("solver.cancel"), marker: "sidebar.solver.cancel") {
+                        model.stopSolver()
+                    }
+                } else {
+                    TextCommand(
+                        title: model.text("solver.check"),
+                        enabled: !model.isReplaying,
+                        marker: "sidebar.solver.check"
+                    ) {
+                        model.startManualSolver()
+                    }
+                }
+                if let verdict = model.solverVerdictText() {
+                    Text(verdict)
+                        .font(.headline)
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(FrameMarker(name: "sidebar.solver.result"))
+                        .accessibilityIdentifier("sidebar.solver.result")
+                }
+                SettingsSwitchRow(
+                    title: model.text("solver.automatic"),
+                    help: model.automaticSolverAvailable
+                        ? model.text("solver.automaticHelp")
+                        : model.text("solver.unavailable"),
+                    isOn: model.automaticSolverSwitchOn,
+                    enabled: model.automaticSolverAvailable,
+                    marker: "sidebar.solver.automatic"
+                ) { model.setAutomaticSolver($0) }
+                if !model.automaticSolverAvailable {
+                    Text(model.text("solver.unavailable"))
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(FrameMarker(name: "sidebar.solver.unavailable"))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -557,7 +645,7 @@ struct StatsSheet: View {
 }
 
 /// Accent fill and white title, the same blue as the rules Done button, kept on the trailing side of the sheet.
-private struct ProminentDoneButtonStyle: ButtonStyle {
+struct ProminentDoneButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body)

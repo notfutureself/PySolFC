@@ -10,6 +10,7 @@ import Testing
     #expect(profile.soundEnabled)
     #expect(profile.language == .system)
     #expect(profile.automaticHints)
+    #expect(profile.automaticSolver == false)
     #expect(profile.cardMotion == .fade)
 
     var chosen = profile

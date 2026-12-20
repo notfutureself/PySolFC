@@ -23,6 +23,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var soundEnabled: Bool
     /// Orange outlines on legal places while a card is selected. A hint the player asks for is separate.
     public var automaticHints: Bool
+    /// Background winnability check for games that finished inside the automatic budget.
+    public var automaticSolver: Bool
     public var cardMotion: CardMotionStyle
 
     public init(
@@ -34,6 +36,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         tableID: String = AppearanceID.defaultTable,
         soundEnabled: Bool = true,
         automaticHints: Bool = true,
+        automaticSolver: Bool = false,
         cardMotion: CardMotionStyle = .fade
     ) {
         self.stats = stats
@@ -44,6 +47,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.tableID = tableID
         self.soundEnabled = soundEnabled
         self.automaticHints = automaticHints
+        self.automaticSolver = automaticSolver
         self.cardMotion = cardMotion
     }
 
@@ -56,6 +60,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case tableID
         case soundEnabled
         case automaticHints
+        case automaticSolver
         case cardMotion
     }
 
@@ -69,6 +74,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
+        automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
         cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .fade
     }
 
@@ -82,6 +88,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(tableID, forKey: .tableID)
         try container.encode(soundEnabled, forKey: .soundEnabled)
         try container.encode(automaticHints, forKey: .automaticHints)
+        try container.encode(automaticSolver, forKey: .automaticSolver)
         try container.encode(cardMotion, forKey: .cardMotion)
     }
 

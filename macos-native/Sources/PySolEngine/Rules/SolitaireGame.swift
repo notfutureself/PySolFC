@@ -6,7 +6,11 @@ import Foundation
 /// Adding a game means conforming to this protocol, registering metadata in
 /// `GameCatalog`, and describing a `LayoutMap`. Rule predicates live in
 /// `RulePrimitives` so new games reuse the same building blocks.
-public protocol SolitaireGame {
+///
+/// Every new game also has to work with `WinnabilitySolver`. The solver copies
+/// the game and uses `proposedMoves()`, `performProposed`, `normalizeAfterMove`,
+/// and `isWonState()`. It does not keep a second description of the rules.
+public protocol SolitaireGame: Sendable {
     var metadata: GameMetadata { get }
     var state: GameState { get set }
     var history: UndoRedoStack<Move> { get set }
@@ -40,6 +44,23 @@ public protocol SolitaireGame {
 
     /// Safe automatic moves. The default plays hint scores of 1000 and above.
     mutating func autoComplete() -> [Move]
+
+    /// Flips, completed-suit removal, and reserve fills that follow a player move.
+    /// The current games do this inside `performProposed`. The solver calls this
+    /// afterward so a game that keeps those steps separate still lands on the
+    /// position the player would see. A second call must be harmless.
+    mutating func normalizeAfterMove()
+
+    /// Pile indexes that follow the same rules. The solver sorts each group before
+    /// it hashes a position. The default is the free cells. Columns belong here
+    /// only when swapping them cannot change what a later move is allowed to do.
+    func solverSymmetryGroups() -> [[Int]]
+
+    /// Moves the solver may play while ignoring every other move, because a win
+    /// that exists is still reachable after one of them. The default is none.
+    /// Klondike's opposite-color foundation shortcut is not the default: it is
+    /// wrong for a game that builds down by suit, including Russian Solitaire.
+    func solverCommittedMoves() -> [Move]
 }
 
 extension SolitaireGame {
@@ -143,6 +164,15 @@ extension SolitaireGame {
         guard model.cards.indices.contains(index), index == model.cards.count - 1 else { return false }
         return model.cards[index].faceUp
     }
+
+    public mutating func normalizeAfterMove() {}
+
+    public func solverSymmetryGroups() -> [[Int]] {
+        let cells = layout.freeCells
+        return cells.count > 1 ? [cells] : []
+    }
+
+    public func solverCommittedMoves() -> [Move] { [] }
 
     public func destinations(from pile: Int, count: Int) -> [Int] {
         proposedMoves().compactMap { move in

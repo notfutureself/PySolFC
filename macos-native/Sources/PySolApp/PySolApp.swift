@@ -64,6 +64,31 @@ struct ContentView: View {
             .sheet(isPresented: $model.showStats) {
                 StatsSheet(model: model)
             }
+            .sheet(isPresented: $model.showAbout) {
+                AboutSheet(model: model)
+            }
+            .confirmationDialog(
+                model.text("solver.interrupt.title"),
+                isPresented: $model.confirmSolverCancel,
+                titleVisibility: .visible
+            ) {
+                Button(model.text("solver.interrupt.confirm")) {
+                    model.interruptChoice = .proceed
+                }
+                Button(model.text("solver.interrupt.cancel"), role: .cancel) {
+                    model.interruptChoice = .cancel
+                }
+            } message: {
+                Text(model.text("solver.interrupt.message"))
+            }
+            .onChange(of: model.confirmSolverCancel) { _, shown in
+                // The button sets the choice in the same turn. Resolve on the next
+                // turn so a dismiss notification cannot clear the choice first.
+                guard !shown else { return }
+                Task { @MainActor in
+                    model.solverDialogDismissed()
+                }
+            }
     }
 }
 
@@ -93,6 +118,9 @@ struct GameCommands: Commands {
     var model: AppModel
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button(model.text("about.menu")) { model.showAbout = true }
+        }
         CommandGroup(replacing: .appSettings) {
             Button(model.text("sidebar.settings")) { model.openSettings() }
                 .modifier(MenuKey(action: .settings))
@@ -140,6 +168,9 @@ struct GameCommands: Commands {
             Button(model.text("toolbar.autoComplete")) { model.autoComplete() }
                 .modifier(MenuKey(action: .autoComplete))
                 .disabled(model.isReplaying || model.game.state.won)
+            Button(model.text("menu.stopSolver")) { model.stopSolver() }
+                .modifier(MenuKey(action: .stopSolver))
+                .disabled(!model.solverRunning)
             Button(model.text("menu.dealFromStock")) { model.dealStock() }
                 .modifier(MenuKey(action: .dealStock))
                 .disabled(!model.canDealStock)

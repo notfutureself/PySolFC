@@ -21,7 +21,8 @@ import PySolEngine
         .gamesPage: "cmd-1",
         .currentPage: "cmd-2",
         .settingsPage: "cmd-3",
-        .settings: "cmd-,"
+        .settings: "cmd-,",
+        .stopSolver: "cmd-."
     ]
     let bare: [MenuAction] = [.autoComplete, .statistics, .dealNumber, .favorites, .toggleFavorite]
     for action in MenuAction.allCases {

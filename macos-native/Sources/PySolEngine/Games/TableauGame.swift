@@ -374,6 +374,25 @@ public struct TableauGame: SolitaireGame {
         }
         return performed
     }
+
+    /// Columns, free cells, and foundations share one rule each. Swapping two
+    /// piles inside a group does not change a later move. Reserves stay put:
+    /// a reserve is not a column.
+    public func solverSymmetryGroups() -> [[Int]] {
+        [layout.tableau, layout.freeCells, layout.foundations].filter { $0.count > 1 }
+    }
+
+    /// Removing a finished King-to-Ace suit cannot take a card the rest of the
+    /// deal still needs. No other shortcut is committed. Same-suit builds,
+    /// including Russian Solitaire, do not use Klondike's foundation rule.
+    public func solverCommittedMoves() -> [Move] {
+        guard spec.spiderRemove else { return [] }
+        return proposedMoves().filter { move in
+            guard move.hintScore >= 1_200 else { return false }
+            guard case .transfer(let from, let to, _) = move.action else { return false }
+            return layout.tableau.contains(from) && layout.tableau.contains(to)
+        }
+    }
 }
 
 extension TableauGame {
