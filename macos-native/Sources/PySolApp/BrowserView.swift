@@ -23,14 +23,18 @@ struct GameBrowser: View {
             }
             .toggleStyle(.button)
             .padding(10)
-            if model.visibleGames.isEmpty {
-                ContentUnavailableView(
-                    model.favoritesOnly ? model.text("browser.noFavorites") : model.text("browser.noMatches"),
-                    systemImage: model.favoritesOnly ? "star" : "magnifyingglass",
-                    description: Text(model.favoritesOnly ? model.text("browser.noFavoritesDetail") : model.text("browser.noMatchesDetail"))
-                )
-            } else {
-                List {
+            // The sidebar search field is hosted by this list. Replacing the list with the
+            // empty state removes the field and leaves the typed query with no way to clear it.
+            List {
+                if model.visibleGames.isEmpty {
+                    ContentUnavailableView(
+                        model.favoritesOnly ? model.text("browser.noFavorites") : model.text("browser.noMatches"),
+                        systemImage: model.favoritesOnly ? "star" : "magnifyingglass",
+                        description: Text(model.favoritesOnly ? model.text("browser.noFavoritesDetail") : model.text("browser.noMatchesDetail"))
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                    .listRowSeparator(.hidden)
+                } else {
                     ForEach(model.visibleCategories, id: \.self) { category in
                         Section(model.categoryTitle(category)) {
                             ForEach(model.games(in: category)) { meta in
@@ -39,8 +43,8 @@ struct GameBrowser: View {
                         }
                     }
                 }
-                .listStyle(.sidebar)
             }
+            .listStyle(.sidebar)
             Picker(model.text("language.menu"), selection: languageBinding) {
                 ForEach(AppLanguage.allCases, id: \.self) { language in
                     Text(model.languageTitle(language)).tag(language)

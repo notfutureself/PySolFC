@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import PySolEngine
 
@@ -29,6 +30,7 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 960, minHeight: 640)
+        .onAppear { SidebarSearchFocus.install() }
         .sheet(isPresented: $model.showStats) {
             StatsSheet(model: model)
         }
@@ -87,5 +89,53 @@ struct GameCommands: Commands {
             TablePicker(model: model)
             SoundPicker(model: model)
         }
+    }
+}
+
+/// Clicks on the table do not take keyboard focus away from the sidebar search field.
+/// H and Space are then inserted into the search. A query that matches nothing used to
+/// remove the list that hosts the field, so the sidebar could not be cleared.
+@MainActor
+enum SidebarSearchFocus {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            MainActor.assumeIsolated {
+                resignIfClickLeavesText(event)
+            }
+            return event
+        }
+    }
+
+    static func resignIfClickLeavesText(_ event: NSEvent) {
+        guard let window = event.window else { return }
+        guard window.firstResponder is NSTextView else { return }
+        guard clickIsInsideTextInput(hitView(for: event), window: window) == false else { return }
+        window.makeFirstResponder(nil)
+    }
+
+    static func hitView(for event: NSEvent) -> NSView? {
+        guard let window = event.window, let content = window.contentView else { return nil }
+        let inContent = content.convert(event.locationInWindow, from: nil)
+        let inSuperview = content.superview?.convert(inContent, from: content) ?? event.locationInWindow
+        return content.hitTest(inSuperview)
+    }
+
+    static func clickIsInsideTextInput(_ hit: NSView?, window: NSWindow) -> Bool {
+        guard let hit else { return false }
+        if let editor = window.firstResponder as? NSTextView {
+            if hit === editor || hit.isDescendant(of: editor) { return true }
+            if let field = editor.delegate as? NSTextField, hit === field || hit.isDescendant(of: field) {
+                return true
+            }
+        }
+        var current: NSView? = hit
+        while let view = current {
+            if view is NSTextField || view is NSTextView { return true }
+            current = view.superview
+        }
+        return false
     }
 }

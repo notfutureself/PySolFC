@@ -1,4 +1,6 @@
+import AppKit
 import CoreGraphics
+import SwiftUI
 import Testing
 import PySolEngine
 @testable import PySolApp
@@ -120,6 +122,84 @@ import PySolEngine
     #expect(anchor.height == 530)
     anchor.note(gameID: "klondike", dealNumber: 4, designHeight: 380, reset: true)
     #expect(anchor.height == 380)
+}
+
+@Test func saveAspectImageCoversTheTableAndKeepsItsRatio() {
+    let image = CGSize(width: 1440, height: 906.75)
+    let windowed = CGSize(width: 950, height: 700)
+    let cover = TableTileFrame.cover(imageSize: image, bounds: windowed)
+    #expect(cover.minX <= 0.01)
+    #expect(cover.minY <= 0.01)
+    #expect(cover.maxX >= windowed.width - 0.01)
+    #expect(cover.maxY >= windowed.height - 0.01)
+    #expect(abs(cover.height - windowed.height) < 0.01)
+    #expect(cover.width > windowed.width)
+    #expect(abs(cover.width / cover.height - image.width / image.height) < 0.001)
+
+    let wide = CGSize(width: 2000, height: 700)
+    let wideCover = TableTileFrame.cover(imageSize: image, bounds: wide)
+    #expect(abs(wideCover.width - wide.width) < 0.01)
+    #expect(wideCover.height > wide.height)
+    #expect(wideCover.minY < 0)
+    #expect(wideCover.maxY > wide.height)
+
+    let tall = CGSize(width: 800, height: 1100)
+    let tallCover = TableTileFrame.cover(imageSize: image, bounds: tall)
+    #expect(abs(tallCover.height - tall.height) < 0.01)
+    #expect(tallCover.width > tall.width)
+    #expect(covers(tallCover, tall))
+}
+
+@MainActor
+@Test func forestBackgroundHasNoFeltBandsAndATileStillRepeats() throws {
+    let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    let library = AssetLibrary.discover(roots: AssetLibrary.searchRoots(start: root))
+    let forest = try #require(library.tiles.first { $0.id == "save-aspect/Dark_Forest.jpg" })
+    #expect(forest.scale == .aspect)
+    let wood = try #require(library.tiles.first { $0.id == "Wood.png" })
+    #expect(wood.scale == .tile)
+    let forestImage = try #require(NSImage(contentsOf: forest.url))
+    let woodImage = try #require(NSImage(contentsOf: wood.url))
+    let size = CGSize(width: 950, height: 700)
+
+    let felt = try render(FeltBackground(theme: .classicGreen, tile: nil, scale: .tile), size: size)
+    let covered = try render(FeltBackground(theme: .classicGreen, tile: forestImage, scale: .aspect), size: size)
+    let tiled = try render(FeltBackground(theme: .classicGreen, tile: woodImage, scale: .tile), size: size)
+
+    let feltTop = sample(felt, x: felt.width / 2, y: 8)
+    let top = sample(covered, x: covered.width / 2, y: 8)
+    let bottom = sample(covered, x: covered.width / 2, y: covered.height - 9)
+    #expect(distance(top, feltTop) > 40, "top band is still the felt \(top) vs \(feltTop)")
+    #expect(distance(top, bottom) > 20, "top and bottom are the same felt band \(top)")
+
+    let feltCorner = sample(felt, x: 8, y: 8)
+    let woodCorner = sample(tiled, x: 8, y: 8)
+    let woodRepeat = sample(tiled, x: 8, y: 8 + Int(woodImage.size.height))
+    #expect(distance(woodCorner, feltCorner) > 40)
+    #expect(distance(woodCorner, woodRepeat) < 8, "tile did not repeat \(woodCorner) vs \(woodRepeat)")
+}
+
+private func covers(_ rect: CGRect, _ bounds: CGSize) -> Bool {
+    rect.minX <= 0.01 && rect.minY <= 0.01 && rect.maxX >= bounds.width - 0.01 && rect.maxY >= bounds.height - 0.01
+}
+
+@MainActor
+private func render(_ view: some View, size: CGSize) throws -> CGImage {
+    let framed = view.frame(width: size.width, height: size.height)
+    let renderer = ImageRenderer(content: framed)
+    renderer.scale = 1
+    renderer.proposedSize = ProposedViewSize(width: size.width, height: size.height)
+    return try #require(renderer.cgImage)
+}
+
+private func sample(_ image: CGImage, x: Int, y: Int) -> (Int, Int, Int, Int) {
+    let data = image.dataProvider!.data! as Data
+    let offset = y * image.bytesPerRow + x * (image.bitsPerPixel / 8)
+    return (Int(data[offset]), Int(data[offset + 1]), Int(data[offset + 2]), Int(data[offset + 3]))
+}
+
+private func distance(_ lhs: (Int, Int, Int, Int), _ rhs: (Int, Int, Int, Int)) -> Int {
+    abs(lhs.0 - rhs.0) + abs(lhs.1 - rhs.1) + abs(lhs.2 - rhs.2)
 }
 
 private func cascadeStep(in geometry: TableGeometry, pile: Int) throws -> CGFloat {

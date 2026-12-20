@@ -468,36 +468,50 @@ private struct EmptySlot: View {
     }
 }
 
-private struct FeltBackground: View {
+struct FeltBackground: View {
     var theme: FeltTheme
     var tile: NSImage?
     var scale: TileScale
 
     var body: some View {
-        ZStack {
-            RadialGradient(
-                colors: [theme.highlight, theme.base],
-                center: .center,
-                startRadius: 40,
-                endRadius: 980
-            )
-            if let tile {
-                switch scale {
-                case .tile:
-                    Image(nsImage: tile)
-                        .resizable(resizingMode: .tile)
-                case .stretch:
-                    Image(nsImage: tile)
-                        .resizable()
-                        .scaledToFill()
-                case .aspect:
-                    Image(nsImage: tile)
-                        .resizable()
-                        .scaledToFit()
+        GeometryReader { proxy in
+            let bounds = proxy.size
+            ZStack {
+                RadialGradient(
+                    colors: [theme.highlight, theme.base],
+                    center: .center,
+                    startRadius: 40,
+                    endRadius: 980
+                )
+                if let tile {
+                    tileView(tile, in: bounds)
                 }
             }
+            .frame(width: bounds.width, height: bounds.height)
+            .clipped()
         }
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func tileView(_ tile: NSImage, in bounds: CGSize) -> some View {
+        switch scale {
+        case .tile:
+            Image(nsImage: tile)
+                .resizable(resizingMode: .tile)
+                .frame(width: bounds.width, height: bounds.height)
+        case .stretch:
+            Image(nsImage: tile)
+                .resizable()
+                .frame(width: bounds.width, height: bounds.height)
+        case .aspect:
+            let frame = TableTileFrame.cover(imageSize: tile.size, bounds: bounds)
+            Image(nsImage: tile)
+                .resizable()
+                .frame(width: frame.width, height: frame.height)
+                .frame(width: bounds.width, height: bounds.height)
+                .clipped()
+        }
     }
 }
 

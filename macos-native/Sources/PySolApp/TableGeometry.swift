@@ -107,6 +107,20 @@ struct TableColumnSpan: Equatable {
     }
 }
 
+/// Draw rect for a save-aspect table image. The rect covers `bounds`, keeps the image's
+/// ratio, and is centered so the felt does not show as bands. The view clips the overflow.
+enum TableTileFrame {
+    static func cover(imageSize: CGSize, bounds: CGSize) -> CGRect {
+        guard imageSize.width > 1, imageSize.height > 1, bounds.width > 1, bounds.height > 1 else {
+            return CGRect(origin: .zero, size: bounds)
+        }
+        let scale = max(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        let origin = CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2)
+        return CGRect(origin: origin, size: size)
+    }
+}
+
 /// Height used to choose the card scale. It stays put while cascades grow, so a move does not
 /// resize every card. A new deal measures again.
 struct LayoutAnchor: Equatable {
