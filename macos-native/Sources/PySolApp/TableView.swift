@@ -16,8 +16,8 @@ struct TableScreen: View {
                     // Identity follows the ruleset so a switch never diffs the previous game's slots.
                     TableCanvas(model: model, area: area)
                         .id(model.game.metadata.id)
-                        .coordinateSpace(name: "table")
                 }
+                .frame(width: proposed.width, height: proposed.height, alignment: .topLeading)
                 .background {
                     FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
                 }
@@ -28,7 +28,11 @@ struct TableScreen: View {
                     model.noteProposedWidth(newValue)
                 }
                 .background {
-                    ColumnSpanProbe(onChange: { model.noteColumnSpan($0) }, onWindow: { model.noteGameWindow($0) })
+                    ColumnSpanProbe(
+                        onChange: { model.noteColumnSpan($0) },
+                        onWindow: { model.noteGameWindow($0) },
+                        onFrame: { SidebarTitlebarButton.sync(window: $0, model: model) }
+                    )
                 }
             }
             Group {
@@ -49,6 +53,9 @@ struct TableScreen: View {
             }
             .animation(TableMotion.fade, value: model.statusNote)
             .allowsHitTesting(false)
+            if model.sidebarIsHidden {
+                FloatingStats(model: model)
+            }
             Group {
                 if model.game.state.won {
                     WinOverlay(model: model)
@@ -57,15 +64,53 @@ struct TableScreen: View {
             }
             .animation(TableMotion.fade, value: model.game.state.won)
         }
-        .navigationTitle(model.gameTitle(model.game.metadata))
-        .modifier(HiddenToolbarTitle())
-        .toolbar { TableToolbar(model: model) }
+        .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
+            RulesPopover(model: model, meta: model.rulesMetadata)
+        }
     }
 }
 
-/// The game name is a toolbar item of its own. The system title would sit in the same band
-/// as the score labels and draw on top of them.
-private struct HiddenToolbarTitle: ViewModifier {
+/// The game name and the four stats, only while the sidebar is hidden.
+/// The corner is the empty one, preferring the bottom-leading corner.
+private struct FloatingStats: View {
+    var model: AppModel
+
+    var body: some View {
+        let viewport = model.visibleTable.width > 40 ? model.visibleTable.size : model.tableArea
+        let origin = model.visibleTable.width > 40 ? model.visibleTable.origin : .zero
+        let geometry = model.layout(in: model.tableArea)
+        let cards = geometry.cards.map { $0.rect.offsetBy(dx: -origin.x, dy: -origin.y) }
+        let corner = FloatingStatsPlacement.corner(viewport: viewport, cardRects: cards)
+        LiveStats(
+            model: model,
+            titleMarker: "float.gameTitle",
+            movesMarker: "float.moves",
+            timeMarker: "float.time",
+            passMarker: "float.pass",
+            scoreMarker: "float.score"
+        )
+        .padding(10)
+        .frame(width: FloatingStatsPlacement.block.width, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(FrameMarker(name: "float.block"))
+        .padding(FloatingStatsPlacement.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(corner))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func alignment(_ corner: FloatingStatsCorner) -> Alignment {
+        switch corner {
+        case .bottomLeading: .bottomLeading
+        case .bottomTrailing: .bottomTrailing
+        case .topTrailing: .topTrailing
+        case .topLeading: .topLeading
+        }
+    }
+}
+
+/// The game name lives in the sidebar. The system title would sit in the title bar beside the sidebar button.
+struct HiddenToolbarTitle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 15.0, *) {
             content.toolbar(removing: .title)
@@ -81,24 +126,31 @@ private struct HiddenToolbarTitle: ViewModifier {
 private struct ColumnSpanProbe: NSViewRepresentable {
     var onChange: (TableColumnSpan) -> Void
     var onWindow: (NSWindow?) -> Void
+    var onFrame: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> ColumnSpanView {
         let view = ColumnSpanView()
         view.onChange = onChange
         view.onWindow = onWindow
+        view.onFrame = onFrame
         return view
     }
 
     func updateNSView(_ nsView: ColumnSpanView, context: Context) {
         nsView.onChange = onChange
         nsView.onWindow = onWindow
+        nsView.onFrame = onFrame
         nsView.onWindow(nsView.window)
+        if let window = nsView.window {
+            nsView.onFrame(window)
+        }
     }
 }
 
 final class ColumnSpanView: NSView {
     var onChange: (TableColumnSpan) -> Void = { _ in }
     var onWindow: (NSWindow?) -> Void = { _ in }
+    var onFrame: (NSWindow) -> Void = { _ in }
     private var displayLink: CADisplayLink?
     private var last: TableColumnSpan?
     private var pending: TableColumnSpan?
@@ -117,6 +169,7 @@ final class ColumnSpanView: NSView {
         stopDisplayLink()
         guard let window else { return }
         ToolbarSeam.align(window: window)
+        onFrame(window)
         // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
         let link = window.displayLink(target: self, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
@@ -133,7 +186,10 @@ final class ColumnSpanView: NSView {
     /// cards step. Sampling from `layout` re-enters the sidebar list, so the link measures the
     /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
     private func sample() {
-        if let window { ToolbarSeam.align(window: window) }
+        if let window {
+            ToolbarSeam.align(window: window)
+            onFrame(window)
+        }
         guard let span = TableColumnSpan.measure(from: self) else { return }
         if let last, last.nearlyEquals(span) { return }
         last = span
@@ -406,142 +462,6 @@ final class ToolbarSymbolView: NSView {
     }
 }
 
-private struct TableToolbar: ToolbarContent {
-    @Bindable var model: AppModel
-
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button {
-                GameWindowActions.newDealOrShow(model: model)
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.newDeal"), systemImage: "plus.rectangle.on.rectangle")
-            }
-            .help(model.text("toolbar.newDeal"))
-            Button {
-                model.restartDeal()
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.restartDeal"), systemImage: "arrow.counterclockwise")
-            }
-            .help(model.text("toolbar.restartDeal"))
-            Button {
-                model.surpriseMe()
-            } label: {
-                ToolbarIconLabel(
-                    title: model.text("toolbar.surprise"),
-                    systemImage: "dice",
-                    enabled: !model.isReplaying
-                )
-            }
-            .help(model.text("toolbar.surpriseHelp"))
-            .disabled(model.isReplaying)
-            if model.canReturnToPreviousGame {
-                Button {
-                    model.returnToPreviousGame()
-                } label: {
-                    ToolbarIconLabel(title: model.text("toolbar.back"), systemImage: "chevron.backward")
-                }
-                .help(model.backHelp())
-            }
-            HStack(spacing: 4) {
-                Text(model.text("toolbar.deal"))
-                    .foregroundStyle(.secondary)
-                TextField(model.text("toolbar.deal"), text: $model.dealField)
-                    .frame(width: 64)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { model.commitDealField() }
-            }
-            // Leading, beside the deal field. A centered title sits on the score labels.
-            GameTitleLabel(title: model.gameTitle(model.game.metadata))
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        // The system title used to hold the leading items away from the trailing ones.
-        // A flexible space keeps that gap, which is where the score labels spread out.
-        if #available(macOS 26.0, *) {
-            ToolbarSpacer(.flexible)
-        }
-        scoreboard
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                model.undo()
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.undo"), systemImage: "arrow.uturn.backward", enabled: model.canUndo)
-            }
-            .help(model.text("toolbar.undo"))
-            .disabled(!model.canUndo)
-            Button {
-                model.redo()
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.redo"), systemImage: "arrow.uturn.forward", enabled: model.canRedo)
-            }
-            .help(model.text("toolbar.redo"))
-            .disabled(!model.canRedo)
-            Button {
-                model.showHint()
-            } label: {
-                ToolbarIconLabel(
-                    title: model.text("toolbar.hint"),
-                    systemImage: "lightbulb",
-                    enabled: !model.isReplaying && !model.game.state.won
-                )
-            }
-            .help(model.text("toolbar.hint"))
-            .disabled(model.isReplaying || model.game.state.won)
-            Button {
-                model.autoComplete()
-            } label: {
-                ToolbarIconLabel(
-                    title: model.text("toolbar.autoComplete"),
-                    systemImage: "checkmark.circle",
-                    enabled: !model.isReplaying && !model.game.state.won
-                )
-            }
-            .help(model.text("toolbar.autoComplete"))
-            .disabled(model.isReplaying || model.game.state.won)
-            Button {
-                model.presentRules()
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.rules"), systemImage: "text.book.closed")
-            }
-            .help(model.text("toolbar.rules"))
-            .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
-                RulesPopover(model: model, meta: model.rulesMetadata)
-            }
-            Button {
-                model.showStats = true
-            } label: {
-                ToolbarIconLabel(title: model.text("toolbar.statistics"), systemImage: "chart.bar")
-            }
-            .help(model.text("toolbar.statistics"))
-            CardsetPicker(model: model)
-            TablePicker(model: model)
-            SoundPicker(model: model)
-            HintModePicker(model: model)
-            MotionPicker(model: model)
-        }
-    }
-
-    /// One item fills the gap in front of the action buttons. Separate flexible spacers collapse to the
-    /// normal inter-item gap, so the labels are spaced inside this item instead.
-    @ToolbarContentBuilder
-    private var scoreboard: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            scoreboardItem.sharedBackgroundVisibility(.hidden)
-        } else {
-            scoreboardItem
-        }
-    }
-
-    private var scoreboardItem: some CustomizableToolbarContent {
-        ToolbarItem(id: "scoreboard") {
-            Scoreboard(
-                moves: model.movesLabel(model.game.state.moveCount),
-                time: model.timeText,
-                pass: model.game.state.maxRounds != 1 ? model.passLabel(model.game.state.round) : nil,
-                score: model.scoreLabel(model.game.state.score)
-            )
-        }
-    }
-}
 
 /// Even gaps, including the ends, so moves, time, and score stay apart when the toolbar has room.
 /// Obstacles, such as the game name, split that space. Labels stay in the pieces that remain.
@@ -653,307 +573,6 @@ enum WinCardChrome {
     static var detailColor: Color { Color(red: detail.red, green: detail.green, blue: detail.blue) }
 }
 
-/// The game name as its own text field, so the toolbar can keep the whole string and the score
-/// labels can see where it ends. The system title is removed; this field takes that place.
-struct GameTitleLabel: NSViewRepresentable {
-    var title: String
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(labelWithString: title)
-        field.font = NSFont.preferredFont(forTextStyle: .headline)
-        field.textColor = .labelColor
-        field.lineBreakMode = .byClipping
-        field.maximumNumberOfLines = 1
-        field.setContentCompressionResistancePriority(.required, for: .horizontal)
-        field.setContentHuggingPriority(.required, for: .horizontal)
-        field.identifier = NSUserInterfaceItemIdentifier("toolbar.gameTitle")
-        return field
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        if field.stringValue != title {
-            field.stringValue = title
-        }
-        field.identifier = NSUserInterfaceItemIdentifier("toolbar.gameTitle")
-    }
-}
-
-private struct Scoreboard: NSViewRepresentable {
-    var moves: String
-    var time: String
-    var pass: String?
-    var score: String
-
-    func makeNSView(context: Context) -> ScoreboardView {
-        ScoreboardView()
-    }
-
-    func updateNSView(_ view: ScoreboardView, context: Context) {
-        view.update(moves: moves, time: time, pass: pass, score: score)
-    }
-
-    static func dismantleNSView(_ nsView: ScoreboardView, coordinator: ()) {
-        nsView.reclaimFields()
-    }
-}
-
-/// Lays the score labels out across the empty toolbar gap in front of the action buttons.
-private final class ScoreboardView: NSView {
-    private let movesField = ScoreboardView.makeField()
-    private let timeField = ScoreboardView.makeField()
-    private let passField = ScoreboardView.makeField()
-    private let scoreField = ScoreboardView.makeField()
-    private var spreading = false
-    private var spreadQueued = false
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        movesField.identifier = NSUserInterfaceItemIdentifier("stat.moves")
-        timeField.identifier = NSUserInterfaceItemIdentifier("stat.time")
-        passField.identifier = NSUserInterfaceItemIdentifier("stat.pass")
-        scoreField.identifier = NSUserInterfaceItemIdentifier("stat.score")
-        for field in [movesField, timeField, passField, scoreField] {
-            addSubview(field)
-        }
-        passField.isHidden = true
-        setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var intrinsicContentSize: NSSize {
-        let fields = shownFields
-        let text = fields.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width }
-        let width = text + CGFloat(fields.count + 1) * 16
-        let height = max(22, fields.map(\.intrinsicContentSize.height).max() ?? 22)
-        return NSSize(width: max(width, 120), height: height)
-    }
-
-    func update(moves: String, time: String, pass: String?, score: String) {
-        movesField.stringValue = moves
-        timeField.stringValue = time
-        scoreField.stringValue = score
-        if let pass {
-            passField.stringValue = pass
-            passField.isHidden = false
-        } else {
-            passField.isHidden = true
-        }
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-        queueSpread()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil {
-            reclaimFields()
-            return
-        }
-        queueSpread()
-    }
-
-    /// Pulls the labels back before SwiftUI tears the toolbar host down. They are owned here.
-    func reclaimFields() {
-        guard !spreading else { return }
-        for field in [movesField, timeField, passField, scoreField] where field.superview !== self {
-            addSubview(field)
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        guard !spreading else { return }
-        let fields = shownFields
-        if let placed = spreadHost(for: fields, move: false),
-           fields.allSatisfy({ $0.superview === placed.host }) {
-            layoutLabels(fields, in: placed.rect, avoiding: placed.obstacles)
-            return
-        }
-        let fallback = bounds.width > 1 ? bounds : CGRect(x: 0, y: 0, width: intrinsicContentSize.width, height: 22)
-        layoutLabels(fields, in: fallback)
-        queueSpread()
-    }
-
-    /// Moving labels during `layout()` releases views AppKit is still visiting. Do it on the next turn.
-    private func queueSpread() {
-        guard window != nil, !spreadQueued else { return }
-        spreadQueued = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.spreadQueued = false
-            guard self.window != nil else { return }
-            self.spreadNow()
-        }
-    }
-
-    private func spreadNow() {
-        guard !spreading else { return }
-        spreading = true
-        defer { spreading = false }
-        let fields = shownFields
-        guard let placed = spreadHost(for: fields, move: true) else { return }
-        layoutLabels(fields, in: placed.rect, avoiding: placed.obstacles)
-    }
-
-    private var shownFields: [NSTextField] {
-        [movesField, timeField, passField, scoreField].filter { !$0.isHidden }
-    }
-
-    /// Puts the labels on the wide toolbar view that already covers the gap. The item itself stays
-    /// its text width, so the action buttons keep the trailing edge.
-    private func spreadHost(for fields: [NSTextField], move: Bool) -> (host: NSView, rect: CGRect, obstacles: [CGRect])? {
-        guard window != nil,
-              let itemView = enclosingToolbarItemView(),
-              let content = window?.contentView,
-              let gap = toolbarGap(around: itemView),
-              let host = wideHost(above: itemView, covering: gap) else { return nil }
-        let band = itemView.convert(itemView.bounds, to: nil)
-        let contentFrame = content.convert(content.bounds, to: nil)
-        // An overflowed item sits outside the toolbar. Leave its labels there instead of
-        // painting them on the table.
-        guard band.maxY > contentFrame.maxY - 80, band.minY > contentFrame.midY else { return nil }
-        let gapLocal = host.convert(gap, from: nil)
-        let itemLocal = host.convert(itemView.bounds, from: itemView)
-        guard gapLocal.width > itemLocal.width + 8 else { return nil }
-        let rect = CGRect(x: gapLocal.minX, y: itemLocal.minY, width: gapLocal.width, height: max(itemLocal.height, 22))
-        let bandMidY = itemView.convert(itemView.bounds, to: nil).midY
-        let obstacles = toolbarObstacles(in: gap, bandMidY: bandMidY, excluding: itemView).map {
-            host.convert($0, from: nil)
-        }
-        guard move else { return (host, rect, obstacles) }
-        for field in fields {
-            field.translatesAutoresizingMaskIntoConstraints = true
-            field.autoresizingMask = []
-            if field.superview !== host {
-                host.addSubview(field)
-            }
-        }
-        if host.clipsToBounds {
-            host.clipsToBounds = false
-        }
-        return (host, rect, obstacles)
-    }
-
-    private func wideHost(above itemView: NSView, covering gap: NSRect) -> NSView? {
-        var current = itemView.superview
-        while let view = current {
-            let frame = view.convert(view.bounds, to: nil)
-            if frame.minX <= gap.minX + 8, frame.maxX >= gap.maxX - 8, frame.width >= gap.width - 8 {
-                return view
-            }
-            current = view.superview
-        }
-        return nil
-    }
-
-    private func layoutLabels(_ fields: [NSTextField], in rect: CGRect, avoiding obstacles: [CGRect] = []) {
-        guard !fields.isEmpty, rect.width > 1 else { return }
-        let frames = ScoreSpreadLayout.frames(
-            widths: fields.map(\.intrinsicContentSize.width),
-            heights: fields.map(\.intrinsicContentSize.height),
-            in: rect,
-            avoiding: obstacles
-        )
-        for (field, frame) in zip(fields, frames) {
-            field.frame = frame
-        }
-    }
-
-    private func toolbarGap(around itemView: NSView) -> NSRect? {
-        guard let toolbar = window?.toolbar,
-              let index = toolbar.items.firstIndex(where: { $0.view === itemView }) else { return nil }
-        let items = toolbar.items
-        guard let before = items[..<index].reversed().compactMap(\.view).first,
-              let after = items[items.index(after: index)...].compactMap(\.view).first else { return nil }
-        let leading = before.convert(before.bounds, to: nil).maxX + 8
-        let trailing = after.convert(after.bounds, to: nil).minX - 8
-        guard trailing - leading > 48 else { return nil }
-        let band = itemView.convert(itemView.bounds, to: nil)
-        return NSRect(x: leading, y: band.minY, width: trailing - leading, height: band.height)
-    }
-
-    private func enclosingToolbarItemView() -> NSView? {
-        guard let items = window?.toolbar?.items else { return nil }
-        var current: NSView? = self
-        while let view = current {
-            if items.contains(where: { $0.view === view }) { return view }
-            current = view.superview
-        }
-        return nil
-    }
-
-    /// Text drawn in the score gap, including a title that sits across the middle of it.
-    private func toolbarObstacles(in gap: NSRect, bandMidY: CGFloat, excluding itemView: NSView) -> [NSRect] {
-        var found: [NSRect] = []
-        visitToolbarBand(bandMidY: bandMidY, excluding: itemView) { frame in
-            guard frame.width > 8, frame.width < gap.width * 0.92 else { return }
-            guard frame.maxX > gap.minX + 4, frame.minX < gap.maxX - 4 else { return }
-            found.append(frame)
-        }
-        return found
-    }
-
-    private func visitToolbarBand(bandMidY: CGFloat, excluding itemView: NSView, visit: (NSRect) -> Void) {
-        guard let window else { return }
-        var seen = Set<ObjectIdentifier>()
-        func walk(_ view: NSView) {
-            guard seen.insert(ObjectIdentifier(view)).inserted else { return }
-            if view === itemView || view.isDescendant(of: itemView) { return }
-            if view === movesField || view === timeField || view === passField || view === scoreField { return }
-            if view.identifier?.rawValue == "toolbar.gameTitle" { return }
-            let frame = view.convert(view.bounds, to: nil)
-            let text = toolbarText(view)
-            if abs(frame.midY - bandMidY) < 24,
-               frame.width > 8, frame.height > 8, frame.height < 48,
-               !text.isEmpty {
-                visit(frame)
-            }
-            for subview in view.subviews {
-                walk(subview)
-            }
-        }
-        if let content = window.contentView {
-            walk(content)
-            var ancestor = content.superview
-            while let view = ancestor {
-                walk(view)
-                ancestor = view.superview
-            }
-        }
-        for item in window.toolbar?.items ?? [] {
-            if let view = item.view { walk(view) }
-        }
-    }
-
-    private func toolbarText(_ view: NSView) -> String {
-        if let field = view as? NSTextField {
-            if !field.stringValue.isEmpty { return field.stringValue }
-            let drawn = field.attributedStringValue.string
-            if !drawn.isEmpty { return drawn }
-        }
-        if let button = view as? NSButton {
-            if !button.title.isEmpty { return button.title }
-            let drawn = button.attributedTitle.string
-            if !drawn.isEmpty { return drawn }
-        }
-        if let text = view as? NSTextView, !text.string.isEmpty { return text.string }
-        return ""
-    }
-
-    private static func makeField() -> NSTextField {
-        let field = NSTextField(labelWithString: "")
-        let base = NSFont.preferredFont(forTextStyle: .callout)
-        field.font = NSFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .regular)
-        field.textColor = .labelColor
-        field.alignment = .center
-        field.lineBreakMode = .byClipping
-        field.maximumNumberOfLines = 1
-        field.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return field
-    }
-}
 
 private struct TableCanvas: View {
     var model: AppModel
@@ -977,7 +596,6 @@ private struct TableCanvas: View {
         return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
                 .frame(width: board.width, height: board.height)
-                .onTapGesture { model.performClick(nil) }
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: held) {
                     slotView(slot, metrics: metrics)
@@ -990,7 +608,7 @@ private struct TableCanvas: View {
             }
             ForEach(geometry.cards) { frame in
                 if let card = model.card(at: frame) {
-                    // The gesture stays on this view. While it is held it is clear, so the card under it shows.
+                    // While a card is held, this copy stays clear so the card under it shows.
                     placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
                 }
             }
@@ -1018,6 +636,7 @@ private struct TableCanvas: View {
             }
         }
         .frame(width: board.width, height: board.height, alignment: .topLeading)
+        .background { TableCanvasAnchorBox(model: model) }
         // The sidebar already eases. Animating the fitted size again would leave the cards behind it.
         .animation(nil, value: metrics.scale)
     }
@@ -1026,12 +645,10 @@ private struct TableCanvas: View {
         area.width > 40 && area.height > 40 ? area : model.tableArea
     }
 
-    /// Every card uses the same gesture stack so a deal can animate the view from the stock
-    /// to the waste. There is no double-tap recognizer: that waits ~250–300ms before a
-    /// single click. The stock deals inside `receiveTap` before that wait.
+    /// Every card uses the same view stack so a deal can animate the view from the stock
+    /// to the waste. Clicks are read from the canvas view, not from a SwiftUI gesture.
     @ViewBuilder
     private func slotView(_ slot: SlotFrame, metrics: CardMetrics) -> some View {
-        let hit = TableHit.slot(slot)
         EmptySlot(
             symbol: model.placeholder(for: slot),
             ring: slotRing(slot),
@@ -1041,13 +658,12 @@ private struct TableCanvas: View {
         .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
         .animation(nil, value: metrics.scale)
         .zIndex(slot.z)
-        .onTapGesture { model.receiveTap(hit) }
     }
 
     private enum CardRole {
         /// Sitting on the table, including a card revealed under the hand.
         case resting
-        /// The original view, kept in place so the drag gesture is not cancelled. It does not paint.
+        /// The original view, kept in place while the hand copy follows the pointer. It does not paint.
         case keeper
         /// The copy that follows the pointer.
         case hand
@@ -1074,7 +690,6 @@ private struct TableCanvas: View {
 
     @ViewBuilder
     private func placedCard(_ card: Card, frame: CardFrame, home: [CardFrame], metrics: CardMetrics, role: CardRole) -> some View {
-        let hit = TableHit.card(frame)
         let faceImage = model.faceImage(for: card)
         let hidden = role == .keeper
         // The hand lifts while it follows the pointer. A card settling into a slot only eases
@@ -1096,6 +711,11 @@ private struct TableCanvas: View {
         )
         .compositingGroup()
         .opacity(hidden ? 0 : 1)
+        .background {
+            if role == .resting {
+                FrameMarker(name: "card.\(frame.pile).\(frame.index)")
+            }
+        }
         .position(x: frame.rect.midX, y: frame.rect.midY)
         // Scale changes with the sidebar. `nil` keeps that motion on the sidebar's curve instead of
         // starting a second ease that lags and then catches up. A deal or a move does not change the
@@ -1104,27 +724,9 @@ private struct TableCanvas: View {
         .offset(role == .keeper || role == .linger ? .zero : model.presentationOffset(for: frame))
         .zIndex(role == .keeper || role == .linger ? frame.z : model.stackOrder(for: frame))
         let presence = CardPresence(overlap: model.profile.cardMotion == .overlap, linger: role == .linger, hidden: hidden)
-        if role == .hand || role == .linger {
-            chrome
-                .allowsHitTesting(false)
-                .modifier(presence)
-        } else {
-            chrome
-                .onTapGesture { model.receiveTap(hit) }
-                .highPriorityGesture(dragGesture(frame, area: resolvedArea))
-                .modifier(presence)
-        }
-    }
-
-    private func dragGesture(_ frame: CardFrame, area: CGSize) -> some Gesture {
-        // A card that cannot be lifted keeps a huge minimum so a shaky click still deals.
-        DragGesture(minimumDistance: model.canDrag(frame) ? 6 : 10_000, coordinateSpace: .named("table"))
-            .onChanged { value in
-                model.updateDrag(frame: frame, translation: value.translation)
-            }
-            .onEnded { value in
-                model.endDrag(at: value.location, area: area)
-            }
+        chrome
+            .allowsHitTesting(false)
+            .modifier(presence)
     }
 
     /// A later card in the same column hides everything below the fan offset.
@@ -1355,7 +957,7 @@ struct CardsetPicker: View {
                 }
             }
         } label: {
-            ToolbarIconLabel(title: model.text("toolbar.cardset"), systemImage: "rectangle.on.rectangle")
+            SettingsLabel(title: model.text("toolbar.cardset"))
         }
         .help(model.text("toolbar.cardset"))
     }
@@ -1387,7 +989,7 @@ struct TablePicker: View {
                 }
             }
         } label: {
-            ToolbarIconLabel(title: model.text("toolbar.table"), systemImage: "paintpalette")
+            SettingsLabel(title: model.text("toolbar.table"))
         }
         .help(model.text("toolbar.table"))
     }
@@ -1400,10 +1002,7 @@ struct SoundPicker: View {
         Button {
             model.setSoundEnabled(!model.profile.soundEnabled)
         } label: {
-            ToolbarIconLabel(
-                title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"),
-                systemImage: model.profile.soundEnabled ? "speaker.wave.2" : "speaker.slash"
-            )
+            SettingsLabel(title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"))
         }
         .help(model.text("toolbar.sound"))
     }
@@ -1416,10 +1015,7 @@ struct HintModePicker: View {
         Button {
             model.setAutomaticHints(!model.profile.automaticHints)
         } label: {
-            ToolbarIconLabel(
-                title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"),
-                systemImage: model.profile.automaticHints ? "lightbulb.max" : "lightbulb.slash"
-            )
+            SettingsLabel(title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"))
         }
         .help(model.text("settings.automaticHintsHelp"))
     }
@@ -1438,9 +1034,38 @@ struct MotionPicker: View {
                 }
             }
         } label: {
-            ToolbarIconLabel(title: model.text("settings.motion"), systemImage: "square.stack")
+            SettingsLabel(title: model.text("settings.motion"))
         }
         .help(model.text("settings.motionHelp"))
+    }
+}
+
+struct LanguagePicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Menu {
+            ForEach(AppLanguage.allCases, id: \.self) { language in
+                Button {
+                    model.setLanguage(language)
+                } label: {
+                    AppearanceMark(title: model.languageTitle(language), on: language == model.profile.language)
+                }
+            }
+        } label: {
+            SettingsLabel(title: model.text("language.menu"))
+        }
+    }
+}
+
+/// A written settings row. The title is the control, so a menu and the sidebar show the same words.
+struct SettingsLabel: View {
+    var title: String
+
+    var body: some View {
+        Text(title)
+            .foregroundStyle(Color(nsColor: .labelColor))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

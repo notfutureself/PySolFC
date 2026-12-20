@@ -1,4 +1,5 @@
 import AppKit
+import ObjectiveC
 
 /// Where the toolbar's vertical split should meet the sidebar.
 /// The detail titlebar material is laid out a few points to the left of the sidebar's
@@ -87,6 +88,112 @@ enum ToolbarSeam {
         for subview in view.subviews {
             walk(subview, visit: visit)
         }
+    }
+}
+
+/// One sidebar button, immediately to the right of the traffic lights. The window toolbar stays
+/// hidden, so the old strip of controls cannot come back. The button is a sibling of the
+/// traffic lights' theme frame: a titlebar accessory hides with the toolbar.
+@MainActor
+enum SidebarTitlebarButton {
+    private static var hostKey: UInt8 = 0
+    private static var syncing = false
+    static let identifier = "sidebar.toggle"
+    static let buttonSize = NSSize(width: 28, height: 22)
+
+    static func sync(window: NSWindow, model: AppModel) {
+        if syncing { return }
+        syncing = true
+        defer { syncing = false }
+        if window.toolbar?.isVisible == true {
+            window.toolbar?.isVisible = false
+        }
+        retireSystemToggle(window)
+        guard let theme = window.contentView?.superview,
+              let anchor = window.standardWindowButton(.zoomButton)
+                ?? window.standardWindowButton(.miniaturizeButton)
+                ?? window.standardWindowButton(.closeButton) else { return }
+        let button = installedButton(in: theme) ?? install(in: theme)
+        let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
+        host?.model = model
+        host?.sync(button)
+        let anchorFrame = anchor.convert(anchor.bounds, to: theme)
+        let next = NSRect(
+            x: anchorFrame.maxX + 8,
+            y: anchorFrame.midY - buttonSize.height / 2,
+            width: buttonSize.width,
+            height: buttonSize.height
+        )
+        if button.frame.integral != next.integral {
+            button.frame = next
+        }
+        if theme.subviews.last !== button {
+            theme.addSubview(button)
+        }
+    }
+
+    /// SwiftUI keeps its own sidebar toggle in the toolbar after `.toolbar(removing:)`.
+    /// The toolbar is hidden; this also collapses that item so it cannot draw or take a click.
+    private static func retireSystemToggle(_ window: NSWindow) {
+        guard let toolbar = window.toolbar else { return }
+        for item in toolbar.items where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+            guard let view = item.view else { continue }
+            view.isHidden = true
+            view.alphaValue = 0
+            if view.frame.size != .zero {
+                view.frame.size = .zero
+            }
+        }
+    }
+
+    private static func installedButton(in theme: NSView) -> NSButton? {
+        theme.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == identifier }
+    }
+
+    private static func install(in theme: NSView) -> NSButton {
+        let button = NSButton()
+        button.identifier = NSUserInterfaceItemIdentifier(identifier)
+        button.bezelStyle = .texturedRounded
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleProportionallyDown
+        button.controlSize = .small
+        button.isBordered = true
+        button.setButtonType(.momentaryPushIn)
+        button.translatesAutoresizingMaskIntoConstraints = true
+        let host = SidebarToggleHost()
+        button.target = host
+        button.action = #selector(SidebarToggleHost.toggle(_:))
+        objc_setAssociatedObject(button, &hostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        button.frame = NSRect(origin: .zero, size: buttonSize)
+        theme.addSubview(button)
+        return button
+    }
+}
+
+@MainActor
+private final class SidebarToggleHost: NSObject {
+    weak var model: AppModel?
+    private var painted: String?
+
+    @objc func toggle(_ sender: NSButton) {
+        model?.toggleSidebar()
+        sync(sender)
+    }
+
+    func sync(_ button: NSButton) {
+        guard let model else { return }
+        let title = model.sidebarToggleTitle()
+        if button.toolTip != title {
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+        }
+        let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = "\(title)|\(dark)"
+        if painted != key || button.image == nil {
+            painted = key
+            button.image = ToolbarIconInk.symbol(named: "sidebar.leading", enabled: true, dark: dark)
+        }
+        button.contentTintColor = .labelColor
     }
 }
 

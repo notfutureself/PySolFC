@@ -1,0 +1,116 @@
+import Foundation
+import SwiftUI
+import Testing
+import PySolEngine
+@testable import PySolApp
+
+@Test func menuShortcutsMatchTheMacList() {
+    let expected: [MenuAction: String] = [
+        .newDeal: "cmd-n",
+        .restartDeal: "cmd-r",
+        .surprise: "shift-cmd-n",
+        .back: "cmd-[",
+        .undo: "cmd-z",
+        .redo: "shift-cmd-z",
+        .hint: "h",
+        .dealStock: "space",
+        .rules: "shift-cmd-/",
+        .find: "cmd-f",
+        .showGame: "shift-cmd-0",
+        .toggleSidebar: "ctrl-cmd-s",
+        .gamesPage: "cmd-1",
+        .currentPage: "cmd-2",
+        .settingsPage: "cmd-3",
+        .settings: "cmd-,"
+    ]
+    let bare: [MenuAction] = [.autoComplete, .statistics, .dealNumber, .favorites, .toggleFavorite]
+    for action in MenuAction.allCases {
+        let signature = MenuCatalog.shortcut(for: action)?.signature
+        if bare.contains(action) {
+            #expect(signature == nil, "\(action) should have no shortcut")
+        } else {
+            #expect(signature == expected[action], "\(action) is \(signature ?? "none")")
+        }
+    }
+    var seen: [String: MenuAction] = [:]
+    for action in MenuAction.allCases {
+        guard let signature = MenuCatalog.shortcut(for: action)?.signature else { continue }
+        #expect(seen[signature] == nil, "\(signature) is shared by \(String(describing: seen[signature])) and \(action)")
+        seen[signature] = action
+    }
+    #expect(GameMenuSections.all.flatMap(\.games).count == GameCatalog.allMetadata.count)
+}
+
+@MainActor
+@Test func aNewGameOrDealOpensTheCurrentPage() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-page-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    #expect(model.sidebarPage == SidebarPage.games)
+
+    model.newDeal()
+    #expect(model.sidebarPage == SidebarPage.current)
+    model.showSidebarPage(.games)
+    model.restartDeal()
+    #expect(model.sidebarPage == SidebarPage.current)
+
+    model.showSidebarPage(.settings)
+    model.dealField = "4"
+    model.commitDealField()
+    #expect(model.sidebarPage == SidebarPage.current)
+    #expect(model.game.state.dealNumber == 4)
+
+    model.showSidebarPage(.games)
+    model.selectGame("freecell")
+    #expect(model.sidebarPage == SidebarPage.current)
+    #expect(model.game.metadata.id == "freecell")
+
+    model.showSidebarPage(.settings)
+    model.returnToPreviousGame()
+    #expect(model.sidebarPage == SidebarPage.current)
+    #expect(model.game.metadata.id != "freecell")
+
+    model.showSidebarPage(.games)
+    model.undo()
+    #expect(model.sidebarPage == SidebarPage.games)
+
+    model.surpriseMe()
+    #expect(model.sidebarPage == SidebarPage.current)
+
+    model.focusGameSearch()
+    #expect(model.sidebarPage == SidebarPage.games)
+    #expect(model.columnVisibility == .all)
+    #expect(model.searchFocusID == 1)
+
+    model.columnVisibility = .detailOnly
+    model.openSettings()
+    #expect(model.sidebarPage == SidebarPage.settings)
+    #expect(model.columnVisibility == .all)
+
+    model.columnVisibility = .detailOnly
+    model.focusDealNumber()
+    #expect(model.sidebarPage == SidebarPage.current)
+    #expect(model.dealFocusID == 1)
+    #expect(model.sidebarIsHidden == false)
+
+    model.toggleSidebar()
+    #expect(model.sidebarIsHidden)
+    #expect(model.sidebarToggleTitle() == model.text("sidebar.show"))
+    model.toggleSidebar()
+    #expect(model.sidebarToggleTitle() == model.text("sidebar.hide"))
+}
+
+@Test func superFlowerGardenLeavesTheBottomLeadingCornerClear() throws {
+    let game = try #require(GameCatalog.make(id: "super-flower-garden", dealNumber: 1))
+    let viewport = CGSize(width: 1030, height: 800)
+    let geometry = TableGeometry.fitted(game: game, area: viewport)
+    let rects = geometry.cards.map(\.rect)
+    let corner = FloatingStatsPlacement.corner(viewport: viewport, cardRects: rects)
+    #expect(corner == FloatingStatsCorner.bottomLeading)
+    let block = FloatingStatsPlacement.frame(corner, viewport: viewport)
+    for card in rects {
+        #expect(card.intersects(block) == false)
+    }
+    #expect(geometry.cards.map(\.rect.minY).min() ?? 0 < block.minY)
+}

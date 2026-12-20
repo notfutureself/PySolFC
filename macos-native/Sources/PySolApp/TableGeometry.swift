@@ -577,3 +577,49 @@ private struct Builder {
         return TableGeometry(slots: slots, cards: cards, size: CGSize(width: maxX, height: maxY), metrics: metrics)
     }
 }
+
+/// Where the live stats sit while the sidebar is hidden. Bottom-leading stays clear on
+/// games whose cards start just under the top, including Super Flower Garden.
+enum FloatingStatsCorner: Equatable {
+    case bottomLeading
+    case bottomTrailing
+    case topTrailing
+    case topLeading
+}
+
+enum FloatingStatsPlacement {
+    /// Wide enough for a wrapped game name and the four stats.
+    static let block = CGSize(width: 240, height: 112)
+    static let margin: CGFloat = 16
+
+    static func corner(viewport: CGSize, cardRects: [CGRect], block: CGSize = block, margin: CGFloat = margin) -> FloatingStatsCorner {
+        let order: [FloatingStatsCorner] = [.bottomLeading, .bottomTrailing, .topTrailing, .topLeading]
+        for candidate in order {
+            let rect = frame(candidate, viewport: viewport, block: block, margin: margin)
+            if cardRects.allSatisfy({ $0.intersects(rect) == false }) {
+                return candidate
+            }
+        }
+        return .bottomLeading
+    }
+
+    static func frame(_ corner: FloatingStatsCorner, viewport: CGSize, block: CGSize = block, margin: CGFloat = margin) -> CGRect {
+        let x: CGFloat
+        let y: CGFloat
+        switch corner {
+        case .bottomLeading:
+            x = margin
+            y = viewport.height - margin - block.height
+        case .bottomTrailing:
+            x = viewport.width - margin - block.width
+            y = viewport.height - margin - block.height
+        case .topTrailing:
+            x = viewport.width - margin - block.width
+            y = margin
+        case .topLeading:
+            x = margin
+            y = margin
+        }
+        return CGRect(x: x, y: y, width: block.width, height: block.height)
+    }
+}

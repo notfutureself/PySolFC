@@ -133,6 +133,14 @@ final class AppModel {
     private var pendingHit: TableHit?
     private var replayTask: Task<Void, Never>?
     private var lastDragEnded: Date?
+    /// The press that is in progress, in canvas coordinates. Ignored by observation so a drag
+    /// does not publish a second change beside `drag`.
+    @ObservationIgnored private var pointerOrigin: CGPoint?
+    @ObservationIgnored private var pointerHit: TableHit?
+    /// The canvas point of the latest press. A test reads it to confirm the window point was converted.
+    @ObservationIgnored private(set) var lastPointerLocation: CGPoint?
+    @ObservationIgnored private var pointerDragged = false
+    @ObservationIgnored private var suppressPointerUp = false
 
     var game: PlayableGame
     var profile: PlayerProfile
@@ -163,6 +171,16 @@ final class AppModel {
     /// True from the start of an opening slide until the geometry proposal matches the visible width.
     /// A stale proposal at the end of the slide would otherwise pop the cards back to full size.
     var followOpeningWidth = false
+    /// The sidebar page. A fresh launch stays on the game list. Starting a deal opens the current game.
+    var sidebarPage: SidebarPage = .games
+    /// Shared by the split view, the title-bar button, and the menu commands.
+    var columnVisibility: NavigationSplitViewVisibility = .all
+    /// The part of the canvas that is inside the window, in canvas coordinates.
+    var visibleTable = CGRect(x: 0, y: 0, width: 950, height: 700)
+    /// Bumped when Find should make the game search field the first responder.
+    var searchFocusID = 0
+    /// Bumped when the deal-number command should focus that field.
+    var dealFocusID = 0
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -256,6 +274,56 @@ final class AppModel {
         guard area.width > 40, area.height > 40 else { return }
         guard abs(area.width - tableArea.width) > 0.5 || abs(area.height - tableArea.height) > 0.5 else { return }
         tableArea = area
+        if visibleTable.width < 41 || visibleTable.height < 41 {
+            visibleTable.size = area
+        }
+    }
+
+    func noteVisibleTable(_ rect: CGRect) {
+        guard rect.width > 40, rect.height > 40 else { return }
+        let same = abs(rect.minX - visibleTable.minX) < 1
+            && abs(rect.minY - visibleTable.minY) < 1
+            && abs(rect.width - visibleTable.width) < 1
+            && abs(rect.height - visibleTable.height) < 1
+        guard !same else { return }
+        visibleTable = rect
+    }
+
+    var sidebarIsHidden: Bool { columnVisibility == .detailOnly }
+
+    func sidebarToggleTitle() -> String {
+        text(sidebarIsHidden ? "sidebar.show" : "sidebar.hide")
+    }
+
+    func toggleSidebar() {
+        columnVisibility = sidebarIsHidden ? .all : .detailOnly
+    }
+
+    /// Shows the sidebar, then that page. Command-1, Command-2, and Command-3 use this.
+    func showSidebarPage(_ page: SidebarPage) {
+        columnVisibility = .all
+        sidebarPage = page
+    }
+
+    func openSettings() {
+        showSidebarPage(.settings)
+    }
+
+    func focusGameSearch() {
+        columnVisibility = .all
+        sidebarPage = .games
+        searchFocusID += 1
+    }
+
+    func focusDealNumber() {
+        columnVisibility = .all
+        sidebarPage = .current
+        dealFocusID += 1
+    }
+
+    /// A new game or a new deal opens the current-game page. Launching the app does not.
+    private func showCurrentGamePage() {
+        sidebarPage = .current
     }
 
     func noteColumnSpan(_ span: TableColumnSpan) {
@@ -711,8 +779,62 @@ final class AppModel {
         pendingHit = nil
     }
 
-    /// One tap recognizer for every card. Stock deals run immediately. Other taps wait
-    /// through the system double-click interval so a second tap can auto-move instead.
+    /// A press on the table, in canvas coordinates. The canvas view converts the window
+    /// point. A SwiftUI gesture in the scrolled column is shifted by the sidebar width.
+    func pointerDown(at point: CGPoint, clickCount: Int) {
+        if clickCount >= 2 {
+            suppressPointerUp = true
+            pointerOrigin = nil
+            pointerHit = nil
+            pointerDragged = false
+            if let hit = layout().hit(point) {
+                doubleClick(hit)
+            }
+            return
+        }
+        suppressPointerUp = false
+        pointerOrigin = point
+        pointerHit = layout().hit(point)
+        pointerDragged = false
+        lastPointerLocation = point
+    }
+
+    func pointerDragged(to point: CGPoint) {
+        guard let origin = pointerOrigin, let hit = pointerHit, case .card(let frame) = hit else { return }
+        let translation = CGSize(width: point.x - origin.x, height: point.y - origin.y)
+        let distance = hypot(translation.width, translation.height)
+        guard pointerDragged || distance >= 6 else { return }
+        guard canDrag(frame) else { return }
+        pointerDragged = true
+        updateDrag(frame: frame, translation: translation)
+    }
+
+    func pointerUp(at point: CGPoint) {
+        if suppressPointerUp {
+            suppressPointerUp = false
+            pointerOrigin = nil
+            pointerHit = nil
+            pointerDragged = false
+            return
+        }
+        let dragged = pointerDragged
+        let hit = pointerHit
+        pointerOrigin = nil
+        pointerHit = nil
+        pointerDragged = false
+        if dragged {
+            endDrag(at: point, area: tableArea)
+            return
+        }
+        if let hit {
+            receiveTap(hit)
+        } else {
+            performClick(nil)
+        }
+    }
+
+    /// Stock deals run immediately. Other taps wait through the system double-click interval
+    /// so a second tap can auto-move instead.
     func receiveTap(_ hit: TableHit) {
         if dealsImmediately(hit) {
             performClick(hit)
@@ -975,6 +1097,7 @@ final class AppModel {
         reloadMoves()
         persist()
         play("deal01")
+        showCurrentGamePage()
     }
 
     private func closeDeal() {
@@ -1020,6 +1143,7 @@ final class AppModel {
         rulesTarget = game.metadata.id
         reloadMoves()
         persist()
+        showCurrentGamePage()
     }
 
     private func recordLeftBehind(_ session: SavedSession) {

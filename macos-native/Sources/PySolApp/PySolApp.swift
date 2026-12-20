@@ -11,6 +11,7 @@ struct PySolNativeApp: App {
             ContentView(model: AppRuntime.model)
         }
         .defaultSize(width: 1200, height: 800)
+        .windowToolbarStyle(.unifiedCompact)
         .commands { GameCommands(model: AppRuntime.model) }
     }
 }
@@ -44,19 +45,34 @@ struct ContentView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
+        GameSplitView(model: model)
+            .frame(minWidth: 960, minHeight: 640)
+            .background { GameWindowBridge() }
+            .onAppear { SidebarSearchFocus.install() }
+            .sheet(isPresented: $model.showStats) {
+                StatsSheet(model: model)
+            }
+    }
+}
+
+/// The window keeps the traffic lights and one sidebar button beside them.
+struct GameSplitView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $model.columnVisibility) {
             GameBrowser(model: model)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+                .navigationSplitViewColumnWidth(min: 248, ideal: 292, max: 360)
+                .navigationTitle("")
+                .modifier(HiddenToolbarTitle())
         } detail: {
             TableScreen(model: model)
+                .navigationTitle("")
+                .modifier(HiddenToolbarTitle())
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 960, minHeight: 640)
-        .background { GameWindowBridge() }
-        .onAppear { SidebarSearchFocus.install() }
-        .sheet(isPresented: $model.showStats) {
-            StatsSheet(model: model)
-        }
+        .toolbar(removing: .sidebarToggle)
+        .toolbar(.hidden, for: .windowToolbar)
     }
 }
 
@@ -65,51 +81,90 @@ struct GameCommands: Commands {
     var model: AppModel
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button(model.text("sidebar.settings")) { model.openSettings() }
+                .modifier(MenuKey(action: .settings))
+        }
         CommandGroup(replacing: .newItem) {
             Button(model.text("toolbar.newDeal")) { GameWindowActions.newDealOrShow(model: model) }
-                .keyboardShortcut("n")
+                .modifier(MenuKey(action: .newDeal))
             Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
-                .keyboardShortcut("r")
+                .modifier(MenuKey(action: .restartDeal))
+                .disabled(model.isReplaying)
             Button(model.text("toolbar.surprise")) { model.surpriseMe() }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .modifier(MenuKey(action: .surprise))
                 .disabled(model.isReplaying)
             Button(model.backHelp()) { model.returnToPreviousGame() }
+                .modifier(MenuKey(action: .back))
                 .disabled(!model.canReturnToPreviousGame)
         }
         CommandGroup(replacing: .undoRedo) {
             Button(model.text("toolbar.undo")) { model.undo() }
-                .keyboardShortcut("z")
+                .modifier(MenuKey(action: .undo))
                 .disabled(!model.canUndo)
             Button(model.text("toolbar.redo")) { model.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .modifier(MenuKey(action: .redo))
                 .disabled(!model.canRedo)
+        }
+        CommandGroup(after: .textEditing) {
+            Button(model.text("menu.find")) { model.focusGameSearch() }
+                .modifier(MenuKey(action: .find))
+        }
+        CommandGroup(replacing: .sidebar) {
+            Button(model.sidebarToggleTitle()) { model.toggleSidebar() }
+                .modifier(MenuKey(action: .toggleSidebar))
+            Divider()
+            Button(model.text("sidebar.games")) { model.showSidebarPage(.games) }
+                .modifier(MenuKey(action: .gamesPage))
+            Button(model.text("sidebar.current")) { model.showSidebarPage(.current) }
+                .modifier(MenuKey(action: .currentPage))
+            Button(model.text("sidebar.settings")) { model.showSidebarPage(.settings) }
+                .modifier(MenuKey(action: .settingsPage))
         }
         CommandMenu(model.text("menu.game")) {
             Button(model.text("toolbar.hint")) { model.showHint() }
-                .keyboardShortcut("h", modifiers: [])
+                .modifier(MenuKey(action: .hint))
                 .disabled(model.isReplaying || model.game.state.won)
             Button(model.text("toolbar.autoComplete")) { model.autoComplete() }
+                .modifier(MenuKey(action: .autoComplete))
                 .disabled(model.isReplaying || model.game.state.won)
             Button(model.text("menu.dealFromStock")) { model.dealStock() }
-                .keyboardShortcut(.space, modifiers: [])
+                .modifier(MenuKey(action: .dealStock))
                 .disabled(!model.canDealStock)
+            Button(model.text("menu.dealNumber")) { model.focusDealNumber() }
+                .modifier(MenuKey(action: .dealNumber))
+                .disabled(model.isReplaying)
             Divider()
             Button(model.text("toolbar.rules")) { model.presentRules() }
+                .modifier(MenuKey(action: .rules))
             Button(model.text("toolbar.statistics")) { model.showStats = true }
+                .modifier(MenuKey(action: .statistics))
             Divider()
-            Menu(model.text("language.menu")) {
-                ForEach(AppLanguage.allCases, id: \.self) { language in
-                    Button {
-                        model.setLanguage(language)
-                    } label: {
-                        if language == model.profile.language {
-                            Label(model.languageTitle(language), systemImage: "checkmark")
-                        } else {
-                            Text(model.languageTitle(language))
+            Button {
+                model.favoritesOnly.toggle()
+            } label: {
+                if model.favoritesOnly {
+                    Label(model.text("browser.favorites"), systemImage: "checkmark")
+                } else {
+                    Text(model.text("browser.favorites"))
+                }
+            }
+            .modifier(MenuKey(action: .favorites))
+            Button(model.profile.isFavorite(model.game.metadata.id) ? model.text("menu.removeFavorite") : model.text("menu.addFavorite")) {
+                model.toggleFavorite(model.game.metadata.id)
+            }
+            .modifier(MenuKey(action: .toggleFavorite))
+            Menu(model.text("sidebar.games")) {
+                ForEach(GameMenuSections.all) { section in
+                    Menu(model.categoryTitle(section.category)) {
+                        ForEach(section.games) { meta in
+                            Button(model.gameTitle(meta)) { model.selectGame(meta.id) }
                         }
                     }
                 }
             }
+            Divider()
+            LanguagePicker(model: model)
             CardsetPicker(model: model)
             TablePicker(model: model)
             SoundPicker(model: model)
@@ -118,7 +173,7 @@ struct GameCommands: Commands {
         }
         CommandGroup(after: .windowArrangement) {
             Button(model.text("menu.showGame")) { GameWindows.reopen() }
-                .keyboardShortcut("0", modifiers: [.command, .shift])
+                .modifier(MenuKey(action: .showGame))
         }
     }
 }
