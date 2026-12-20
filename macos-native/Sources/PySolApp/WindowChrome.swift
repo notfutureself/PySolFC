@@ -414,8 +414,8 @@ enum SidebarTitlebarButton {
         if window.title != title {
             window.title = title
         }
-        if window.titleVisibility != .visible {
-            window.titleVisibility = .visible
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
         }
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)

@@ -336,14 +336,16 @@ final class AppModel {
         }
     }
 
-    /// The Dock and the menus use the bundle name. This keeps the same word in the title bar.
+    /// The Dock and the menus use the bundle name. The title stays set for those,
+    /// but it is hidden in the window, because the old top bar is gone and a
+    /// centered app name there is not how Mac windows usually look.
     func applyWindowTitle(_ window: NSWindow) {
         let title = text("app.title")
         if window.title != title {
             window.title = title
         }
-        if window.titleVisibility != .visible {
-            window.titleVisibility = .visible
+        if window.titleVisibility != .hidden {
+            window.titleVisibility = .hidden
         }
     }
 
