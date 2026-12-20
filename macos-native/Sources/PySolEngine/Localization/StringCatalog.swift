@@ -10,6 +10,7 @@ struct LocalizedLine: Sendable {
 enum InterfaceCopy {
     static let lines: [LocalizedLine] = [
         LocalizedLine(key: "app.title", en: "PySol Native", ptBR: "PySol Native"),
+        LocalizedLine(key: "browser.allGames", en: "All games", ptBR: "Todos os jogos"),
         LocalizedLine(key: "browser.favorites", en: "Favorites", ptBR: "Favoritos"),
         LocalizedLine(key: "browser.noFavorites", en: "No favorites", ptBR: "Nenhum favorito"),
         LocalizedLine(key: "browser.noFavoritesDetail", en: "Star a game to keep it here.", ptBR: "Marque um jogo com estrela para guardá-lo aqui."),

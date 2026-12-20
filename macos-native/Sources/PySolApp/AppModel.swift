@@ -42,10 +42,14 @@ enum TableMotion {
     static let flightHold: TimeInterval = 0.70
     /// Pause between auto-complete steps, so the next card starts while the last one is still arriving.
     static let replayStep: TimeInterval = 0.38
+    /// Show or hide the sidebar. The cards follow the column width each frame, so a cut here
+    /// is a cut on the table. Long enough to follow, easing in and out, with no bounce.
+    static let reflowDuration: TimeInterval = 0.60
 
     static var flight: Animation { .smooth(duration: flightDuration, extraBounce: 0) }
     static var settle: Animation { .smooth(duration: settleDuration, extraBounce: 0) }
     static var fade: Animation { .smooth(duration: fadeDuration, extraBounce: 0) }
+    static var reflow: Animation { .smooth(duration: reflowDuration, extraBounce: 0) }
 }
 
 /// The timer runs only while a deal is in progress and the game window is the active window.
@@ -296,13 +300,23 @@ final class AppModel {
     }
 
     func toggleSidebar() {
-        columnVisibility = sidebarIsHidden ? .all : .detailOnly
+        setSidebarShown(sidebarIsHidden)
     }
 
     /// Shows the sidebar, then that page. Command-1, Command-2, and Command-3 use this.
     func showSidebarPage(_ page: SidebarPage) {
-        columnVisibility = .all
+        setSidebarShown(true)
         sidebarPage = page
+    }
+
+    /// The detail column's width is what the cards fit. Setting it with no animation jumps that
+    /// width, and the cards jump with it. The sidebar eases, and the table follows that same slide.
+    private func setSidebarShown(_ shown: Bool) {
+        let next: NavigationSplitViewVisibility = shown ? .all : .detailOnly
+        guard columnVisibility != next else { return }
+        withAnimation(TableMotion.reflow) {
+            columnVisibility = next
+        }
     }
 
     func openSettings() {
@@ -310,13 +324,13 @@ final class AppModel {
     }
 
     func focusGameSearch() {
-        columnVisibility = .all
+        setSidebarShown(true)
         sidebarPage = .games
         searchFocusID += 1
     }
 
     func focusDealNumber() {
-        columnVisibility = .all
+        setSidebarShown(true)
         sidebarPage = .current
         dealFocusID += 1
     }

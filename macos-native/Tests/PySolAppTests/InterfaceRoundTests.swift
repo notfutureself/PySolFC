@@ -258,7 +258,8 @@ import PySolEngine
     let favorites = try #require(marker("sidebar.favorites", fallback: model.text("browser.favorites"), in: games, window: window), Comment(rawValue: gamesReport))
     #expect(abs(surprise.frame.height - hintBox.frame.height) < 8, Comment(rawValue: "surprise \(surprise.frame) hint \(hintBox.frame)\n\(gamesReport)"))
     #expect(abs(surprise.frame.width - hintBox.frame.width) < 12, Comment(rawValue: gamesReport))
-    #expect(abs(favorites.frame.height - hintBox.frame.height) < 8, Comment(rawValue: gamesReport))
+    #expect(surprise.frame.midY > favorites.frame.midY, Comment(rawValue: "surprise \(surprise.frame) favorites \(favorites.frame)\n\(gamesReport)"))
+    #expect(abs(surprise.frame.width - favorites.frame.width) < 20, Comment(rawValue: gamesReport))
 }
 
 @MainActor
@@ -426,6 +427,133 @@ import PySolEngine
     #expect(model.text("stats.done") == "OK")
     rulesHost.contentViewController = nil
     rulesHost.close()
+}
+
+@MainActor
+@Test func favoritesFilterIsASegmentedControl() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.setLanguage(.en)
+    model.sidebarPage = .games
+    let current = model.game.metadata.id
+    model.toggleFavorite(current)
+    #expect(model.favoritesOnly == false)
+    let window = try await host(model, width: 1440, height: 860, sidebar: .all)
+    defer {
+        window.contentViewController = nil
+        window.close()
+    }
+    let report = describe(probeControls(in: window))
+    let filter = try #require(segmentedFavorites(in: window), Comment(rawValue: report))
+    #expect(filter.segmentCount == 2, Comment(rawValue: report))
+    #expect(filter.label(forSegment: 0) == model.text("browser.allGames"))
+    #expect(filter.label(forSegment: 1) == model.text("browser.favorites"))
+    #expect(filter.selectedSegment == 0)
+    let controls = probeControls(in: window)
+    let surprise = try #require(marker("sidebar.surprise", fallback: model.text("toolbar.surprise"), in: controls, window: window), Comment(rawValue: report))
+    let favorites = try #require(marker("sidebar.favorites", fallback: model.text("browser.favorites"), in: controls, window: window), Comment(rawValue: report))
+    #expect(surprise.frame.midY > favorites.frame.midY, Comment(rawValue: report))
+    #expect(abs(surprise.frame.minX - favorites.frame.minX) < 16, Comment(rawValue: report))
+    #expect(abs(surprise.frame.width - favorites.frame.width) < 24, Comment(rawValue: report))
+    let allCount = model.visibleGames.count
+    #expect(allCount > 1)
+
+    selectFavoriteSegment(filter, index: 1)
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    #expect(model.favoritesOnly == true)
+    #expect(filter.selectedSegment == 1)
+    #expect(model.visibleGames.allSatisfy { model.profile.isFavorite($0.id) })
+    #expect(model.visibleGames.contains { $0.id == current })
+    model.setLanguage(.en)
+    #expect(model.favoritesOnly == true)
+    #expect(try GameStore(directory: directory).loadProfile().isFavorite(current))
+    let reloaded = AppModel(storeDirectory: directory)
+    #expect(reloaded.favoritesOnly == false)
+
+    selectFavoriteSegment(filter, index: 0)
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    #expect(model.favoritesOnly == false)
+    #expect(model.visibleGames.count == allCount)
+
+    model.setLanguage(.ptBR)
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    #expect(filter.label(forSegment: 0) == "Todos os jogos")
+    #expect(filter.label(forSegment: 1) == "Favoritos")
+    #expect(model.text("browser.allGames") == "Todos os jogos")
+}
+
+@MainActor
+@Test func statisticsDoneSitsOnTheRightAndStaysBlue() async throws {
+    await AppKitTurnstile.enter()
+    defer { AppKitTurnstile.leave() }
+    let (model, directory) = try makeModel()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.setLanguage(.en)
+    let rulesHost = hostPanel(RulesPopover(model: model, meta: model.rulesMetadata), width: 400, height: 420)
+    defer {
+        rulesHost.contentViewController = nil
+        rulesHost.close()
+    }
+    for _ in 0..<4 {
+        rulesHost.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    let rulesReport = describe(probeControls(in: rulesHost))
+    let rulesDone = try #require(marker("rules.done", fallback: "Done", in: probeControls(in: rulesHost), window: rulesHost), Comment(rawValue: rulesReport))
+    let rulesBounds = try #require(rulesHost.contentView).convert(rulesHost.contentView!.bounds, to: nil)
+    #expect(rulesDone.frame.midX > rulesBounds.midX, Comment(rawValue: "rules \(rulesDone.frame) bounds \(rulesBounds)\n\(rulesReport)"))
+
+    model.showStats = true
+    let statsHost = hostPanel(StatsSheet(model: model), width: 860, height: 520)
+    defer {
+        statsHost.contentViewController = nil
+        statsHost.close()
+    }
+    statsHost.setContentSize(NSSize(width: 860, height: 520))
+    for _ in 0..<8 {
+        statsHost.layoutIfNeeded()
+        statsHost.contentView?.layoutSubtreeIfNeeded()
+        await nextMainTurn()
+    }
+    let statsReport = describe(probeControls(in: statsHost)) + "\n" + toolbarDump(statsHost)
+    let statsDone = try #require(marker("stats.done", fallback: "Done", in: probeControls(in: statsHost), window: statsHost), Comment(rawValue: statsReport))
+    let statsBounds = try #require(statsHost.contentView).convert(statsHost.contentView!.bounds, to: nil)
+    #expect(statsDone.frame.midX > statsBounds.midX, Comment(rawValue: "stats \(statsDone.frame) bounds \(statsBounds)\n\(statsReport)"))
+    #expect(statsDone.frame.maxX > statsBounds.maxX - 180, Comment(rawValue: statsReport))
+    // The prominent bezel is drawn by SwiftUI, so a window bitmap misses it. Render the sheet.
+    let english = try #require(renderStatsSheet(model), Comment(rawValue: statsReport))
+    let englishInk = cornerInk(english)
+    #expect(englishInk.rightBlue > 0.08, Comment(rawValue: "\(englishInk)"))
+    #expect(englishInk.rightBlue > englishInk.leftBlue + 0.04, Comment(rawValue: "\(englishInk)"))
+    statsHost.makeKeyAndOrderFront(nil)
+    let cancel = try #require(cancelKey(for: statsHost))
+    _ = statsHost.performKeyEquivalent(with: cancel)
+    for _ in 0..<4 {
+        statsHost.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    #expect(model.showStats == false, Comment(rawValue: statsReport))
+    model.showStats = true
+    model.setLanguage(.ptBR)
+    for _ in 0..<6 {
+        statsHost.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    #expect(model.text("stats.done") == "OK")
+    let portuguese = try #require(renderStatsSheet(model))
+    #expect(rightBandDiffers(english, portuguese), Comment(rawValue: "The Done label should become OK"))
+    #expect(marker("stats.done", fallback: "OK", in: probeControls(in: statsHost), window: statsHost) != nil)
 }
 
 @MainActor
@@ -663,10 +791,10 @@ private func expectFloatingBlock(
 private func expectSidebar(_ model: AppModel, controls: [ProbeControl], window: NSWindow, report: String) throws {
     let surprise = try #require(marker("sidebar.surprise", fallback: model.text("toolbar.surprise"), in: controls, window: window), Comment(rawValue: report))
     let favorites = try #require(marker("sidebar.favorites", fallback: model.text("browser.favorites"), in: controls, window: window), Comment(rawValue: report))
-    #expect(abs(surprise.frame.width - favorites.frame.width) < 3, Comment(rawValue: report))
-    #expect(abs(surprise.frame.minX - favorites.frame.minX) < 3, Comment(rawValue: report))
-    #expect(abs(surprise.frame.height - favorites.frame.height) < 6, Comment(rawValue: report))
-    #expect(abs(surprise.frame.midX - favorites.frame.midX) < 3, Comment(rawValue: report))
+    #expect(abs(surprise.frame.width - favorites.frame.width) < 20, Comment(rawValue: report))
+    #expect(abs(surprise.frame.minX - favorites.frame.minX) < 8, Comment(rawValue: report))
+    #expect(surprise.frame.midY > favorites.frame.midY, Comment(rawValue: "surprise \(surprise.frame) favorites \(favorites.frame)\n\(report)"))
+    #expect(abs(surprise.frame.midX - favorites.frame.midX) < 8, Comment(rawValue: report))
     let title = try #require(marker("sidebar.gameTitle", fallback: model.gameTitle(model.game.metadata), in: controls, window: window), Comment(rawValue: report))
     let tabs = try #require(marker("sidebar.tabs", fallback: model.text("sidebar.games"), in: controls, window: window), Comment(rawValue: report))
     #expect(title.frame.midY > surprise.frame.midY, Comment(rawValue: "title \(title.frame) surprise \(surprise.frame)\n\(report)"))
@@ -723,7 +851,7 @@ private func probeControls(in window: NSWindow) -> [ProbeControl] {
         let frame = view.convert(view.bounds, to: nil)
         let label = controlLabel(view)
         let identifier = view.identifier?.rawValue ?? ""
-        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("card.") || identifier.hasPrefix("table.") || identifier.hasPrefix("rules.")
+        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("stats.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("card.") || identifier.hasPrefix("table.") || identifier.hasPrefix("rules.")
         if marked || (!label.isEmpty && frame.width > 1 && frame.height > 1) {
             found.append(ProbeControl(
                 label: label,
@@ -793,6 +921,90 @@ private func findIdentifiedButton(_ identifier: String, in window: NSWindow) -> 
 }
 
 @MainActor
+private func hostPanel<Content: View>(_ root: Content, width: CGFloat, height: CGFloat) -> NSWindow {
+    let window = NSWindow(
+        contentRect: NSRect(x: 80, y: 80, width: width, height: height),
+        styleMask: [.titled, .closable, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.contentViewController = NSHostingController(rootView: root)
+    window.orderFrontRegardless()
+    window.layoutIfNeeded()
+    return window
+}
+
+@MainActor
+private func segmentedFavorites(in window: NSWindow) -> NSSegmentedControl? {
+    guard let content = window.contentView else { return nil }
+    let names = ["All games", "Favorites", "Todos os jogos", "Favoritos"]
+    var found: NSSegmentedControl?
+    func walk(_ view: NSView) {
+        if let control = view as? NSSegmentedControl, control.segmentCount == 2 {
+            let labels = (0..<control.segmentCount).compactMap { control.label(forSegment: $0) }
+            if labels.contains(where: { names.contains($0) }) || control.identifier?.rawValue == "sidebar.favorites.filter" {
+                found = control
+            }
+        }
+        for subview in view.subviews { walk(subview) }
+    }
+    walk(content)
+    if found == nil, let toolbar = window.toolbar {
+        for item in toolbar.items {
+            if let view = item.view { walk(view) }
+        }
+    }
+    return found
+}
+
+@MainActor
+private func selectFavoriteSegment(_ control: NSSegmentedControl, index: Int) {
+    control.selectedSegment = index
+    control.sendAction(control.action, to: control.target)
+}
+
+@MainActor
+private func buttonInkSample(_ button: NSButton) -> ChromeSample? {
+    let bounds = button.bounds
+    guard bounds.width > 8, bounds.height > 8,
+          let rep = button.bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+    button.cacheDisplay(in: bounds, to: rep)
+    var chroma = 0.0
+    var accent = 0
+    var counted = 0
+    var red = 0.0
+    var green = 0.0
+    var blue = 0.0
+    for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            guard color.alphaComponent > 0.2 else { continue }
+            counted += 1
+            red += color.redComponent
+            green += color.greenComponent
+            blue += color.blueComponent
+            let high = max(color.redComponent, color.greenComponent, color.blueComponent)
+            let low = min(color.redComponent, color.greenComponent, color.blueComponent)
+            chroma += high - low
+            if color.blueComponent > color.redComponent + 0.08, color.blueComponent > color.greenComponent, color.blueComponent > 0.25 {
+                accent += 1
+            }
+        }
+    }
+    guard counted > 8 else { return nil }
+    let count = CGFloat(counted)
+    return ChromeSample(
+        chroma: chroma / count,
+        blueShare: CGFloat(accent) / count,
+        red: red / count,
+        green: green / count,
+        blue: blue / count
+    )
+}
+
+@MainActor
 private func findButton(_ title: String, in window: NSWindow) -> NSButton? {
     var found: NSButton?
     func walk(_ view: NSView) {
@@ -805,6 +1017,11 @@ private func findButton(_ title: String, in window: NSWindow) -> NSButton? {
         for subview in view.subviews { walk(subview) }
     }
     if let content = window.contentView { walk(content) }
+    if found == nil, let toolbar = window.toolbar {
+        for item in toolbar.items {
+            if let view = item.view { walk(view) }
+        }
+    }
     return found
 }
 
@@ -1100,6 +1317,95 @@ private func labelCenterIsVisible(_ identifier: String, in window: NSWindow) -> 
         }
     }
     return visible
+}
+
+@MainActor
+private func renderStatsSheet(_ model: AppModel) -> NSBitmapImageRep? {
+    let renderer = ImageRenderer(
+        content: StatsSheet(model: model)
+            .frame(width: 860, height: 520)
+    )
+    renderer.scale = 2
+    renderer.proposedSize = ProposedViewSize(width: 860, height: 520)
+    guard let image = renderer.cgImage else { return nil }
+    return NSBitmapImageRep(cgImage: image)
+}
+
+private struct CornerInk: CustomStringConvertible {
+    var rightBlue: CGFloat
+    var leftBlue: CGFloat
+    var description: String { String(format: "right=%.2f left=%.2f", rightBlue, leftBlue) }
+}
+
+/// Blue share of the trailing and leading ends of the sheet. The image origin may be either edge.
+private func cornerInk(_ rep: NSBitmapImageRep) -> CornerInk {
+    let height = rep.pixelsHigh
+    let width = rep.pixelsWide
+    let band = max(1, height / 8)
+    func share(xRange: Range<Int>, yRange: Range<Int>) -> CGFloat {
+        var accent = 0
+        var counted = 0
+        for y in stride(from: yRange.lowerBound, to: yRange.upperBound, by: 2) {
+            for x in stride(from: xRange.lowerBound, to: xRange.upperBound, by: 2) {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                guard color.alphaComponent > 0.2 else { continue }
+                counted += 1
+                if color.blueComponent > color.redComponent + 0.08,
+                   color.blueComponent > color.greenComponent,
+                   color.blueComponent > 0.25 {
+                    accent += 1
+                }
+            }
+        }
+        guard counted > 8 else { return 0 }
+        return CGFloat(accent) / CGFloat(counted)
+    }
+    let right = width * 3 / 4..<width
+    let left = 0..<width / 4
+    let low = 0..<band
+    let high = (height - band)..<height
+    let rightBlue = max(share(xRange: right, yRange: low), share(xRange: right, yRange: high))
+    let leftBlue = max(share(xRange: left, yRange: low), share(xRange: left, yRange: high))
+    return CornerInk(rightBlue: rightBlue, leftBlue: leftBlue)
+}
+
+private func rightBandDiffers(_ english: NSBitmapImageRep, _ portuguese: NSBitmapImageRep) -> Bool {
+    guard english.pixelsWide == portuguese.pixelsWide, english.pixelsHigh == portuguese.pixelsHigh else { return true }
+    let width = english.pixelsWide
+    let height = english.pixelsHigh
+    let band = max(1, height / 8)
+    var differed = 0
+    func scan(_ yRange: Range<Int>) {
+        for y in stride(from: yRange.lowerBound, to: yRange.upperBound, by: 2) {
+            for x in stride(from: width * 3 / 4, to: width, by: 2) {
+                guard let left = english.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      let right = portuguese.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let delta = abs(left.redComponent - right.redComponent)
+                    + abs(left.greenComponent - right.greenComponent)
+                    + abs(left.blueComponent - right.blueComponent)
+                if delta > 0.08 { differed += 1 }
+            }
+        }
+    }
+    scan(0..<band)
+    scan((height - band)..<height)
+    return differed > 12
+}
+
+@MainActor
+private func cancelKey(for window: NSWindow) -> NSEvent? {
+    NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber,
+        context: nil,
+        characters: "\u{1b}",
+        charactersIgnoringModifiers: "\u{1b}",
+        isARepeat: false,
+        keyCode: 53
+    )
 }
 
 private func describe(_ controls: [ProbeControl]) -> String {

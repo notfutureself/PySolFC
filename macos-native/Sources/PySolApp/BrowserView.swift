@@ -85,7 +85,7 @@ struct FrameMarker: NSViewRepresentable {
     var name: String
 
     func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
+        let view = FrameMarkerView(frame: .zero)
         view.identifier = NSUserInterfaceItemIdentifier(name)
         return view
     }
@@ -93,6 +93,11 @@ struct FrameMarker: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         view.identifier = NSUserInterfaceItemIdentifier(name)
     }
+}
+
+/// Sits behind a control so tests can read its frame. It does not take the click.
+private final class FrameMarkerView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct GamesPage: View {
@@ -133,10 +138,10 @@ private struct GamesPage: View {
     }
 }
 
-/// Surprise Me and Favorites share one width, one alignment, and one control size.
-/// Surprise stays the primary action. Favorites is the same button with a star for the on state.
+/// Surprise Me stays the blue action. Favorites is a filter, not a second action:
+/// one capsule, both choices visible, the active side marked.
 private struct SidebarCommands: View {
-    var model: AppModel
+    @Bindable var model: AppModel
 
     var body: some View {
         VStack(spacing: 8) {
@@ -151,18 +156,16 @@ private struct SidebarCommands: View {
             .disabled(model.isReplaying)
             .help(model.text("toolbar.surpriseHelp"))
 
-            Button {
-                model.favoritesOnly.toggle()
-            } label: {
-                Label(
-                    model.text("browser.favorites"),
-                    systemImage: model.favoritesOnly ? "star.fill" : "star"
-                )
-                .frame(maxWidth: .infinity, alignment: .center)
+            Picker(model.text("browser.favorites"), selection: $model.favoritesOnly) {
+                Text(model.text("browser.allGames")).tag(false)
+                Text(model.text("browser.favorites")).tag(true)
             }
-            .sidebarButtonChrome(prominent: false)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("sidebar.favorites.filter")
             .background(FrameMarker(name: "sidebar.favorites"))
-            .accessibilityAddTraits(model.favoritesOnly ? .isSelected : [])
+            .help(model.text("browser.favorites"))
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)
@@ -171,7 +174,7 @@ private struct SidebarCommands: View {
 }
 
 /// The large rounded sidebar button. Actions use the blue prominent style.
-/// Choosers and the favorites filter use the same size and shape without the blue fill.
+/// Choosers use the same size and shape without the blue fill.
 extension View {
     @ViewBuilder
     func sidebarButtonChrome(prominent: Bool) -> some View {
@@ -523,23 +526,49 @@ struct StatsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Table(rows) {
-                TableColumn(model.text("stats.game"), value: \.name)
-                TableColumn(model.text("stats.played")) { row in Text("\(row.played)") }
-                TableColumn(model.text("stats.won")) { row in Text("\(row.won)") }
-                TableColumn(model.text("stats.winRate"), value: \.rate)
-                TableColumn(model.text("stats.bestTime"), value: \.bestTime)
-                TableColumn(model.text("stats.fewestMoves"), value: \.fewest)
-                TableColumn(model.text("stats.streak"), value: \.streak)
-                TableColumn(model.text("stats.bestStreak"), value: \.bestStreak)
+            VStack(spacing: 0) {
+                Table(rows) {
+                    TableColumn(model.text("stats.game"), value: \.name)
+                    TableColumn(model.text("stats.played")) { row in Text("\(row.played)") }
+                    TableColumn(model.text("stats.won")) { row in Text("\(row.won)") }
+                    TableColumn(model.text("stats.winRate"), value: \.rate)
+                    TableColumn(model.text("stats.bestTime"), value: \.bestTime)
+                    TableColumn(model.text("stats.fewestMoves"), value: \.fewest)
+                    TableColumn(model.text("stats.streak"), value: \.streak)
+                    TableColumn(model.text("stats.bestStreak"), value: \.bestStreak)
+                }
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(model.text("stats.done")) { model.showStats = false }
+                        .buttonStyle(ProminentDoneButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("stats.done.button")
+                        .accessibilityLabel(model.text("stats.done"))
+                        .background(FrameMarker(name: "stats.done"))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
             .navigationTitle(model.text("stats.title"))
-            .toolbar {
-                Button(model.text("stats.done")) { model.showStats = false }
-                    .keyboardShortcut(.cancelAction)
-            }
         }
         .frame(minWidth: 760, minHeight: 420)
+    }
+}
+
+/// Accent fill and white title, the same blue as the rules Done button, kept on the trailing side of the sheet.
+private struct ProminentDoneButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .background {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor)
+            }
+            .opacity(configuration.isPressed ? 0.84 : 1)
     }
 }
 

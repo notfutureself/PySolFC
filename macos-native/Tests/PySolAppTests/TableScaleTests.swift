@@ -155,6 +155,7 @@ import PySolEngine
     #expect(TableMotion.flightDuration >= 0.34)
     #expect(TableMotion.settleDuration >= 0.24)
     #expect(TableMotion.fadeDuration >= 0.40)
+    #expect(TableMotion.reflowDuration >= 0.50)
     #expect(TableMotion.replayStep >= 0.15)
     #expect(TableMotion.flightHold + 0.001 >= TableMotion.flightDuration)
 }
