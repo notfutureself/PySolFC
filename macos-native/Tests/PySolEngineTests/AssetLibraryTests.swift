@@ -9,11 +9,15 @@ import Testing
     #expect(profile.tableID == AppearanceID.defaultTable)
     #expect(profile.soundEnabled)
     #expect(profile.language == .system)
+    #expect(profile.automaticHints)
+    #expect(profile.cardMotion == .fade)
 
     var chosen = profile
     chosen.cardsetID = "neo"
     chosen.tableID = AppearanceID.tile("Baize.png")
     chosen.soundEnabled = false
+    chosen.automaticHints = false
+    chosen.cardMotion = .overlap
     let data = try JSONEncoder().encode(chosen)
     let again = try JSONDecoder().decode(PlayerProfile.self, from: data)
     #expect(again == chosen)
@@ -21,6 +25,8 @@ import Testing
     #expect(text.contains("\"cardsetID\""))
     #expect(text.contains("tile.Baize.png"))
     #expect(text.contains("\"soundEnabled\":false"))
+    #expect(text.contains("\"automaticHints\":false"))
+    #expect(text.contains("\"cardMotion\":\"overlap\""))
 }
 
 @Test func frenchCardsetFacesUsePySolFileNames() throws {

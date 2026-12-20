@@ -4,12 +4,34 @@ import PySolEngine
 
 @main
 struct PySolNativeApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: GameWindows.sceneID) {
             ContentView(model: AppRuntime.model)
         }
         .defaultSize(width: 1200, height: 800)
         .commands { GameCommands(model: AppRuntime.model) }
+    }
+}
+
+/// Closing the game window leaves the app running. A Dock click, or Show Game, brings that same deal back.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        GameWindows.installKeyMonitor()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        GameWindowPolicy.quitsWhenLastWindowCloses
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if GameWindowPolicy.action(for: .dock, gameWindowVisible: flag) == .reopen {
+            GameWindows.reopen()
+            return false
+        }
+        return true
     }
 }
 
@@ -30,6 +52,7 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 960, minHeight: 640)
+        .background { GameWindowBridge() }
         .onAppear { SidebarSearchFocus.install() }
         .sheet(isPresented: $model.showStats) {
             StatsSheet(model: model)
@@ -43,7 +66,7 @@ struct GameCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button(model.text("toolbar.newDeal")) { model.newDeal() }
+            Button(model.text("toolbar.newDeal")) { GameWindowActions.newDealOrShow(model: model) }
                 .keyboardShortcut("n")
             Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
                 .keyboardShortcut("r")
@@ -90,7 +113,30 @@ struct GameCommands: Commands {
             CardsetPicker(model: model)
             TablePicker(model: model)
             SoundPicker(model: model)
+            HintModePicker(model: model)
+            MotionPicker(model: model)
         }
+        CommandGroup(after: .windowArrangement) {
+            Button(model.text("menu.showGame")) { GameWindows.reopen() }
+                .keyboardShortcut("0", modifiers: [.command, .shift])
+        }
+    }
+}
+
+/// Holds the SwiftUI opener so a closed window can be created again. The model is the app singleton,
+/// so the new window shows the deal that was already in progress.
+private struct GameWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onAppear {
+                GameWindows.register {
+                    openWindow(id: GameWindows.sceneID)
+                }
+            }
     }
 }
 

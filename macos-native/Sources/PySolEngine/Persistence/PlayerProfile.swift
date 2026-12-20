@@ -1,7 +1,15 @@
 import Foundation
 
+/// How a card that is covered, or that is leaving a pile, is drawn while the next card moves.
+public enum CardMotionStyle: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The current fade. A card that leaves a pile fades out, and the one underneath fades in.
+    case fade
+    /// The card underneath stays fully drawn. The other card comes over it and covers it.
+    case overlap
+}
+
 /// Statistics, favorites, the deal number last chosen for each game, the interface language,
-/// and the optional cardset, table, and sound choices.
+/// and the optional cardset, table, sound, hint, and motion choices.
 public struct PlayerProfile: Codable, Equatable, Sendable {
     public var stats: [String: GameStats]
     public var favorites: [String]
@@ -13,6 +21,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// `felt.<name>` selects a built-in felt. `tile.<relative path>` selects a file under `data/tiles`.
     public var tableID: String
     public var soundEnabled: Bool
+    /// Orange outlines on legal places while a card is selected. A hint the player asks for is separate.
+    public var automaticHints: Bool
+    public var cardMotion: CardMotionStyle
 
     public init(
         stats: [String: GameStats] = [:],
@@ -21,7 +32,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         language: AppLanguage = .system,
         cardsetID: String = AppearanceID.builtinCardset,
         tableID: String = AppearanceID.defaultTable,
-        soundEnabled: Bool = true
+        soundEnabled: Bool = true,
+        automaticHints: Bool = true,
+        cardMotion: CardMotionStyle = .fade
     ) {
         self.stats = stats
         self.favorites = favorites
@@ -30,6 +43,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.cardsetID = cardsetID
         self.tableID = tableID
         self.soundEnabled = soundEnabled
+        self.automaticHints = automaticHints
+        self.cardMotion = cardMotion
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -40,6 +55,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case cardsetID
         case tableID
         case soundEnabled
+        case automaticHints
+        case cardMotion
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +68,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.builtinCardset
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+        automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
+        cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .fade
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -62,6 +81,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(cardsetID, forKey: .cardsetID)
         try container.encode(tableID, forKey: .tableID)
         try container.encode(soundEnabled, forKey: .soundEnabled)
+        try container.encode(automaticHints, forKey: .automaticHints)
+        try container.encode(cardMotion, forKey: .cardMotion)
     }
 
     public func isFavorite(_ gameID: String) -> Bool {

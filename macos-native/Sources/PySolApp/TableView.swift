@@ -116,6 +116,7 @@ final class ColumnSpanView: NSView {
         onWindow(window)
         stopDisplayLink()
         guard let window else { return }
+        ToolbarSeam.align(window: window)
         // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
         let link = window.displayLink(target: self, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
@@ -132,6 +133,7 @@ final class ColumnSpanView: NSView {
     /// cards step. Sampling from `layout` re-enters the sidebar list, so the link measures the
     /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
     private func sample() {
+        if let window { ToolbarSeam.align(window: window) }
         guard let span = TableColumnSpan.measure(from: self) else { return }
         if let last, last.nearlyEquals(span) { return }
         last = span
@@ -410,7 +412,7 @@ private struct TableToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
             Button {
-                model.newDeal()
+                GameWindowActions.newDealOrShow(model: model)
             } label: {
                 ToolbarIconLabel(title: model.text("toolbar.newDeal"), systemImage: "plus.rectangle.on.rectangle")
             }
@@ -513,6 +515,8 @@ private struct TableToolbar: ToolbarContent {
             CardsetPicker(model: model)
             TablePicker(model: model)
             SoundPicker(model: model)
+            HintModePicker(model: model)
+            MotionPicker(model: model)
         }
     }
 
@@ -965,6 +969,7 @@ private struct TableCanvas: View {
         let held = model.heldCardIDs
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: held)
         let revealed = home.filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
+        let lingering = model.lingeringFrames().filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
         let board = CGSize(
             width: max(geometry.size.width, usable.width),
             height: max(geometry.size.height, usable.height)
@@ -976,6 +981,11 @@ private struct TableCanvas: View {
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: held) {
                     slotView(slot, metrics: metrics)
+                }
+            }
+            ForEach(lingering) { frame in
+                if let card = coveredCard(frame) {
+                    placedCard(card, frame: frame, home: home, metrics: metrics, role: .linger)
                 }
             }
             ForEach(geometry.cards) { frame in
@@ -1041,6 +1051,19 @@ private struct TableCanvas: View {
         case keeper
         /// The copy that follows the pointer.
         case hand
+        /// A card a dry overlap is covering. It stays fully drawn until the card on top has arrived.
+        case linger
+    }
+
+    /// A covered card is still in its pile, just no longer the one the layout draws.
+    private func coveredCard(_ frame: CardFrame) -> Card? {
+        if let card = model.card(at: frame) { return card }
+        for pile in model.game.state.piles {
+            if let card = pile.cards.first(where: { $0.id == frame.cardID }) {
+                return card
+            }
+        }
+        return nil
     }
 
     private func slotRing(_ slot: SlotFrame) -> Color? {
@@ -1078,14 +1101,18 @@ private struct TableCanvas: View {
         // starting a second ease that lags and then catches up. A deal or a move does not change the
         // scale, so the flight transaction still eases the card.
         .animation(nil, value: metrics.scale)
-        .offset(role == .keeper ? .zero : model.presentationOffset(for: frame))
-        .zIndex(role == .keeper ? frame.z : model.stackOrder(for: frame))
-        if role == .hand {
-            chrome.allowsHitTesting(false)
+        .offset(role == .keeper || role == .linger ? .zero : model.presentationOffset(for: frame))
+        .zIndex(role == .keeper || role == .linger ? frame.z : model.stackOrder(for: frame))
+        let presence = CardPresence(overlap: model.profile.cardMotion == .overlap, linger: role == .linger, hidden: hidden)
+        if role == .hand || role == .linger {
+            chrome
+                .allowsHitTesting(false)
+                .modifier(presence)
         } else {
             chrome
                 .onTapGesture { model.receiveTap(hit) }
                 .highPriorityGesture(dragGesture(frame, area: resolvedArea))
+                .modifier(presence)
         }
     }
 
@@ -1379,6 +1406,65 @@ struct SoundPicker: View {
             )
         }
         .help(model.text("toolbar.sound"))
+    }
+}
+
+struct HintModePicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Button {
+            model.setAutomaticHints(!model.profile.automaticHints)
+        } label: {
+            ToolbarIconLabel(
+                title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"),
+                systemImage: model.profile.automaticHints ? "lightbulb.max" : "lightbulb.slash"
+            )
+        }
+        .help(model.text("settings.automaticHintsHelp"))
+    }
+}
+
+struct MotionPicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Menu {
+            ForEach(CardMotionStyle.allCases, id: \.self) { style in
+                Button {
+                    model.setCardMotion(style)
+                } label: {
+                    AppearanceMark(title: model.motionTitle(style), on: model.profile.cardMotion == style)
+                }
+            }
+        } label: {
+            ToolbarIconLabel(title: model.text("settings.motion"), systemImage: "square.stack")
+        }
+        .help(model.text("settings.motionHelp"))
+    }
+}
+
+/// Fade is the opacity the table already uses. Dry overlap keeps a covered card solid,
+/// and a card that is returning home does not crossfade into place.
+private struct CardPresence: ViewModifier {
+    var overlap: Bool
+    var linger: Bool
+    var hidden: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if linger {
+            content
+                .transition(.identity)
+                .transaction { $0.disablesAnimations = true }
+        } else if overlap {
+            content
+                .transition(.identity)
+                .animation(nil, value: hidden)
+        } else {
+            content
+                .transition(.opacity)
+        }
     }
 }
 
