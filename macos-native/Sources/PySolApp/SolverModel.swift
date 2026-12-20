@@ -102,14 +102,37 @@ extension AppModel {
         }
     }
 
-    func noteSolverPositionChanged() {
+    func noteSolverPositionChanged(played action: MoveAction? = nil) {
         if !isReplaying {
             holdAutomatic = false
         }
+        noteHintRoute(played: action)
         cancelSolverSearch()
         if !isReplaying {
             scheduleAutomaticSolver()
         }
+    }
+
+    /// A move that follows the stored route keeps the hint option. Any other change turns it off.
+    func noteHintRoute(played action: MoveAction?) {
+        guard !hintRoute.isEmpty else {
+            solverAsHint = false
+            return
+        }
+        if let action, hintRoute.indices.contains(hintRouteIndex), action == hintRoute[hintRouteIndex] {
+            hintRouteIndex += 1
+            if !hintRoute.indices.contains(hintRouteIndex) {
+                clearHintRoute()
+            }
+            return
+        }
+        clearHintRoute()
+    }
+
+    func clearHintRoute() {
+        hintRoute = []
+        hintRouteIndex = 0
+        solverAsHint = false
     }
 
     func scheduleAutomaticSolver() {
@@ -175,5 +198,11 @@ extension AppModel {
         }
         solverVerdict = result.verdict
         solverRoute = result.verdict == .winnable ? result.route : []
+        if result.verdict == .winnable, !result.route.isEmpty {
+            hintRoute = result.route
+            hintRouteIndex = 0
+        } else if result.verdict == .unwinnable {
+            clearHintRoute()
+        }
     }
 }

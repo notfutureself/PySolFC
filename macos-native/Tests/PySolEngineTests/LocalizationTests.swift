@@ -7,6 +7,10 @@ import Testing
     #expect(StringCatalog.table(.ptBR)["app.title"] == "PySol")
     #expect(StringCatalog.table(.en)["about.menu"] == "About PySol")
     #expect(StringCatalog.table(.ptBR)["about.menu"] == "Sobre o PySol")
+    #expect(StringCatalog.table(.en)["solver.asHint"] == "Use the solver as hint")
+    #expect(StringCatalog.table(.ptBR)["solver.asHint"] == "Usar o solucionador como dica")
+    #expect(StringCatalog.table(.en)["about.cards"]?.contains("Byron Knoll") == true)
+    #expect(StringCatalog.table(.en)["about.ai"]?.contains("grok-4.7") == true)
     #expect(GameStore.folderName == "PySolNative")
 }
 

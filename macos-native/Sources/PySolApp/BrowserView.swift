@@ -363,6 +363,14 @@ private struct SolverPane: View {
                         .background(FrameMarker(name: "sidebar.solver.result"))
                         .accessibilityIdentifier("sidebar.solver.result")
                 }
+                if model.solverAsHintAvailable {
+                    SettingsSwitchRow(
+                        title: model.text("solver.asHint"),
+                        help: model.text("solver.asHintHelp"),
+                        isOn: model.solverAsHint,
+                        marker: "sidebar.solver.asHint"
+                    ) { model.setSolverAsHint($0) }
+                }
                 SettingsSwitchRow(
                     title: model.text("solver.automatic"),
                     help: model.automaticSolverAvailable

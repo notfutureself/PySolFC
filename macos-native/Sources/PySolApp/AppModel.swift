@@ -195,6 +195,11 @@ final class AppModel {
     /// Winning moves for the position that was searched. Not offered as a rewind in this round.
     var solverRoute: [MoveAction] = []
     var solverRunning = false
+    /// Off until the player turns it on. Available only while a stored solution still matches this position.
+    var solverAsHint = false
+    /// Route kept for the clicked hint. Survives a later search that starts after a move on that route.
+    var hintRoute: [MoveAction] = []
+    var hintRouteIndex = 0
     @ObservationIgnored var interruptChoice: InterruptChoice = .cancel
     @ObservationIgnored var solverManual = false
     @ObservationIgnored var solverControl: SolverControl?
@@ -210,6 +215,12 @@ final class AppModel {
     /// Cards already in the air when a drag starts. Their flight layer stays put until the drag ends,
     /// even if the raise timer runs out while the hand is still down.
     private var flightPinnedForDrag: Set<Int> = []
+    /// Completed Spider suits drawn on the column while they gather, then the Ace flying home.
+    private(set) var suitGather: [CardFrame] = []
+    private var suitGatherTask: Task<Void, Never>?
+    private var suitGatherGeneration = 0
+    /// Tests shorten the gather so a check does not wait out the table timing.
+    var suitGatherPace: TimeInterval = 1
     private var statusTask: Task<Void, Never>?
     private(set) var statusGeneration = 0
     /// Covered cards kept on the table for a dry overlap. Empty while the motion is a fade.
@@ -737,6 +748,7 @@ final class AppModel {
         cancelReplay()
         let before = layout()
         clearFlight()
+        clearSuitGather()
         withAnimation(TableMotion.flight) {
             _ = game.undo()
             absorbOverlap(before: before.cards)
@@ -755,6 +767,7 @@ final class AppModel {
         cancelReplay()
         let before = layout()
         clearFlight()
+        clearSuitGather()
         withAnimation(TableMotion.flight) {
             _ = game.redo()
             absorbOverlap(before: before.cards)
@@ -774,6 +787,16 @@ final class AppModel {
 
     func showHint() {
         guard !isReplaying, !game.state.won else { return }
+        if solverAsHint, let routed = solverHintMove() {
+            hintMove = routed
+            showStatus(phrase(routed))
+            return
+        }
+        showGenericHint()
+    }
+
+    /// Destination outlines and any hint the table shows on its own stay on the generic hint.
+    private func showGenericHint() {
         if let hint = game.hint() {
             hintMove = hint
             showStatus(phrase(hint))
@@ -784,6 +807,40 @@ final class AppModel {
             hintMove = nil
             showStatus(text("status.noMoves"))
         }
+    }
+
+    var solverAsHintAvailable: Bool {
+        !solverRunning && !game.state.won && hintRoute.indices.contains(hintRouteIndex)
+    }
+
+    func setSolverAsHint(_ enabled: Bool) {
+        guard solverAsHintAvailable else {
+            solverAsHint = false
+            return
+        }
+        solverAsHint = enabled
+    }
+
+    /// Next stored solution move, labeled the same way a generic hint is labeled.
+    func solverHintMove() -> Move? {
+        guard hintRoute.indices.contains(hintRouteIndex) else { return nil }
+        let action = hintRoute[hintRouteIndex]
+        if let move = game.proposedMoves().first(where: { $0.action == action }) {
+            return move
+        }
+        if action == .stockDeal, game.canDealStock() {
+            return Move(action: .stockDeal, label: "Deal from the stock")
+        }
+        return nil
+    }
+
+    func card(id: Int) -> Card? {
+        for pile in game.state.piles {
+            if let card = pile.cards.first(where: { $0.id == id }) {
+                return card
+            }
+        }
+        return nil
     }
 
     /// A table message. It fades on its own, and a move, a deal, or a new game clears it sooner.
@@ -1035,6 +1092,10 @@ final class AppModel {
         return settleOffsets[frame.cardID] ?? .zero
     }
 
+    var gatheringCardIDs: Set<Int> {
+        Set(suitGather.map(\.cardID))
+    }
+
     /// A card in the hand stays above cards that are still flying. Order inside the hand follows the layout.
     /// The table's own stacking is settled again only after the drag is released.
     func stackOrder(for frame: CardFrame) -> Double {
@@ -1272,19 +1333,50 @@ final class AppModel {
     @discardableResult
     private func apply(_ move: Move) -> Bool {
         let before = layout()
+        let beforeState = game.state
+        var probe = game
+        guard probe.apply(move) else { return false }
+        let removals = SuitGatherPlan.removals(
+            before: beforeState,
+            after: probe.state,
+            layout: game.layout,
+            move: move
+        )
         settleGeneration += 1
         var played = false
-        withAnimation(TableMotion.flight) {
-            played = game.apply(move)
+        if removals.isEmpty {
+            clearSuitGather()
+            withAnimation(TableMotion.flight) {
+                played = game.apply(move)
+                if played {
+                    drag = nil
+                    settleOffsets = [:]
+                    absorbOverlap(before: before.cards)
+                }
+            }
+        } else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                played = game.apply(move)
+                if played {
+                    drag = nil
+                    settleOffsets = [:]
+                    absorbOverlap(before: before.cards)
+                    startSuitGather(removals, visuals: nil)
+                }
+            }
             if played {
-                drag = nil
-                settleOffsets = [:]
-                absorbOverlap(before: before.cards)
+                scheduleSuitGather(afterSettle: false, generation: settleGeneration)
             }
         }
         guard played else { return false }
         recordApplied(move)
-        raise(movedCardIDs(from: before, to: layout()))
+        if suitGather.isEmpty {
+            raise(movedCardIDs(from: before, to: layout()))
+        } else {
+            raise(Set(suitGather.map(\.cardID)))
+        }
         return true
     }
 
@@ -1292,6 +1384,7 @@ final class AppModel {
     /// The cards keep the release position for one frame, then ease into the slot.
     private func commitDrag(_ move: Move, visuals: [Int: CGPoint]) -> Bool {
         let beforeCards = layout().cards
+        let beforeState = game.state
         settleGeneration += 1
         let generation = settleGeneration
         var played = false
@@ -1301,13 +1394,35 @@ final class AppModel {
         withTransaction(transaction) {
             played = game.apply(move)
             guard played else { return }
-            let after = layout()
-            for card in after.cards {
-                guard let visual = visuals[card.cardID] else { continue }
-                let dx = visual.x - card.rect.midX
-                let dy = visual.y - card.rect.midY
-                if abs(dx) > 0.5 || abs(dy) > 0.5 {
-                    offsets[card.cardID] = CGSize(width: dx, height: dy)
+            let removals = SuitGatherPlan.removals(
+                before: beforeState,
+                after: game.state,
+                layout: game.layout,
+                move: move
+            )
+            if !removals.isEmpty {
+                startSuitGather(removals, visuals: visuals)
+            } else {
+                clearSuitGather()
+            }
+            if !removals.isEmpty {
+                for card in suitGather {
+                    guard let visual = visuals[card.cardID] else { continue }
+                    let dx = visual.x - card.rect.midX
+                    let dy = visual.y - card.rect.midY
+                    if abs(dx) > 0.5 || abs(dy) > 0.5 {
+                        offsets[card.cardID] = CGSize(width: dx, height: dy)
+                    }
+                }
+            } else {
+                let after = layout()
+                for card in after.cards {
+                    guard let visual = visuals[card.cardID] else { continue }
+                    let dx = visual.x - card.rect.midX
+                    let dy = visual.y - card.rect.midY
+                    if abs(dx) > 0.5 || abs(dy) > 0.5 {
+                        offsets[card.cardID] = CGSize(width: dx, height: dy)
+                    }
                 }
             }
             drag = nil
@@ -1317,7 +1432,11 @@ final class AppModel {
         }
         guard played else { return false }
         recordApplied(move)
-        raise(Set(visuals.keys))
+        raise(Set(visuals.keys).union(suitGather.map(\.cardID)))
+        if !suitGather.isEmpty {
+            scheduleSuitGather(afterSettle: !settleOffsets.isEmpty, generation: generation)
+            return true
+        }
         guard generation == settleGeneration, !settleOffsets.isEmpty else { return true }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(32))
@@ -1345,7 +1464,7 @@ final class AppModel {
         selection = nil
         clearHint()
         reloadMoves()
-        noteSolverPositionChanged()
+        noteSolverPositionChanged(played: move.action)
         if !game.state.won {
             noteMove(move)
         }
@@ -1370,6 +1489,7 @@ final class AppModel {
     private func clearMotion() {
         clearFlight()
         clearLinger()
+        clearSuitGather()
     }
 
     /// Drops a card that is in the air. A dry-overlap linger stays, so undo can keep the covered card.
@@ -1387,6 +1507,105 @@ final class AppModel {
         lingerTask?.cancel()
         lingerTask = nil
         lingeringCards = []
+    }
+
+    /// Puts the completed suit back on its column for drawing. The deal itself has already housed it.
+    private func startSuitGather(_ removals: [SuitGatherPlan.Removal], visuals: [Int: CGPoint]?) {
+        clearSuitGather()
+        var frames: [CardFrame] = []
+        for removal in removals {
+            frames.append(contentsOf: gatherFrames(for: removal))
+        }
+        suitGather = frames
+        _ = visuals
+    }
+
+    private func gatherFrames(for removal: SuitGatherPlan.Removal) -> [CardFrame] {
+        var preview = game
+        let housed = Set(removal.cards.map(\.id))
+        preview.state.piles[removal.foundation].cards.removeAll { housed.contains($0.id) }
+        preview.state.piles[removal.column].cards.append(contentsOf: removal.cards)
+        let laid = TableGeometry.fitted(game: preview, area: tableArea, basisHeight: layoutAnchor.basisHeight)
+        return laid.cards.filter { housed.contains($0.cardID) }.sorted { $0.index < $1.index }
+    }
+
+    /// After the drop settles on the column, the suit slides together from the Ace up, then the Ace flies home.
+    private func scheduleSuitGather(afterSettle: Bool, generation: Int) {
+        suitGatherGeneration += 1
+        let gatherGeneration = suitGatherGeneration
+        suitGatherTask?.cancel()
+        let pace = max(0.01, suitGatherPace)
+        suitGatherTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if afterSettle {
+                try? await Task.sleep(for: .milliseconds(Int(32 * pace)))
+                guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
+                withAnimation(TableMotion.settle) {
+                    guard gatherGeneration == self.suitGatherGeneration else { return }
+                    self.settleOffsets = [:]
+                }
+                try? await Task.sleep(for: .seconds(TableMotion.settleDuration * pace))
+            } else {
+                try? await Task.sleep(for: .milliseconds(Int(32 * pace)))
+            }
+            guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
+            self.gatherSuitOntoAce()
+            try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
+            guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
+            self.flyGatheredAceHome()
+            try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
+            guard gatherGeneration == self.suitGatherGeneration else { return }
+            self.suitGather = []
+            self.suitGatherTask = nil
+        }
+        _ = generation
+    }
+
+    /// Ace stays where it is. Every card above it slides down onto that rect, so the pile stays on the column.
+    private func gatherSuitOntoAce() {
+        let grouped = Dictionary(grouping: suitGather, by: \.pile)
+        var next: [CardFrame] = []
+        withAnimation(TableMotion.flight) {
+            for (_, cards) in grouped {
+                guard let ace = cards.max(by: { $0.index < $1.index }) else { continue }
+                for var card in cards {
+                    card.rect = ace.rect
+                    next.append(card)
+                }
+            }
+            suitGather = next.sorted { $0.z < $1.z }
+        }
+    }
+
+    /// The gathered pile flies as one stack. The Ace stays on top and stands for the suit.
+    /// King through 2 stay under the Ace so they do not vanish when the foundation draws only the Ace.
+    private func flyGatheredAceHome() {
+        let housed = layout()
+        let grouped = Dictionary(grouping: suitGather, by: \.pile)
+        var next: [CardFrame] = []
+        withAnimation(TableMotion.flight) {
+            for (_, cards) in grouped {
+                guard let ace = cards.max(by: { $0.index < $1.index }),
+                      let home = housed.cards.first(where: { $0.cardID == ace.cardID }) else {
+                    next.append(contentsOf: cards)
+                    continue
+                }
+                for var card in cards {
+                    card.rect = home.rect
+                    card.pile = home.pile
+                    card.z = home.z + Double(card.index) * 0.01
+                    next.append(card)
+                }
+            }
+            suitGather = next.sorted { $0.z < $1.z }
+        }
+    }
+
+    private func clearSuitGather() {
+        suitGatherGeneration += 1
+        suitGatherTask?.cancel()
+        suitGatherTask = nil
+        suitGather = []
     }
 
     /// Keeps a card that a dry overlap is about to cover. The assignment shares the move's transaction,

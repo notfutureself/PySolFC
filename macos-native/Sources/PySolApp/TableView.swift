@@ -587,7 +587,10 @@ private struct TableCanvas: View {
         let held = model.heldCardIDs
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: held)
         let revealed = home.filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
-        let lingering = model.lingeringFrames().filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
+        let lingering = model.lingeringFrames().filter { frame in
+            !geometry.cards.contains { $0.cardID == frame.cardID } && !model.gatheringCardIDs.contains(frame.cardID)
+        }
+        let gathering = model.suitGather
         let board = CGSize(
             width: max(geometry.size.width, usable.width),
             height: max(geometry.size.height, usable.height)
@@ -606,9 +609,14 @@ private struct TableCanvas: View {
                 }
             }
             ForEach(geometry.cards) { frame in
-                if let card = model.card(at: frame) {
+                if !model.gatheringCardIDs.contains(frame.cardID), let card = model.card(at: frame) {
                     // While a card is held, this copy stays clear so the card under it shows.
                     placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
+                }
+            }
+            ForEach(gathering) { frame in
+                if let card = model.card(id: frame.cardID) {
+                    placedCard(card, frame: frame, home: gathering, metrics: metrics, role: .gather)
                 }
             }
             ForEach(revealed) { frame in
@@ -668,6 +676,8 @@ private struct TableCanvas: View {
         case hand
         /// A card a dry overlap is covering. It stays fully drawn until the card on top has arrived.
         case linger
+        /// A completed Spider suit gathering on its column, then the Ace flying home.
+        case gather
     }
 
     /// A covered card is still in its pile, just no longer the one the layout draws.
@@ -694,6 +704,7 @@ private struct TableCanvas: View {
         // The hand lifts while it follows the pointer. A card settling into a slot only eases
         // its position; a scale and shadow popping on at the drop reads as a hitch.
         let lifted = role == .hand
+        let solid = role == .gather || model.profile.cardMotion == .overlap
         let chrome = CardChrome(
             card: card,
             theme: model.theme,
@@ -701,7 +712,7 @@ private struct TableCanvas: View {
             faceImage: faceImage,
             backImage: model.backImage(),
             classicFace: model.profile.cardsetID == AppearanceID.classicCardset && faceImage != nil,
-            covered: card.faceUp && role == .resting && verticallyCovered(frame, among: home, metrics: metrics),
+            covered: card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: home, metrics: metrics),
             selected: model.isSelected(pile: frame.pile, index: frame.index),
             hinted: model.isHinted(pile: frame.pile, index: frame.index),
             destination: model.isDestination(pile: frame.pile, index: frame.index),
@@ -721,8 +732,8 @@ private struct TableCanvas: View {
         // scale, so the flight transaction still eases the card.
         .animation(nil, value: metrics.scale)
         .offset(role == .keeper || role == .linger ? .zero : model.presentationOffset(for: frame))
-        .zIndex(role == .keeper || role == .linger ? frame.z : model.stackOrder(for: frame))
-        let presence = CardPresence(overlap: model.profile.cardMotion == .overlap, linger: role == .linger, hidden: hidden)
+        .zIndex(role == .keeper || role == .linger ? frame.z : (role == .gather ? CardStacking.flight + frame.z : model.stackOrder(for: frame)))
+        let presence = CardPresence(overlap: solid, linger: role == .linger, hidden: hidden)
         chrome
             .allowsHitTesting(false)
             .modifier(presence)

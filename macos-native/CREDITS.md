@@ -51,6 +51,10 @@ The authors below are the people named in `AUTHORS.md` at the repository root, a
 - Holger Schäkel <Holger@Schaekel-row.de> (de)
 - Jerzy Trzeciak <artusek@wp.pl> (pl)
 
+## Classic deck
+
+Classic vector playing card artwork by Byron Knoll (https://code.google.com/p/vector-playing-cards/), released into the Public Domain (CC0).
+
 ## This port
 
 This native port was written with the help of an AI coding agent, the Grok CLI (Grok Build), using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.
