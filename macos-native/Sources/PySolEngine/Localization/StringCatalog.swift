@@ -49,6 +49,8 @@ enum InterfaceCopy {
         LocalizedLine(key: "toolbar.newDeal", en: "New Deal", ptBR: "Nova distribuição"),
         LocalizedLine(key: "toolbar.restartDeal", en: "Restart Deal", ptBR: "Recomeçar distribuição"),
         LocalizedLine(key: "toolbar.deal", en: "Deal", ptBR: "Distribuição"),
+        LocalizedLine(key: "deal.previous", en: "Previous deal", ptBR: "Distribuição anterior"),
+        LocalizedLine(key: "deal.next", en: "Next deal", ptBR: "Próxima distribuição"),
         LocalizedLine(key: "toolbar.move.one", en: "%d move", ptBR: "%d jogada"),
         LocalizedLine(key: "toolbar.move.many", en: "%d moves", ptBR: "%d jogadas"),
         LocalizedLine(key: "toolbar.pass", en: "Pass %d", ptBR: "Passagem %d"),

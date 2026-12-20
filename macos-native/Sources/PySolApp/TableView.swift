@@ -8,6 +8,11 @@ struct TableScreen: View {
 
     var body: some View {
         ZStack {
+            // The felt reaches into the title-bar inset. While the sidebar is open the pale
+            // detail fill is taken off that inset, so the table shows there instead of an empty band.
+            // While the sidebar is closed the fill stays and covers this extension.
+            FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+                .ignoresSafeArea(edges: .top)
             GeometryReader { proxy in
                 let proposed = proxy.size
                 let width = model.tableWidth(proposed: proposed.width)
@@ -17,10 +22,8 @@ struct TableScreen: View {
                     TableCanvas(model: model, area: area)
                         .id(model.game.metadata.id)
                 }
+                .scrollContentBackground(.hidden)
                 .frame(width: proposed.width, height: proposed.height, alignment: .topLeading)
-                .background {
-                    FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
-                }
                 .onChange(of: area, initial: true) { _, newValue in
                     model.updateTableArea(newValue)
                 }
@@ -330,12 +333,16 @@ enum ToolbarIconInk {
 
     /// A non-template bitmap. Hover can no longer swap the symbol for a resolved tint and leave it there.
     static func symbol(named name: String, enabled: Bool, dark: Bool) -> NSImage {
+        symbol(named: name, pointSize: symbolPointSize, weight: .regular, enabled: enabled, dark: dark)
+    }
+
+    static func symbol(named name: String, pointSize: CGFloat, weight: NSFont.Weight, enabled: Bool, dark: Bool) -> NSImage {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) ?? NSAppearance.currentDrawing()
         let color = resolvedColor(enabled: enabled, appearance: appearance)
-        let configuration = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .regular)
+        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
-        let painted = (base?.copy() as? NSImage) ?? NSImage(size: NSSize(width: symbolPointSize, height: symbolPointSize))
+        let painted = (base?.copy() as? NSImage) ?? NSImage(size: NSSize(width: pointSize, height: pointSize))
         painted.isTemplate = true
         return recolor(painted, color: color)
     }

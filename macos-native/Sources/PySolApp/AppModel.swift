@@ -580,9 +580,27 @@ final class AppModel {
         raise(movedCardIDs(from: before, to: layout()))
     }
 
+    /// Deal numbers start at zero. Typing a number and the previous/next buttons share that floor.
+    static let minimumDealNumber = 0
+
+    var canStepToPreviousDeal: Bool { canStepDeal(by: -1) }
+    var canStepToNextDeal: Bool { canStepDeal(by: 1) }
+
+    func canStepDeal(by delta: Int) -> Bool {
+        guard !isReplaying, delta != 0 else { return false }
+        return game.state.dealNumber + delta >= Self.minimumDealNumber
+    }
+
+    /// Loads the neighboring deal the same way confirming the deal field does.
+    func stepDeal(by delta: Int) {
+        guard canStepDeal(by: delta) else { return }
+        dealField = String(game.state.dealNumber + delta)
+        commitDealField()
+    }
+
     func commitDealField() {
         guard !isReplaying else { return }
-        guard let number = Int(dealField.trimmingCharacters(in: .whitespaces)), number >= 0 else {
+        guard let number = Int(dealField.trimmingCharacters(in: .whitespaces)), number >= Self.minimumDealNumber else {
             dealField = String(game.state.dealNumber)
             return
         }

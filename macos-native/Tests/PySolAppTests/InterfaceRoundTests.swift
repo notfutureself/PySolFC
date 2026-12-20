@@ -215,6 +215,31 @@ import PySolEngine
     let undoInk = try #require(buttonInk(undo), Comment(rawValue: report))
     #expect(hintInk < 0.35, Comment(rawValue: "hint ink \(hintInk)\n\(report)"))
     #expect(hintInk < undoInk, Comment(rawValue: "hint \(hintInk) undo \(undoInk)\n\(report)"))
+
+    let previous = try #require(findButton(model.text("deal.previous"), in: window), Comment(rawValue: report))
+    let next = try #require(findButton(model.text("deal.next"), in: window), Comment(rawValue: report))
+    #expect(previous.isEnabled)
+    #expect(next.isEnabled)
+    let previousInk = try #require(buttonInk(previous), Comment(rawValue: report))
+    #expect(previousInk < 0.35, Comment(rawValue: "previous ink \(previousInk)\n\(report)"))
+    #expect(previous.identifier?.rawValue == "sidebar.dealPrevious")
+    #expect(next.identifier?.rawValue == "sidebar.dealNext")
+
+    model.dealField = "0"
+    model.commitDealField()
+    for _ in 0..<4 {
+        window.layoutIfNeeded()
+        await nextMainTurn()
+    }
+    let atFloor = toolbarDump(window) + "\n" + describe(probeControls(in: window))
+    let held = try #require(findButton(model.text("deal.previous"), in: window), Comment(rawValue: atFloor))
+    let forward = try #require(findButton(model.text("deal.next"), in: window), Comment(rawValue: atFloor))
+    #expect(held.isEnabled == false)
+    #expect(forward.isEnabled)
+    let heldInk = try #require(buttonInk(held), Comment(rawValue: atFloor))
+    let forwardInk = try #require(buttonInk(forward), Comment(rawValue: atFloor))
+    #expect(forwardInk < 0.35, Comment(rawValue: "next ink \(forwardInk)\n\(atFloor)"))
+    #expect(forwardInk < heldInk, Comment(rawValue: "next \(forwardInk) previous \(heldInk)\n\(atFloor)"))
 }
 
 @MainActor
@@ -278,6 +303,11 @@ private func expectChrome(
     report: String
 ) throws {
     try expectSidebarButton(model, window: window, report: report)
+    ToolbarSeam.align(window: window)
+    #expect(
+        ToolbarSeam.tableBandIsClear(window: window) == sidebarOpen,
+        Comment(rawValue: "sidebarOpen \(sidebarOpen)\n\(ToolbarSeam.titlebarDump(window: window))\n\(report)")
+    )
     let stats = try statusStats(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     try expectGameTitleClear(model, stats: stats, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     if sidebarOpen {
@@ -323,7 +353,44 @@ private func expectSidebarButton(_ model: AppModel, window: NSWindow, report: St
     #expect(frame.minX + 1 >= anchorFrame.maxX, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
     #expect(frame.minX < anchorFrame.maxX + 40, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
     #expect(abs(frame.midY - anchorFrame.midY) < 18, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
+    #expect(frame.width >= 24, Comment(rawValue: "toggle \(frame)\n\(report)"))
+    #expect(frame.height >= 18, Comment(rawValue: "toggle \(frame)\n\(report)"))
+    let ink = drawnGlyphSpan(button)
+    #expect(ink.width >= 14, Comment(rawValue: "glyph \(ink) frame \(frame)\n\(report)"))
+    #expect(ink.height >= 12, Comment(rawValue: "glyph \(ink) frame \(frame)\n\(report)"))
     #expect(button.toolTip == model.sidebarToggleTitle() || button.accessibilityLabel() == model.sidebarToggleTitle(), Comment(rawValue: report))
+}
+
+/// Dark pixels the sidebar button actually paints. The button cell used to keep a large image and draw a dot.
+@MainActor
+private func drawnGlyphSpan(_ button: NSButton) -> CGSize {
+    let scale = button.window?.backingScaleFactor ?? 2
+    let bounds = button.bounds
+    guard bounds.width > 1, bounds.height > 1,
+          let rep = button.bitmapImageRepForCachingDisplay(in: bounds) else { return .zero }
+    button.cacheDisplay(in: bounds, to: rep)
+    let pixelsWide = rep.pixelsWide
+    let pixelsHigh = rep.pixelsHigh
+    var minX = pixelsWide
+    var minY = pixelsHigh
+    var maxX = 0
+    var maxY = 0
+    var any = false
+    for y in 0..<pixelsHigh {
+        for x in 0..<pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let coverage = color.alphaComponent
+            let luminance = color.redComponent + color.greenComponent + color.blueComponent
+            guard coverage > 0.25, luminance < 1.6 else { continue }
+            any = true
+            minX = min(minX, x)
+            maxX = max(maxX, x)
+            minY = min(minY, y)
+            maxY = max(maxY, y)
+        }
+    }
+    guard any else { return .zero }
+    return CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
 }
 
 @MainActor

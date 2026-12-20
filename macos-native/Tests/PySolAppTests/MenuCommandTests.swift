@@ -101,6 +101,62 @@ import PySolEngine
     #expect(model.sidebarToggleTitle() == model.text("sidebar.hide"))
 }
 
+@MainActor
+@Test func steppingTheDealLoadsTheNeighborAndStopsAtZero() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-deal-step-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    #expect(model.game.state.dealNumber == 1)
+    #expect(model.canStepToPreviousDeal)
+    #expect(model.canStepToNextDeal)
+    #expect(StringCatalog.text("deal.previous", .en) == "Previous deal")
+    #expect(StringCatalog.text("deal.next", .en) == "Next deal")
+    #expect(StringCatalog.text("deal.previous", .ptBR) == "Distribuição anterior")
+    #expect(StringCatalog.text("deal.next", .ptBR) == "Próxima distribuição")
+
+    model.dealField = "4"
+    model.commitDealField()
+    let dealFour = model.game.state.seed
+    let fourCards = model.game.state.piles.flatMap(\.cards).map(\.id)
+
+    model.dealField = "3"
+    model.commitDealField()
+    #expect(model.game.state.dealNumber == 3)
+    model.showSidebarPage(.games)
+    model.stepDeal(by: 1)
+    #expect(model.sidebarPage == SidebarPage.current)
+    #expect(model.game.state.dealNumber == 4)
+    #expect(model.dealField == "4")
+    #expect(model.game.state.seed == dealFour)
+    #expect(model.game.state.piles.flatMap(\.cards).map(\.id) == fourCards)
+
+    model.stepDeal(by: -1)
+    #expect(model.game.state.dealNumber == 3)
+    #expect(model.dealField == "3")
+
+    model.dealField = "0"
+    model.commitDealField()
+    #expect(model.game.state.dealNumber == AppModel.minimumDealNumber)
+    #expect(model.canStepToPreviousDeal == false)
+    #expect(model.canStepToNextDeal)
+    let floorSeed = model.game.state.seed
+    model.stepDeal(by: -1)
+    #expect(model.game.state.dealNumber == 0)
+    #expect(model.game.state.seed == floorSeed)
+    #expect(model.dealField == "0")
+
+    model.isReplaying = true
+    #expect(model.canStepToNextDeal == false)
+    #expect(model.canStepToPreviousDeal == false)
+    model.stepDeal(by: 1)
+    #expect(model.game.state.dealNumber == 0)
+    model.isReplaying = false
+    model.stepDeal(by: 1)
+    #expect(model.game.state.dealNumber == 1)
+    #expect(model.dealField == "1")
+}
+
 @Test func superFlowerGardenLeavesTheBottomLeadingCornerClear() throws {
     let game = try #require(GameCatalog.make(id: "super-flower-garden", dealNumber: 1))
     let viewport = CGSize(width: 1030, height: 800)

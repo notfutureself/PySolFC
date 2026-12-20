@@ -187,14 +187,32 @@ private struct CurrentGamePage: View {
                 TextCommand(title: model.text("toolbar.restartDeal"), marker: "sidebar.restart") {
                     model.restartDeal()
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text(model.text("toolbar.deal"))
                         .foregroundStyle(Color(nsColor: .labelColor))
+                        .lineLimit(1)
+                        .layoutPriority(1)
                     TextField(model.text("toolbar.deal"), text: $model.dealField)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 72)
+                        .frame(width: 64)
                         .focused(dealFocused)
                         .onSubmit { model.commitDealField() }
+                    DealStepButton(
+                        title: "◀",
+                        help: model.text("deal.previous"),
+                        enabled: model.canStepToPreviousDeal,
+                        marker: "sidebar.dealPrevious"
+                    ) {
+                        model.stepDeal(by: -1)
+                    }
+                    DealStepButton(
+                        title: "▶",
+                        help: model.text("deal.next"),
+                        enabled: model.canStepToNextDeal,
+                        marker: "sidebar.dealNext"
+                    ) {
+                        model.stepDeal(by: 1)
+                    }
                 }
                 .background(FrameMarker(name: "sidebar.deal"))
                 TextCommand(
@@ -260,6 +278,90 @@ private struct SettingsPage: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Previous and next deal. The chevron is the control's own title, black when it can be used and gray when it cannot.
+private struct DealStepButton: View {
+    var title: String
+    var help: String
+    var enabled: Bool
+    var marker: String
+    var action: @MainActor () -> Void
+
+    var body: some View {
+        DealStepControl(title: title, help: help, enabled: enabled, marker: marker, action: action)
+            .frame(width: 28, height: 24)
+            .disabled(!enabled)
+            .help(help)
+    }
+}
+
+private struct DealStepControl: NSViewRepresentable {
+    var title: String
+    var help: String
+    var enabled: Bool
+    var marker: String
+    var action: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(action: action)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton()
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.press(_:))
+        button.bezelStyle = .rounded
+        button.setButtonType(.momentaryPushIn)
+        button.controlSize = .small
+        button.alignment = .center
+        button.font = .systemFont(ofSize: 13, weight: .semibold)
+        context.coordinator.apply(title: title, help: help, enabled: enabled, marker: marker, to: button)
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.action = action
+        context.coordinator.apply(title: title, help: help, enabled: enabled, marker: marker, to: button)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
+        CGSize(width: 28, height: 24)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: @MainActor () -> Void
+
+        init(action: @escaping @MainActor () -> Void) {
+            self.action = action
+        }
+
+        @objc func press(_ sender: NSButton) {
+            MainActor.assumeIsolated {
+                action()
+            }
+        }
+
+        func apply(title: String, help: String, enabled: Bool, marker: String, to button: NSButton) {
+            button.identifier = NSUserInterfaceItemIdentifier(marker)
+            button.isEnabled = enabled
+            button.toolTip = help
+            button.setAccessibilityLabel(help)
+            let color: NSColor = enabled ? .labelColor : .disabledControlTextColor
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            button.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [
+                    .foregroundColor: color,
+                    .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                    .paragraphStyle: style
+                ]
+            )
+            button.contentTintColor = color
         }
     }
 }
