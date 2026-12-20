@@ -8,7 +8,9 @@ struct TableScreen: View {
     var body: some View {
         ZStack {
             GeometryReader { proxy in
-                let area = proxy.size
+                let proposed = proxy.size
+                let width = model.columnSpan?.layoutWidth(proposed: proposed.width) ?? proposed.width
+                let area = CGSize(width: width, height: proposed.height)
                 ScrollView([.horizontal, .vertical]) {
                     // Identity follows the ruleset so a switch never diffs the previous game's slots.
                     TableCanvas(model: model, area: area)
@@ -20,6 +22,9 @@ struct TableScreen: View {
                 }
                 .onChange(of: area, initial: true) { _, newValue in
                     model.updateTableArea(newValue)
+                }
+                .background {
+                    ColumnSpanProbe { model.noteColumnSpan($0) }
                 }
             }
             if let note = model.statusNote {
@@ -42,6 +47,77 @@ struct TableScreen: View {
         }
         .navigationTitle(model.gameTitle(model.game.metadata))
         .toolbar { TableToolbar(model: model) }
+    }
+}
+
+/// Reads the detail column of the enclosing split view. While the sidebar opens, that
+/// column keeps its old width and moves right; the width still inside the window is what
+/// the cards need.
+private struct ColumnSpanProbe: NSViewRepresentable {
+    var onChange: (TableColumnSpan) -> Void
+
+    func makeNSView(context: Context) -> ColumnSpanView {
+        let view = ColumnSpanView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: ColumnSpanView, context: Context) {
+        nsView.onChange = onChange
+    }
+}
+
+final class ColumnSpanView: NSView {
+    var onChange: (TableColumnSpan) -> Void = { _ in }
+    private var timer: Timer?
+    private var last: TableColumnSpan?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sample()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        sample()
+    }
+
+    private func sample() {
+        guard let span = TableColumnSpan.measure(from: self) else { return }
+        if let last,
+           abs(last.visibleWidth - span.visibleWidth) < 0.5,
+           abs(last.columnWidth - span.columnWidth) < 0.5 {
+            return
+        }
+        last = span
+        onChange(span)
+    }
+}
+
+extension TableColumnSpan {
+    /// The detail column that contains `view`, and how much of it still meets the window.
+    @MainActor
+    static func measure(from view: NSView) -> TableColumnSpan? {
+        var current: NSView? = view
+        while let view = current {
+            if let split = view.superview as? NSSplitView {
+                guard let content = split.window?.contentView else { return nil }
+                // The split view grows past the window while the sidebar opens, so its own
+                // frame is not the clip. The on-screen width is what still meets the window.
+                let column = split.convert(view.frame, to: nil)
+                let windowRect = content.convert(content.bounds, to: nil)
+                let visible = column.intersection(windowRect).width
+                guard visible > 40, view.frame.width > 40 else { return nil }
+                return TableColumnSpan(visibleWidth: visible, columnWidth: view.frame.width)
+            }
+            current = view.superview
+        }
+        return nil
     }
 }
 

@@ -89,6 +89,24 @@ struct CardMetrics: Equatable, Sendable {
     }
 }
 
+/// What the split view is doing to the detail column. `visibleWidth` is the part still inside
+/// the window. `columnWidth` is the column's own frame, which stays at the old width while the
+/// sidebar opens and the column slides right.
+struct TableColumnSpan: Equatable {
+    var visibleWidth: CGFloat
+    var columnWidth: CGFloat
+
+    /// Width the cards should use. Opening the sidebar leaves the column frame wide and slides
+    /// it under the window edge, so a proposal from that frame stays large until the slide
+    /// finishes. The visible width shrinks with the sidebar. Closing and resizing already change
+    /// the proposal every frame; those keep the proposal so the existing animation is untouched.
+    func layoutWidth(proposed: CGFloat) -> CGFloat {
+        let overhangs = columnWidth > visibleWidth + 0.5
+        guard overhangs, visibleWidth > 40 else { return proposed }
+        return min(proposed, visibleWidth)
+    }
+}
+
 /// Height used to choose the card scale. It stays put while cascades grow, so a move does not
 /// resize every card. A new deal measures again.
 struct LayoutAnchor: Equatable {

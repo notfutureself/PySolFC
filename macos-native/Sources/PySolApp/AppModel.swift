@@ -51,6 +51,8 @@ final class AppModel {
     var isReplaying = false
     /// Viewport the table last measured. Layout uses this when a gesture ends outside the canvas body.
     var tableArea = CGSize(width: 950, height: 700)
+    /// Live split-view measurement. Nil until the detail column has been laid out.
+    var columnSpan: TableColumnSpan?
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -116,6 +118,15 @@ final class AppModel {
         guard area.width > 40, area.height > 40 else { return }
         guard abs(area.width - tableArea.width) > 0.5 || abs(area.height - tableArea.height) > 0.5 else { return }
         tableArea = area
+    }
+
+    func noteColumnSpan(_ span: TableColumnSpan) {
+        if let columnSpan,
+           abs(columnSpan.visibleWidth - span.visibleWidth) < 0.5,
+           abs(columnSpan.columnWidth - span.columnWidth) < 0.5 {
+            return
+        }
+        columnSpan = span
     }
 
     func layout(in area: CGSize) -> TableGeometry {

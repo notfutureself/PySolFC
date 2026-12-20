@@ -86,6 +86,31 @@ import PySolEngine
     #expect(abs(low.metrics.width / low.metrics.height - high.metrics.width / high.metrics.height) < 0.000_1)
 }
 
+@Test func openingSidebarUsesTheVisibleColumnWhileItStillOverhangs() {
+    let wide = TableColumnSpan(visibleWidth: 1200, columnWidth: 1200)
+    #expect(wide.layoutWidth(proposed: 1200) == 1200)
+
+    // The column keeps its old width and slides right. SwiftUI still proposes 1200.
+    let mid = TableColumnSpan(visibleWidth: 980, columnWidth: 1200)
+    #expect(mid.layoutWidth(proposed: 1200) == 980)
+    let almost = TableColumnSpan(visibleWidth: 960, columnWidth: 1200)
+    #expect(almost.layoutWidth(proposed: 1200) == 960)
+
+    // Once the column frame catches up, the proposal wins again.
+    let settled = TableColumnSpan(visibleWidth: 949, columnWidth: 949)
+    #expect(settled.layoutWidth(proposed: 949) == 949)
+    #expect(settled.layoutWidth(proposed: 1200) == 1200)
+}
+
+@Test func closingSidebarAndResizeKeepTheProposedWidth() {
+    let growing = TableColumnSpan(visibleWidth: 1130, columnWidth: 1130)
+    #expect(growing.layoutWidth(proposed: 1130) == 1130)
+    let resized = TableColumnSpan(visibleWidth: 1600, columnWidth: 1600)
+    #expect(resized.layoutWidth(proposed: 1600) == 1600)
+    let closed = TableColumnSpan(visibleWidth: 1200, columnWidth: 1200)
+    #expect(closed.layoutWidth(proposed: 1200) == 1200)
+}
+
 @Test func layoutAnchorIgnoresCascadeGrowthUntilTheNextDeal() {
     var anchor = LayoutAnchor()
     anchor.note(gameID: "double-russian-solitaire", dealNumber: 3, designHeight: 524)
