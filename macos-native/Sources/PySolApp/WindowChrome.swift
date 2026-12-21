@@ -269,9 +269,11 @@ enum TableTitlebarBand {
     }
 }
 
-/// One sidebar button, immediately to the right of the traffic lights. The window toolbar stays
-/// hidden, so the old strip of controls cannot come back. The button is a sibling of the
-/// traffic lights' theme frame: a titlebar accessory hides with the toolbar.
+/// One sidebar button. Outside fullscreen it sits immediately to the right of the traffic lights.
+/// In fullscreen those lights move into another window, so the same button stays on the game
+/// window, fully on screen, at the top leading corner. The window toolbar stays hidden, so the
+/// old strip of controls cannot come back. The button is a sibling of the theme frame: a
+/// titlebar accessory hides with the toolbar.
 @MainActor
 enum SidebarTitlebarButton {
     private static var hostKey: UInt8 = 0
@@ -280,9 +282,63 @@ enum SidebarTitlebarButton {
     static let identifier = "sidebar.toggle"
     static let symbolName = "sidebar.leading"
     /// Hit target beside the traffic lights. The glyph is drawn inside it, not scaled by the button cell.
-    static let buttonSize = NSSize(width: 32, height: 24)
+    nonisolated static let buttonSize = NSSize(width: 32, height: 24)
     /// Visible symbol after the system image's padding is ignored. Traffic lights are about 14 points.
     static let glyphBox = NSSize(width: 17, height: 15)
+    /// Gap between the zoom button and the sidebar button, matching the current windowed title bar.
+    nonisolated static let trafficLightGap: CGFloat = 8
+    /// Fullscreen inset from the leading edge. The traffic lights are gone from the game window.
+    nonisolated static let fullscreenLeadingInset: CGFloat = 12
+    /// Fullscreen inset from the top edge, matching the windowed button's top gap.
+    nonisolated static let fullscreenTopInset: CGFloat = 4
+
+    /// The sidebar control stays on screen in fullscreen. The menu command is not the only way back.
+    nonisolated static func showsControl(fullscreen: Bool) -> Bool {
+        _ = fullscreen
+        return true
+    }
+
+    /// Windowed placement follows the traffic lights. Fullscreen does not: those lights live in
+    /// `NSToolbarFullScreenWindow`, and converting their frame into the game window lands at the origin.
+    nonisolated static func followsTrafficLights(
+        fullscreen: Bool,
+        lightsShareGameWindow: Bool,
+        anchorMinY: CGFloat,
+        themeHeight: CGFloat
+    ) -> Bool {
+        guard themeHeight > 40 else { return false }
+        guard !fullscreen, lightsShareGameWindow else { return false }
+        return anchorMinY > themeHeight * 0.5
+    }
+
+    /// Frame of the sidebar button in theme coordinates.
+    nonisolated static func controlFrame(
+        fullscreen: Bool,
+        lightsShareGameWindow: Bool,
+        themeBounds: NSRect,
+        anchorInTheme: NSRect?
+    ) -> NSRect {
+        if let anchorInTheme,
+           followsTrafficLights(
+            fullscreen: fullscreen,
+            lightsShareGameWindow: lightsShareGameWindow,
+            anchorMinY: anchorInTheme.minY,
+            themeHeight: themeBounds.height
+           ) {
+            return NSRect(
+                x: anchorInTheme.maxX + trafficLightGap,
+                y: anchorInTheme.midY - buttonSize.height / 2,
+                width: buttonSize.width,
+                height: buttonSize.height
+            )
+        }
+        return NSRect(
+            x: themeBounds.minX + fullscreenLeadingInset,
+            y: themeBounds.maxY - fullscreenTopInset - buttonSize.height,
+            width: buttonSize.width,
+            height: buttonSize.height
+        )
+    }
 
     /// Where the vector symbol sits. `sidebar.leading` keeps its strokes in a corner of a much
     /// larger typographic image. The point size is chosen so that ink fills `glyphBox`, and the
@@ -434,22 +490,26 @@ enum SidebarTitlebarButton {
         host?.model = model
         host?.sync(button)
         button.isEnabled = true
-        button.isHidden = false
-        button.alphaValue = 1
+        let fullscreen = window.styleMask.contains(.fullScreen)
+        let shown = showsControl(fullscreen: fullscreen)
+        button.isHidden = !shown
+        button.alphaValue = shown ? 1 : 0
         // Keep the button above the titlebar fills. After the sidebar closes, a fill can
         // cover the button until the next layout, and a click then does nothing.
         if theme.subviews.last !== button {
             theme.addSubview(button)
         }
-        guard let anchor = window.standardWindowButton(.zoomButton)
-                ?? window.standardWindowButton(.miniaturizeButton)
-                ?? window.standardWindowButton(.closeButton) else { return }
-        let anchorFrame = anchor.convert(anchor.bounds, to: theme)
-        let next = NSRect(
-            x: anchorFrame.maxX + 8,
-            y: anchorFrame.midY - buttonSize.height / 2,
-            width: buttonSize.width,
-            height: buttonSize.height
+        let anchor = window.standardWindowButton(.zoomButton)
+            ?? window.standardWindowButton(.miniaturizeButton)
+            ?? window.standardWindowButton(.closeButton)
+        // Outside fullscreen a missing traffic light leaves the last windowed frame alone.
+        if !fullscreen, anchor == nil { return }
+        let anchorInTheme = anchor.map { $0.convert($0.bounds, to: theme) }
+        let next = controlFrame(
+            fullscreen: fullscreen,
+            lightsShareGameWindow: anchor?.window === window,
+            themeBounds: theme.bounds,
+            anchorInTheme: anchorInTheme
         )
         if button.frame.integral != next.integral {
             button.frame = next
