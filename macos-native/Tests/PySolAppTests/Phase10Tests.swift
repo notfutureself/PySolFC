@@ -177,10 +177,7 @@ private func clickSidebarButton(_ button: NSButton, in window: NSWindow) {
 
 @MainActor
 private func findSidebarButton(in window: NSWindow) -> NSButton? {
-    guard let theme = window.contentView?.superview else { return nil }
-    return theme.subviews.compactMap { $0 as? NSButton }.first {
-        $0.identifier?.rawValue == SidebarTitlebarButton.identifier
-    }
+    SidebarTitlebarButton.installedButton(in: window)
 }
 
 @MainActor

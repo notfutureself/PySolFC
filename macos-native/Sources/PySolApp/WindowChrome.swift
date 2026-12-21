@@ -269,14 +269,15 @@ enum TableTitlebarBand {
     }
 }
 
-/// One sidebar button. Outside fullscreen it sits immediately to the right of the traffic lights.
-/// In fullscreen those lights move into another window, so the same button stays on the game
-/// window, fully on screen, at the top leading corner. The window toolbar stays hidden, so the
-/// old strip of controls cannot come back. The button is a sibling of the theme frame: a
-/// titlebar accessory hides with the toolbar.
+/// One sidebar button, held in a left titlebar accessory. AppKit places that accessory
+/// immediately to the right of the traffic lights, and in fullscreen it moves with those
+/// lights into the strip that comes down with the menu bar. The window toolbar stays hidden.
+/// A hidden toolbar does not hide this accessory: the button stays in the title bar, and in
+/// fullscreen it hides and shows with the traffic-light strip.
 @MainActor
 enum SidebarTitlebarButton {
     private static var hostKey: UInt8 = 0
+    private static var accessoryKey: UInt8 = 0
     private static var syncing = false
     private static var cachedDraw: SymbolDraw?
     static let identifier = "sidebar.toggle"
@@ -285,59 +286,14 @@ enum SidebarTitlebarButton {
     nonisolated static let buttonSize = NSSize(width: 32, height: 24)
     /// Visible symbol after the system image's padding is ignored. Traffic lights are about 14 points.
     static let glyphBox = NSSize(width: 17, height: 15)
-    /// Gap between the zoom button and the sidebar button, matching the current windowed title bar.
-    nonisolated static let trafficLightGap: CGFloat = 8
-    /// Fullscreen inset from the leading edge. The traffic lights are gone from the game window.
-    nonisolated static let fullscreenLeadingInset: CGFloat = 12
-    /// Fullscreen inset from the top edge, matching the windowed button's top gap.
-    nonisolated static let fullscreenTopInset: CGFloat = 4
+    /// Left accessory: AppKit places it beside the close, miniaturize, and zoom buttons.
+    nonisolated static let accessoryLayout = NSLayoutConstraint.Attribute.left
 
-    /// The sidebar control stays on screen in fullscreen. The menu command is not the only way back.
-    nonisolated static func showsControl(fullscreen: Bool) -> Bool {
+    /// The game window itself does not carry the sidebar button. In fullscreen the button
+    /// lives in the traffic-light strip, which is a separate window.
+    nonisolated static func placesControlOnGameWindow(fullscreen: Bool) -> Bool {
         _ = fullscreen
-        return true
-    }
-
-    /// Windowed placement follows the traffic lights. Fullscreen does not: those lights live in
-    /// `NSToolbarFullScreenWindow`, and converting their frame into the game window lands at the origin.
-    nonisolated static func followsTrafficLights(
-        fullscreen: Bool,
-        lightsShareGameWindow: Bool,
-        anchorMinY: CGFloat,
-        themeHeight: CGFloat
-    ) -> Bool {
-        guard themeHeight > 40 else { return false }
-        guard !fullscreen, lightsShareGameWindow else { return false }
-        return anchorMinY > themeHeight * 0.5
-    }
-
-    /// Frame of the sidebar button in theme coordinates.
-    nonisolated static func controlFrame(
-        fullscreen: Bool,
-        lightsShareGameWindow: Bool,
-        themeBounds: NSRect,
-        anchorInTheme: NSRect?
-    ) -> NSRect {
-        if let anchorInTheme,
-           followsTrafficLights(
-            fullscreen: fullscreen,
-            lightsShareGameWindow: lightsShareGameWindow,
-            anchorMinY: anchorInTheme.minY,
-            themeHeight: themeBounds.height
-           ) {
-            return NSRect(
-                x: anchorInTheme.maxX + trafficLightGap,
-                y: anchorInTheme.midY - buttonSize.height / 2,
-                width: buttonSize.width,
-                height: buttonSize.height
-            )
-        }
-        return NSRect(
-            x: themeBounds.minX + fullscreenLeadingInset,
-            y: themeBounds.maxY - fullscreenTopInset - buttonSize.height,
-            width: buttonSize.width,
-            height: buttonSize.height
-        )
+        return false
     }
 
     /// Where the vector symbol sits. `sidebar.leading` keeps its strokes in a corner of a much
@@ -484,39 +440,20 @@ enum SidebarTitlebarButton {
             window.styleMask.insert(.fullSizeContentView)
         }
         retireSystemToggle(window)
-        guard let theme = window.contentView?.superview else { return }
-        let button = installedButton(in: theme) ?? install(in: theme)
+        removeGameWindowButton(window)
+        let accessory = installedAccessory(on: window) ?? installAccessory(on: window)
+        if window.titlebarAccessoryViewControllers.contains(where: { $0 === accessory }) == false {
+            window.addTitlebarAccessoryViewController(accessory)
+        }
+        guard let button = button(in: accessory.view) else { return }
         let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
         host?.model = model
+        host?.gameWindow = window
         host?.sync(button)
         button.isEnabled = true
-        let fullscreen = window.styleMask.contains(.fullScreen)
-        let shown = showsControl(fullscreen: fullscreen)
-        button.isHidden = !shown
-        button.alphaValue = shown ? 1 : 0
-        // Keep the button above the titlebar fills. After the sidebar closes, a fill can
-        // cover the button until the next layout, and a click then does nothing.
-        if theme.subviews.last !== button {
-            theme.addSubview(button)
-        }
-        let anchor = window.standardWindowButton(.zoomButton)
-            ?? window.standardWindowButton(.miniaturizeButton)
-            ?? window.standardWindowButton(.closeButton)
-        // Outside fullscreen a missing traffic light leaves the last windowed frame alone.
-        if !fullscreen, anchor == nil { return }
-        let anchorInTheme = anchor.map { $0.convert($0.bounds, to: theme) }
-        let next = controlFrame(
-            fullscreen: fullscreen,
-            lightsShareGameWindow: anchor?.window === window,
-            themeBounds: theme.bounds,
-            anchorInTheme: anchorInTheme
-        )
-        if button.frame.integral != next.integral {
-            button.frame = next
-        }
-        if theme.subviews.last !== button {
-            theme.addSubview(button)
-        }
+        button.isHidden = false
+        button.alphaValue = 1
+        accessory.view.needsLayout = true
     }
 
     /// SwiftUI keeps its own sidebar toggle in the toolbar after `.toolbar(removing:)`.
@@ -534,27 +471,123 @@ enum SidebarTitlebarButton {
     }
 
     private static func refreshLabel(window: NSWindow, model: AppModel) {
-        guard let theme = window.contentView?.superview,
-              let button = installedButton(in: theme) else { return }
+        guard let accessory = installedAccessory(on: window),
+              let button = button(in: accessory.view) else { return }
         let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
         host?.model = model
+        host?.gameWindow = window
         host?.sync(button)
     }
 
-    private static func installedButton(in theme: NSView) -> NSButton? {
-        theme.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == identifier }
+    /// The sidebar button, whether it is in the windowed title bar or in the fullscreen strip.
+    static func installedButton(in window: NSWindow) -> NSButton? {
+        if let accessory = installedAccessory(on: window), let button = button(in: accessory.view) {
+            return button
+        }
+        for controller in window.titlebarAccessoryViewControllers {
+            if let button = button(in: controller.view) {
+                return button
+            }
+        }
+        return nil
     }
 
-    private static func install(in theme: NSView) -> NSButton {
+    private static func installedAccessory(on window: NSWindow) -> NSTitlebarAccessoryViewController? {
+        objc_getAssociatedObject(window, &accessoryKey) as? NSTitlebarAccessoryViewController
+    }
+
+    private static func installAccessory(on window: NSWindow) -> NSTitlebarAccessoryViewController {
         let button = SidebarToggleButton(frame: NSRect(origin: .zero, size: buttonSize))
         button.identifier = NSUserInterfaceItemIdentifier(identifier)
         button.translatesAutoresizingMaskIntoConstraints = true
         let host = SidebarToggleHost()
+        host.gameWindow = window
         button.target = host
         button.action = #selector(SidebarToggleHost.toggle(_:))
         objc_setAssociatedObject(button, &hostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        theme.addSubview(button)
-        return button
+
+        let accessory = SidebarAccessoryController(button: button)
+        accessory.layoutAttribute = accessoryLayout
+        objc_setAssociatedObject(window, &accessoryKey, accessory, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        window.addTitlebarAccessoryViewController(accessory)
+        return accessory
+    }
+
+    /// Phase 13 parked the button on the theme frame. Drop that leftover if a reused window still has it.
+    private static func removeGameWindowButton(_ window: NSWindow) {
+        guard let theme = window.contentView?.superview else { return }
+        for subview in theme.subviews {
+            guard let button = subview as? NSButton, button.identifier?.rawValue == identifier else { continue }
+            button.removeFromSuperview()
+        }
+    }
+
+    private static func button(in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.identifier?.rawValue == identifier {
+            return button
+        }
+        for subview in view.subviews {
+            if let button = button(in: subview) {
+                return button
+            }
+        }
+        return nil
+    }
+}
+
+/// Left titlebar accessory. The width is the button. AppKit sets the height to the title bar
+/// and moves the view beside the traffic lights, including into the fullscreen strip.
+@MainActor
+private final class SidebarAccessoryController: NSTitlebarAccessoryViewController {
+    private let button: SidebarToggleButton
+
+    init(button: SidebarToggleButton) {
+        self.button = button
+        super.init(nibName: nil, bundle: nil)
+        layoutAttribute = SidebarTitlebarButton.accessoryLayout
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("SidebarAccessoryController is created in code")
+    }
+
+    override func loadView() {
+        let container = SidebarAccessoryView(frame: NSRect(origin: .zero, size: NSSize(width: SidebarTitlebarButton.buttonSize.width, height: 32)))
+        container.identifier = NSUserInterfaceItemIdentifier(SidebarTitlebarButton.identifier)
+        container.button = button
+        button.frame = NSRect(origin: .zero, size: SidebarTitlebarButton.buttonSize)
+        container.addSubview(button)
+        view = container
+    }
+}
+
+/// Centers the sidebar button in the title-bar height AppKit assigns to the accessory.
+private final class SidebarAccessoryView: NSView {
+    weak var button: NSButton?
+
+    override func layout() {
+        super.layout()
+        centerButton()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        centerButton()
+    }
+
+    private func centerButton() {
+        guard let button else { return }
+        let size = SidebarTitlebarButton.buttonSize
+        let next = NSRect(
+            x: 0,
+            y: ((bounds.height - size.height) / 2).rounded(.toNearestOrAwayFromZero),
+            width: size.width,
+            height: size.height
+        )
+        if button.frame.integral != next.integral {
+            button.frame = next
+        }
     }
 }
 
@@ -628,12 +661,15 @@ private final class SidebarGlyphView: NSView {
 @MainActor
 private final class SidebarToggleHost: NSObject {
     weak var model: AppModel?
+    /// The game window. In fullscreen the button lives in the traffic-light strip, so `sender.window` is not the game.
+    weak var gameWindow: NSWindow?
 
     @objc func toggle(_ sender: NSButton) {
         guard let model else { return }
         // Follow the split view, not a stale binding. A click that only wrote the
         // binding could hide the sidebar and then fail to open it again.
-        if let window = sender.window, let hidden = TableColumnSpan.sidebarIsHidden(in: window) {
+        let window = gameWindow ?? sender.window
+        if let window, let hidden = TableColumnSpan.sidebarIsHidden(in: window) {
             model.noteSidebarHidden(hidden)
         }
         model.toggleSidebar()
