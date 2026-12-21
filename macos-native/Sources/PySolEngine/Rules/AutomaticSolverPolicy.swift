@@ -21,7 +21,7 @@ public enum AutomaticSolverPolicy {
     public static let automaticBudget = SolverBudget(maxNodes: 40_000, maxSeconds: 0.35, maxTableEntries: 40_000)
 
     /// The button in the sidebar. Longer than automatic mode, and still bounded.
-    public static let manualBudget = SolverBudget(maxNodes: 1_000_000, maxSeconds: 20, maxTableEntries: 250_000)
+    public static let manualBudget = SolverBudget(maxNodes: 2_000_000, maxSeconds: 40, maxTableEntries: 500_000)
 
     /// Favorites named for this round, including each Spider deal in the catalog.
     public static let measuredGameIDs = [
