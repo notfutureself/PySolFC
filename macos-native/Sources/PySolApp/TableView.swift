@@ -1147,6 +1147,27 @@ struct SoundPicker: View {
     }
 }
 
+struct SoundSetPicker: View {
+    @Bindable var model: AppModel
+    var inSidebar: Bool = false
+
+    var body: some View {
+        Menu {
+            ForEach(CardSoundSet.allCases, id: \.self) { set in
+                Button {
+                    model.setSoundSet(set)
+                } label: {
+                    AppearanceMark(title: model.soundSetTitle(set), on: model.profile.soundSet == set)
+                }
+            }
+        } label: {
+            SidebarMenuLabel(title: model.text("settings.soundSet"), inSidebar: inSidebar)
+        }
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.soundSet"))
+        .help(model.text("settings.soundSetHelp"))
+    }
+}
+
 struct HintModePicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false

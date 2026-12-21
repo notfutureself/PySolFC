@@ -34,6 +34,8 @@ enum CardStacking {
 enum TableMotion {
     /// A card crossing the table. Longer than a short spring, with no overshoot at the end.
     static let flightDuration: TimeInterval = 0.52
+    /// How long a completed Spider suit stays as one pile at the top of the column before it flies home.
+    static let suitPileHold: TimeInterval = 0.55
     /// A stock card turning face up on the stock before it slides to the waste.
     static let flipDuration: TimeInterval = 0.24
     /// The glide from the drop point into the slot.
@@ -336,6 +338,7 @@ final class AppModel {
         sounds.enabled = loaded.soundEnabled
         sounds.use(library.sounds)
         sounds.useCasino(CasinoSounds.locate())
+        sounds.usesCasino = loaded.soundSet == .casino
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
@@ -625,6 +628,24 @@ final class AppModel {
         profile.soundEnabled = enabled
         sounds.enabled = enabled
         persist()
+    }
+
+    func setSoundSet(_ set: CardSoundSet) {
+        profile.soundSet = set
+        sounds.usesCasino = set == .casino
+        persist()
+    }
+
+    func soundSetTitle(_ set: CardSoundSet) -> String {
+        switch set {
+        case .classic: text("settings.soundClassic")
+        case .casino: text("settings.soundCasino")
+        }
+    }
+
+    /// The clip that would play for this event. Tests read the chosen sound set from it.
+    func playbackURL(for name: String) -> URL? {
+        sounds.url(for: name)
     }
 
     func setAutomaticHints(_ enabled: Bool) {
@@ -1867,6 +1888,9 @@ final class AppModel {
             self.gatherSuitOntoAce()
             try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
             guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
+            // Hold the closed pile on the top row so it can be seen before it leaves for the foundation.
+            try? await Task.sleep(for: .seconds(TableMotion.suitPileHold * pace))
+            guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
             self.flyGatheredAceHome()
             try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
             guard gatherGeneration == self.suitGatherGeneration else { return }
@@ -1895,7 +1919,8 @@ final class AppModel {
                     width: sample.rect.width,
                     height: sample.rect.height
                 )
-                for var card in cards {
+                // One compact stack on the top row. The Ace keeps the highest index, so it is drawn on top.
+                for var card in cards.sorted(by: { $0.index < $1.index }) {
                     card.rect = piled
                     next.append(card)
                 }

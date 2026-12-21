@@ -220,6 +220,7 @@ struct GameCommands: Commands {
             TablePicker(model: model)
             Divider()
             SoundPicker(model: model)
+            SoundSetPicker(model: model)
             Divider()
             HintModePicker(model: model)
             MotionPicker(model: model)

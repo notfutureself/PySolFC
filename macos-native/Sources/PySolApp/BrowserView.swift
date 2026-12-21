@@ -498,6 +498,7 @@ private struct SettingsPage: View {
                 TablePicker(model: model, inSidebar: true)
                 SidebarGroupBreak()
                 SoundPicker(model: model, inSidebar: true)
+                SoundSetPicker(model: model, inSidebar: true)
                 SidebarGroupBreak()
                 SidebarGroupHeading(title: model.text("settings.play"))
                 HintModePicker(model: model, inSidebar: true)

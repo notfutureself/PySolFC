@@ -129,6 +129,7 @@ import PySolEngine
     let library = AssetLibrary.discover(roots: AssetLibrary.searchRoots(start: start))
     board.use(library.sounds)
     board.useCasino(directory)
+    board.usesCasino = true
     #expect(board.url(for: "move")?.path.contains("CasinoSounds") == true)
     #expect(board.url(for: "drop")?.lastPathComponent.hasPrefix("card-place") == true)
     #expect(board.url(for: "gamewon")?.lastPathComponent == "gamewon.wav")

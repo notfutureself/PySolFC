@@ -1,5 +1,13 @@
 import Foundation
 
+/// Which card-handling samples the table plays. Casino is the default.
+public enum CardSoundSet: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The original PySolFC samples in `data/sound`.
+    case classic
+    /// Kenney Casino Audio clips bundled with the native app.
+    case casino
+}
+
 /// How a card that is covered, or that is leaving a pile, is drawn while the next card moves.
 public enum CardMotionStyle: String, Codable, Equatable, Sendable, CaseIterable {
     /// The current fade. A card that leaves a pile fades out, and the one underneath fades in.
@@ -21,6 +29,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// `felt.<name>` selects a built-in felt. `tile.<relative path>` selects a file under `data/tiles`.
     public var tableID: String
     public var soundEnabled: Bool
+    /// Classic plays the original PySolFC card clips. Casino plays the Kenney clips. The win clip stays original in both.
+    public var soundSet: CardSoundSet
     /// Orange outlines on legal places while a card is selected. A hint the player asks for is separate.
     public var automaticHints: Bool
     /// Background winnability check for games that finished inside the automatic budget.
@@ -35,6 +45,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         cardsetID: String = AppearanceID.builtinCardset,
         tableID: String = AppearanceID.defaultTable,
         soundEnabled: Bool = true,
+        soundSet: CardSoundSet = .casino,
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
         cardMotion: CardMotionStyle = .fade
@@ -46,6 +57,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.cardsetID = cardsetID
         self.tableID = tableID
         self.soundEnabled = soundEnabled
+        self.soundSet = soundSet
         self.automaticHints = automaticHints
         self.automaticSolver = automaticSolver
         self.cardMotion = cardMotion
@@ -59,6 +71,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case cardsetID
         case tableID
         case soundEnabled
+        case soundSet
         case automaticHints
         case automaticSolver
         case cardMotion
@@ -73,6 +86,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.builtinCardset
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+        soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
         cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .fade
@@ -87,6 +101,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(cardsetID, forKey: .cardsetID)
         try container.encode(tableID, forKey: .tableID)
         try container.encode(soundEnabled, forKey: .soundEnabled)
+        try container.encode(soundSet, forKey: .soundSet)
         try container.encode(automaticHints, forKey: .automaticHints)
         try container.encode(automaticSolver, forKey: .automaticSolver)
         try container.encode(cardMotion, forKey: .cardMotion)

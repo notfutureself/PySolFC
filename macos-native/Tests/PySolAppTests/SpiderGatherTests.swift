@@ -37,11 +37,8 @@ import PySolEngine
     #expect(aceFrame.rect.minY == model.suitGather.map(\.rect.minY).max())
 
     try await waitForSuitPile(model, column: planted.column, area: area)
-    #expect(model.suitGather.count == 13)
-    let piled = model.suitGather.map(\.rect.minY)
-    #expect(piled.max()! - piled.min()! < 1)
-    let columnTop = try #require(model.layout(in: area).slots.first { $0.pile == planted.column })
-    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - columnTop.rect.minY) < 1)
+    try expectClosedPile(model, column: planted.column, area: area, ace: planted.ace)
+    try await holdClosedPile(model, column: planted.column, area: area)
 }
 
 @MainActor
@@ -60,10 +57,33 @@ import PySolEngine
     #expect(model.suitGather.count == 13)
     let column = try #require(model.game.layout.tableau.first)
     try await waitForSuitPile(model, column: column, area: area)
-    let ys = model.suitGather.map(\.rect.minY)
-    #expect((ys.max() ?? 1) - (ys.min() ?? 0) < 1)
+    try expectClosedPile(model, column: column, area: area, ace: 13)
+    try await holdClosedPile(model, column: column, area: area)
+}
+
+@MainActor
+@Test func spiderClosedPileHoldsAtTheTopBeforeFlyingHome() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-spider-gather-hold-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.suitGatherPace = 1
+    model.setCardMotion(.overlap)
+    let planted = try plantedSpiderDeal()
+    model.installGame(planted)
+    let area = CGSize(width: 1100, height: 800)
+    model.updateTableArea(area)
+    model.dealStock()
+    let column = try #require(model.game.layout.tableau.first)
+    try await waitForSuitPile(model, column: column, area: area)
+    try expectClosedPile(model, column: column, area: area, ace: 13)
     let slot = try #require(model.layout(in: area).slots.first { $0.pile == column })
-    #expect(abs((ys.first ?? 0) - slot.rect.minY) < 1)
+    try await Task.sleep(for: .milliseconds(280))
+    try expectClosedPile(model, column: column, area: area, ace: 13)
+    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - slot.rect.minY) < 1)
+    let foundation = try #require(model.game.layout.foundations.first)
+    let home = try #require(model.layout(in: area).slots.first { $0.pile == foundation })
+    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - home.rect.minY) > 20)
 }
 
 @MainActor
@@ -89,18 +109,45 @@ import PySolEngine
 @MainActor
 private func waitForSuitPile(_ model: AppModel, column: Int, area: CGSize) async throws {
     for _ in 0..<60 {
-        let ys = model.suitGather.map(\.rect.minY)
-        if model.suitGather.count == 13,
-           let minY = ys.min(),
-           let maxY = ys.max(),
-           maxY - minY < 1,
-           let slot = model.layout(in: area).slots.first(where: { $0.pile == column }),
-           abs(minY - slot.rect.minY) < 1 {
+        if closedPile(model, column: column, area: area) {
             return
         }
         try await Task.sleep(for: .milliseconds(20))
     }
     Issue.record("completed suit did not gather at the top of the column")
+}
+
+@MainActor
+private func closedPile(_ model: AppModel, column: Int, area: CGSize) -> Bool {
+    guard model.suitGather.count == 13,
+          let slot = model.layout(in: area).slots.first(where: { $0.pile == column }),
+          let first = model.suitGather.first else {
+        return false
+    }
+    let sameRect = model.suitGather.allSatisfy { frame in
+        abs(frame.rect.minX - first.rect.minX) < 1
+            && abs(frame.rect.minY - first.rect.minY) < 1
+            && abs(frame.rect.width - first.rect.width) < 1
+            && abs(frame.rect.height - first.rect.height) < 1
+    }
+    return sameRect && abs(first.rect.minY - slot.rect.minY) < 1 && abs(first.rect.minX - slot.rect.minX) < 1
+}
+
+@MainActor
+private func expectClosedPile(_ model: AppModel, column: Int, area: CGSize, ace: Int) throws {
+    #expect(closedPile(model, column: column, area: area))
+    let aceFrame = try #require(model.suitGather.first { $0.cardID == ace })
+    #expect(aceFrame.rect == model.suitGather.first?.rect)
+    #expect(aceFrame.z == model.suitGather.map(\.z).max())
+    let neighbor = try #require(model.game.layout.tableau.first { $0 != column })
+    let neighborSlot = try #require(model.layout(in: area).slots.first { $0.pile == neighbor })
+    #expect(abs(aceFrame.rect.minY - neighborSlot.rect.minY) < 1)
+}
+
+@MainActor
+private func holdClosedPile(_ model: AppModel, column: Int, area: CGSize) async throws {
+    try await Task.sleep(for: .milliseconds(240))
+    #expect(closedPile(model, column: column, area: area))
 }
 
 private struct SpiderJoin {

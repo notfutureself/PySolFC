@@ -57,7 +57,7 @@ Classic vector playing card artwork by Byron Knoll (https://code.google.com/p/ve
 
 ## Card sounds
 
-Card-handling sounds are from Kenney's Casino Audio pack (https://kenney.nl/assets/casino-audio), by Kenney Vleugels, released into the Public Domain (CC0). The pack's `License.txt` is kept with the bundled sounds. Win, lose, and warning clips remain the original PySolFC samples.
+The Casino card-sound set uses Kenney's Casino Audio pack (https://kenney.nl/assets/casino-audio), by Kenney Vleugels, released into the Public Domain (CC0). The pack's `License.txt` is kept with the bundled sounds. The Classic set uses the original PySolFC samples in `data/sound`. Win, lose, and warning clips remain the original PySolFC samples in both sets.
 
 ## This port
 

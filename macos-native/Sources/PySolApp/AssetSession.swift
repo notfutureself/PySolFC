@@ -21,11 +21,14 @@ final class CardArt {
     }
 }
 
-/// Plays an optional sample from `data/sound`, or a Kenney card clip when that pack is installed.
+/// Plays an optional sample from `data/sound`, or a Kenney card clip when the Casino set is selected.
 /// Missing files and a disabled switch stay silent. Card events pick among a few variations.
+/// The win clip stays on the original bank in both sets.
 @MainActor
 final class SoundBoard {
     var enabled = true
+    /// Casino uses the Kenney variations. Classic uses the original files for every event.
+    var usesCasino = true
     var files: [String: URL] = [:]
     var variations: [String: [URL]] = [:]
     private var player: AVAudioPlayer?
@@ -57,7 +60,7 @@ final class SoundBoard {
 
     /// The clip that would play next, without starting it. Tests read this.
     func url(for name: String) -> URL? {
-        if let choices = variations[name], !choices.isEmpty {
+        if usesCasino, let choices = variations[name], !choices.isEmpty {
             if choices.count == 1 { return choices[0] }
             let previous = lastPlayed[name]
             let pool = choices.filter { $0 != previous }
