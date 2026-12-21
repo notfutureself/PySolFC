@@ -7,9 +7,15 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-swift build -c release --arch arm64 --disable-sandbox
+# SwiftPM stamps the executable with the deployment target as its SDK (sdk 14.0), and an app
+# linked as an old SDK gets the old window controls. The linker flags record the SDK that
+# actually compiled the code, while the minimum macOS stays 14.0.
+linked_sdk="$(xcrun --sdk macosx --show-sdk-version)"
+link_flags=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$linked_sdk")
 
-bin_dir="$(swift build -c release --arch arm64 --disable-sandbox --show-bin-path)"
+swift build -c release --arch arm64 --disable-sandbox "${link_flags[@]}"
+
+bin_dir="$(swift build -c release --arch arm64 --disable-sandbox "${link_flags[@]}" --show-bin-path)"
 source_bin="$bin_dir/PySolApp"
 if [[ ! -x "$source_bin" ]]; then
     echo "Release executable was not produced." >&2

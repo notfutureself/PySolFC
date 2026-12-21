@@ -113,7 +113,6 @@ struct GameSplitView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar(removing: .sidebarToggle)
-        .toolbar(.hidden, for: .windowToolbar)
     }
 }
 
