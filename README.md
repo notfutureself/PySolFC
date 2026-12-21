@@ -56,7 +56,7 @@ The file on disk is `PySolNative.app`. The name in the Dock, the menu bar, and t
 
 ## Download
 
-Download [PySol 1.0.0 for Apple Silicon](https://github.com/notfutureself/PySolFC/releases/download/v1.0.0/PySol-1.0.0-macos-arm64.zip). This is a pre-release.
+Download [PySol 1.0.1 for Apple Silicon](https://github.com/notfutureself/PySolFC/releases/download/v1.0.1/PySol-1.0.1-macos-arm64.zip). This is a pre-release.
 
 Unzip it and move `PySol.app` to Applications. The app is signed only on the machine that built it, without an Apple Developer ID, and it is not notarized, so macOS blocks the first launch. Open System Settings, go to Privacy & Security, and choose Open Anyway.
 
