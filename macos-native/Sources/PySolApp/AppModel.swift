@@ -85,9 +85,14 @@ enum DragReveal {
         pile.cards.filter { !held.contains($0.id) }
     }
 
-    /// An empty outline, including a foundation suit or a free-cell mark, while the last cards are held.
-    static func showsEmptyOutline(_ pile: Pile, held: Set<Int>) -> Bool {
-        restingCards(pile, held: held).isEmpty
+    /// An empty outline, including a foundation suit or a free-cell mark, while the last cards are held
+    /// or still flying toward the slot. The outline stays until those cards have landed.
+    static func showsEmptyOutline(_ pile: Pile, held: Set<Int>, inFlight: Set<Int> = []) -> Bool {
+        restingCards(pile, held: held, inFlight: inFlight).isEmpty
+    }
+
+    static func restingCards(_ pile: Pile, held: Set<Int>, inFlight: Set<Int>) -> [Card] {
+        pile.cards.filter { !held.contains($0.id) && !inFlight.contains($0.id) }
     }
 
     /// Cards that stay on the table. A single-card slot draws only its top card, so the card under
@@ -200,6 +205,10 @@ final class AppModel {
     var sidebarPage: SidebarPage = .games
     /// Shared by the split view, the title-bar button, and the menu commands.
     var columnVisibility: NavigationSplitViewVisibility = .all
+    /// What the split view is actually showing. Nil until the table has measured the window.
+    /// The binding can say the sidebar is open while the column is still collapsed, and the
+    /// reverse. The button follows this measurement so a second click can reopen the sidebar.
+    var measuredSidebarHidden: Bool?
     /// The part of the canvas that is inside the window, in canvas coordinates.
     var visibleTable = CGRect(x: 0, y: 0, width: 950, height: 700)
     /// Bumped when Find should make the game search field the first responder.
@@ -244,6 +253,10 @@ final class AppModel {
     private var settleGeneration = 0
     private var raisedUntil: [Int: Date] = [:]
     private var raiseTask: Task<Void, Never>?
+    /// Cards that have left their source and have not yet arrived. The destination outline stays
+    /// until this expires, even though the deal already holds the card on that pile.
+    private var landingUntil: [Int: Date] = [:]
+    private var landingTask: Task<Void, Never>?
     /// Cards already in the air when a drag starts. Their flight layer stays put until the drag ends,
     /// even if the raise timer runs out while the hand is still down.
     private var flightPinnedForDrag: Set<Int> = []
@@ -322,6 +335,7 @@ final class AppModel {
         theme = Self.felt(in: loaded.tableID) ?? savedTheme
         sounds.enabled = loaded.soundEnabled
         sounds.use(library.sounds)
+        sounds.useCasino(CasinoSounds.locate())
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
@@ -342,6 +356,10 @@ final class AppModel {
     }
 
     func noteGameWindow(_ window: NSWindow?) {
+        if gameWindow !== window {
+            // A closed window's last measurement must not decide the next window's button.
+            measuredSidebarHidden = nil
+        }
         gameWindow = window
         if let window {
             GameWindows.claim(window)
@@ -381,7 +399,9 @@ final class AppModel {
         visibleTable = rect
     }
 
-    var sidebarIsHidden: Bool { columnVisibility == .detailOnly }
+    var sidebarIsHidden: Bool {
+        measuredSidebarHidden ?? (columnVisibility == .detailOnly)
+    }
 
     func sidebarToggleTitle() -> String {
         text(sidebarIsHidden ? "sidebar.show" : "sidebar.hide")
@@ -389,6 +409,15 @@ final class AppModel {
 
     func toggleSidebar() {
         setSidebarShown(sidebarIsHidden)
+    }
+
+    /// The table reports whether the sidebar column is actually on screen.
+    func noteSidebarHidden(_ hidden: Bool) {
+        guard measuredSidebarHidden != hidden else { return }
+        measuredSidebarHidden = hidden
+        if let gameWindow {
+            SidebarTitlebarButton.sync(window: gameWindow, model: self)
+        }
     }
 
     /// Shows the sidebar, then that page. Command-1, Command-2, and Command-3 use this.
@@ -399,11 +428,35 @@ final class AppModel {
 
     /// The detail column's width is what the cards fit. Setting it with no animation jumps that
     /// width, and the cards jump with it. The sidebar eases, and the table follows that same slide.
+    /// If the binding already names the requested state but the split view disagrees, the
+    /// visibility is pulsed so SwiftUI applies it again. That is the case where hiding worked
+    /// and the same button could not open the sidebar, while a menu command that wrote a new
+    /// page still could.
     private func setSidebarShown(_ shown: Bool) {
         let next: NavigationSplitViewVisibility = shown ? .all : .detailOnly
-        guard columnVisibility != next else { return }
+        if columnVisibility == next {
+            let visualHidden = measuredSidebarHidden
+            if shown, visualHidden == true {
+                columnVisibility = .detailOnly
+                withAnimation(TableMotion.reflow) {
+                    columnVisibility = .all
+                }
+            } else if !shown, visualHidden == false {
+                columnVisibility = .all
+                withAnimation(TableMotion.reflow) {
+                    columnVisibility = .detailOnly
+                }
+            }
+            if measuredSidebarHidden != nil {
+                measuredSidebarHidden = !shown
+            }
+            return
+        }
         withAnimation(TableMotion.reflow) {
             columnVisibility = next
+        }
+        if measuredSidebarHidden != nil {
+            measuredSidebarHidden = !shown
         }
     }
 
@@ -1148,6 +1201,21 @@ final class AppModel {
         Set(suitGather.map(\.cardID))
     }
 
+    /// Cards that are in the hand or still flying. A slot treats them as absent, so an empty
+    /// foundation keeps its outline until the card has landed.
+    var absentCardIDs: Set<Int> {
+        heldCardIDs.union(unlandedCardIDs)
+    }
+
+    var unlandedCardIDs: Set<Int> {
+        var ids = Set(settleOffsets.keys)
+        let now = Date()
+        for (id, until) in landingUntil where until > now {
+            ids.insert(id)
+        }
+        return ids
+    }
+
     /// A card in the hand stays above cards that are still flying. Order inside the hand follows the layout.
     /// The table's own stacking is settled again only after the drag is released.
     func stackOrder(for frame: CardFrame) -> Double {
@@ -1239,7 +1307,7 @@ final class AppModel {
     func placeholder(for slot: SlotFrame) -> String {
         guard pilesContain(slot.pile) else { return "" }
         let pile = game.state.piles[slot.pile]
-        guard DragReveal.showsEmptyOutline(pile, held: heldCardIDs) else { return "" }
+        guard DragReveal.showsEmptyOutline(pile, held: heldCardIDs, inFlight: unlandedCardIDs) else { return "" }
         switch pile.kind {
         case .foundation:
             if let rank = game.state.baseRank { return rank.symbol }
@@ -1257,7 +1325,7 @@ final class AppModel {
     func badge(for slot: SlotFrame) -> String? {
         guard pilesContain(slot.pile) else { return nil }
         let pile = game.state.piles[slot.pile]
-        let count = DragReveal.restingCards(pile, held: heldCardIDs).count
+        let count = DragReveal.restingCards(pile, held: heldCardIDs, inFlight: unlandedCardIDs).count
         switch pile.kind {
         case .talon:
             return count == 0 ? nil : "\(count)"
@@ -1741,10 +1809,13 @@ final class AppModel {
         settleGeneration += 1
         raiseTask?.cancel()
         raiseTask = nil
+        landingTask?.cancel()
+        landingTask = nil
         drag = nil
         flightPinnedForDrag = []
         settleOffsets = [:]
         raisedUntil = [:]
+        landingUntil = [:]
     }
 
     private func clearLinger() {
@@ -1805,15 +1876,27 @@ final class AppModel {
         _ = generation
     }
 
-    /// Ace stays where it is. Every card above it slides down onto that rect, so the pile stays on the column.
+    /// The suit gathers upward onto the top of the column, aligned with the other columns.
+    /// The Ace stays on top of that pile. Gathering downward onto the Ace put the pile on the
+    /// felt under the fan.
     private func gatherSuitOntoAce() {
         let grouped = Dictionary(grouping: suitGather, by: \.pile)
+        let slots = layout().slots
         var next: [CardFrame] = []
         withAnimation(TableMotion.flight) {
-            for (_, cards) in grouped {
-                guard let ace = cards.max(by: { $0.index < $1.index }) else { continue }
+            for (pile, cards) in grouped {
+                guard let sample = cards.first else { continue }
+                let top = slots.first { $0.pile == pile }?.rect
+                // The slot stays at the top of the column after the suit is housed.
+                // Cards that sat above the king keep that top row; the pile joins them there.
+                let piled = CGRect(
+                    x: top?.minX ?? sample.rect.minX,
+                    y: top?.minY ?? cards.map(\.rect.minY).min() ?? sample.rect.minY,
+                    width: sample.rect.width,
+                    height: sample.rect.height
+                )
                 for var card in cards {
-                    card.rect = ace.rect
+                    card.rect = piled
                     next.append(card)
                 }
             }
@@ -1924,10 +2007,38 @@ final class AppModel {
     private func raise(_ ids: Set<Int>) {
         guard !ids.isEmpty else { return }
         let until = Date().addingTimeInterval(raiseDuration)
+        // The outline stays for the whole raise window. Overlap starts the flight a frame
+        // later, so a mark that ends at the flight duration can leave before the card arrives.
+        let landed = Date().addingTimeInterval(raiseDuration)
         for id in ids {
             raisedUntil[id] = until
+            landingUntil[id] = landed
         }
         armRaiseSweep()
+        armLandingSweep()
+    }
+
+    private func armLandingSweep() {
+        landingTask?.cancel()
+        guard let soonest = landingUntil.values.min() else { return }
+        let delay = max(0.02, soonest.timeIntervalSinceNow)
+        landingTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.sweepLandings()
+        }
+    }
+
+    /// Drops landing marks whose flight has finished, so a foundation outline can leave with the card.
+    func sweepLandings(at now: Date = Date()) {
+        guard landingUntil.contains(where: { $0.value <= now }) else { return }
+        landingUntil = landingUntil.filter { $0.value > now }
+        if landingUntil.isEmpty {
+            landingTask?.cancel()
+            landingTask = nil
+        } else {
+            armLandingSweep()
+        }
     }
 
     private func armRaiseSweep() {

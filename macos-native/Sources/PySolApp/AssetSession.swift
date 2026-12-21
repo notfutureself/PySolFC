@@ -21,12 +21,15 @@ final class CardArt {
     }
 }
 
-/// Plays an optional sample from `data/sound`. Missing files and a disabled switch stay silent.
+/// Plays an optional sample from `data/sound`, or a Kenney card clip when that pack is installed.
+/// Missing files and a disabled switch stay silent. Card events pick among a few variations.
 @MainActor
 final class SoundBoard {
     var enabled = true
     var files: [String: URL] = [:]
+    var variations: [String: [URL]] = [:]
     private var player: AVAudioPlayer?
+    private var lastPlayed: [String: URL] = [:]
 
     func use(_ bank: SoundBank) {
         var next: [String: URL] = [:]
@@ -36,10 +39,30 @@ final class SoundBoard {
         files = next
     }
 
+    func useCasino(_ directory: URL?) {
+        guard let directory else {
+            variations = [:]
+            return
+        }
+        variations = CasinoSounds.variations(in: directory)
+    }
+
     func play(_ name: String) {
-        guard enabled, let url = files[name] else { return }
+        guard enabled, let url = url(for: name) else { return }
         guard let next = try? AVAudioPlayer(contentsOf: url) else { return }
         player = next
+        lastPlayed[name] = url
         next.play()
+    }
+
+    /// The clip that would play next, without starting it. Tests read this.
+    func url(for name: String) -> URL? {
+        if let choices = variations[name], !choices.isEmpty {
+            if choices.count == 1 { return choices[0] }
+            let previous = lastPlayed[name]
+            let pool = choices.filter { $0 != previous }
+            return (pool.isEmpty ? choices : pool).randomElement()
+        }
+        return files[name]
     }
 }

@@ -404,9 +404,16 @@ enum SidebarTitlebarButton {
     }
 
     static func sync(window: NSWindow, model: AppModel) {
-        if syncing { return }
+        if syncing {
+            // A measurement during this pass can change the title after the label was set.
+            refreshLabel(window: window, model: model)
+            return
+        }
         syncing = true
-        defer { syncing = false }
+        defer {
+            syncing = false
+            refreshLabel(window: window, model: model)
+        }
         if window.toolbar?.isVisible == true {
             window.toolbar?.isVisible = false
         }
@@ -421,14 +428,22 @@ enum SidebarTitlebarButton {
             window.styleMask.insert(.fullSizeContentView)
         }
         retireSystemToggle(window)
-        guard let theme = window.contentView?.superview,
-              let anchor = window.standardWindowButton(.zoomButton)
-                ?? window.standardWindowButton(.miniaturizeButton)
-                ?? window.standardWindowButton(.closeButton) else { return }
+        guard let theme = window.contentView?.superview else { return }
         let button = installedButton(in: theme) ?? install(in: theme)
         let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
         host?.model = model
         host?.sync(button)
+        button.isEnabled = true
+        button.isHidden = false
+        button.alphaValue = 1
+        // Keep the button above the titlebar fills. After the sidebar closes, a fill can
+        // cover the button until the next layout, and a click then does nothing.
+        if theme.subviews.last !== button {
+            theme.addSubview(button)
+        }
+        guard let anchor = window.standardWindowButton(.zoomButton)
+                ?? window.standardWindowButton(.miniaturizeButton)
+                ?? window.standardWindowButton(.closeButton) else { return }
         let anchorFrame = anchor.convert(anchor.bounds, to: theme)
         let next = NSRect(
             x: anchorFrame.maxX + 8,
@@ -456,6 +471,14 @@ enum SidebarTitlebarButton {
                 view.frame.size = .zero
             }
         }
+    }
+
+    private static func refreshLabel(window: NSWindow, model: AppModel) {
+        guard let theme = window.contentView?.superview,
+              let button = installedButton(in: theme) else { return }
+        let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
+        host?.model = model
+        host?.sync(button)
     }
 
     private static func installedButton(in theme: NSView) -> NSButton? {
@@ -490,10 +513,15 @@ private final class SidebarToggleButton: NSButton {
         isBordered = false
         image = nil
         imagePosition = .noImage
+        refusesFirstResponder = true
         glyphView.autoresizingMask = [.width, .height]
         glyphView.frame = bounds
         addSubview(glyphView)
     }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -542,7 +570,13 @@ private final class SidebarToggleHost: NSObject {
     weak var model: AppModel?
 
     @objc func toggle(_ sender: NSButton) {
-        model?.toggleSidebar()
+        guard let model else { return }
+        // Follow the split view, not a stale binding. A click that only wrote the
+        // binding could hide the sidebar and then fail to open it again.
+        if let window = sender.window, let hidden = TableColumnSpan.sidebarIsHidden(in: window) {
+            model.noteSidebarHidden(hidden)
+        }
+        model.toggleSidebar()
         sync(sender)
     }
 

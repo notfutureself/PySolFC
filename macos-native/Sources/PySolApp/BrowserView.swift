@@ -156,6 +156,8 @@ private struct SidebarCommands: View {
             .disabled(model.isReplaying)
             .help(model.text("toolbar.surpriseHelp"))
 
+            SidebarGroupBreak()
+
             Picker(model.text("browser.favorites"), selection: $model.favoritesOnly) {
                 Text(model.text("browser.allGames")).tag(false)
                 Text(model.text("browser.favorites")).tag(true)
@@ -170,6 +172,26 @@ private struct SidebarCommands: View {
         .padding(.horizontal, 10)
         .padding(.top, 4)
         .padding(.bottom, 6)
+    }
+}
+
+/// A line between neighboring groups. Options in the same group stay together.
+private struct SidebarGroupBreak: View {
+    var body: some View {
+        Divider()
+            .padding(.vertical, 2)
+    }
+}
+
+/// A small heading over a group of sidebar controls.
+private struct SidebarGroupHeading: View {
+    var title: String
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -240,6 +262,7 @@ private struct CurrentGamePage: View {
     private var actionList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                SidebarGroupHeading(title: model.text("sidebar.dealGroup"))
                 TextCommand(title: model.text("toolbar.newDeal"), marker: "sidebar.newDeal") {
                     model.newDeal()
                 }
@@ -286,6 +309,8 @@ private struct CurrentGamePage: View {
                 ) {
                     model.returnToPreviousGame()
                 }
+                SidebarGroupBreak()
+                SidebarGroupHeading(title: model.text("sidebar.playGroup"))
                 TextCommand(title: model.text("toolbar.undo"), enabled: model.canUndo, marker: "sidebar.undo") {
                     model.undo()
                 }
@@ -313,6 +338,8 @@ private struct CurrentGamePage: View {
                 ) {
                     model.dealStock()
                 }
+                SidebarGroupBreak()
+                SidebarGroupHeading(title: model.text("sidebar.infoGroup"))
                 TextCommand(title: model.text("toolbar.rules"), marker: "sidebar.rules") {
                     model.presentRules()
                 }
@@ -334,6 +361,8 @@ private struct SolverPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                SidebarGroupHeading(title: model.text("solver.thisDeal"))
+                    .background(FrameMarker(name: "sidebar.solver.thisDeal"))
                 Text(model.text("solver.warning"))
                     .font(.callout)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
@@ -401,6 +430,8 @@ private struct SolverPane: View {
                         .background(FrameMarker(name: "sidebar.solver.unavailable"))
                 }
                 if SolvableDealGames.includes(model.game.metadata.id) {
+                    SidebarGroupBreak()
+                        .background(FrameMarker(name: "sidebar.solver.separator"))
                     solvableSearchControls
                 }
             }
@@ -461,9 +492,14 @@ private struct SettingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 LanguagePicker(model: model, inSidebar: true)
+                SidebarGroupBreak()
+                SidebarGroupHeading(title: model.text("settings.appearance"))
                 CardsetPicker(model: model, inSidebar: true)
                 TablePicker(model: model, inSidebar: true)
+                SidebarGroupBreak()
                 SoundPicker(model: model, inSidebar: true)
+                SidebarGroupBreak()
+                SidebarGroupHeading(title: model.text("settings.play"))
                 HintModePicker(model: model, inSidebar: true)
                 MotionPicker(model: model, inSidebar: true)
             }

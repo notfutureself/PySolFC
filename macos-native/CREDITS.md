@@ -55,6 +55,10 @@ The authors below are the people named in `AUTHORS.md` at the repository root, a
 
 Classic vector playing card artwork by Byron Knoll (https://code.google.com/p/vector-playing-cards/), released into the Public Domain (CC0).
 
+## Card sounds
+
+Card-handling sounds are from Kenney's Casino Audio pack (https://kenney.nl/assets/casino-audio), by Kenney Vleugels, released into the Public Domain (CC0). The pack's `License.txt` is kept with the bundled sounds. Win, lose, and warning clips remain the original PySolFC samples.
+
 ## This port
 
 This native port was written with the help of an AI coding agent, the Grok CLI (Grok Build), using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.

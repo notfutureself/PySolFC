@@ -143,6 +143,24 @@ if [[ "$png_count" != "52" ]]; then
     exit 1
 fi
 
+sounds_src="$root/Resources/CasinoSounds"
+sounds_dst="$app/Contents/Resources/CasinoSounds"
+if [[ ! -d "$sounds_src" ]]; then
+    echo "Missing casino card sounds at $sounds_src" >&2
+    exit 1
+fi
+if [[ ! -f "$sounds_src/License.txt" ]]; then
+    echo "CasinoSounds is missing License.txt" >&2
+    exit 1
+fi
+rm -rf "$sounds_dst"
+cp -R "$sounds_src" "$sounds_dst"
+sound_count="$(find "$sounds_dst" -type f -name '*.wav' | wc -l | tr -d ' ')"
+if [[ "$sound_count" -lt 8 ]]; then
+    echo "CasinoSounds should contain the card WAV files, found ${sound_count}." >&2
+    exit 1
+fi
+
 # Ad-hoc signature so Finder can launch the local bundle.
 codesign --force --sign - --identifier org.pysolfc.native "$app"
 

@@ -5,12 +5,12 @@ import PySolEngine
 @testable import PySolApp
 
 @MainActor
-@Test func spiderDragGathersTheCompletedSuitOnTheColumn() throws {
+@Test func spiderDragGathersTheCompletedSuitOnTheColumn() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PySolNative-spider-gather-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
-    model.suitGatherPace = 0.01
+    model.suitGatherPace = 1
     let planted = try plantedSpiderJoin()
     model.installGame(planted.game)
     let area = CGSize(width: 1100, height: 800)
@@ -35,6 +35,35 @@ import PySolEngine
     let aceFrame = try #require(model.suitGather.max { $0.index < $1.index })
     #expect(aceFrame.cardID == planted.ace)
     #expect(aceFrame.rect.minY == model.suitGather.map(\.rect.minY).max())
+
+    try await waitForSuitPile(model, column: planted.column, area: area)
+    #expect(model.suitGather.count == 13)
+    let piled = model.suitGather.map(\.rect.minY)
+    #expect(piled.max()! - piled.min()! < 1)
+    let columnTop = try #require(model.layout(in: area).slots.first { $0.pile == planted.column })
+    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - columnTop.rect.minY) < 1)
+}
+
+@MainActor
+@Test func spiderGatherPilesAtTheTopOfTheColumn() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-spider-gather-top-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.suitGatherPace = 1
+    model.setCardMotion(.overlap)
+    let planted = try plantedSpiderDeal()
+    model.installGame(planted)
+    let area = CGSize(width: 1100, height: 800)
+    model.updateTableArea(area)
+    model.dealStock()
+    #expect(model.suitGather.count == 13)
+    let column = try #require(model.game.layout.tableau.first)
+    try await waitForSuitPile(model, column: column, area: area)
+    let ys = model.suitGather.map(\.rect.minY)
+    #expect((ys.max() ?? 1) - (ys.min() ?? 0) < 1)
+    let slot = try #require(model.layout(in: area).slots.first { $0.pile == column })
+    #expect(abs((ys.first ?? 0) - slot.rect.minY) < 1)
 }
 
 @MainActor
@@ -55,6 +84,23 @@ import PySolEngine
     #expect(model.suitGather.count == 13)
     let xs = Set(model.suitGather.map { ($0.rect.minX * 10).rounded() })
     #expect(xs.count == 1)
+}
+
+@MainActor
+private func waitForSuitPile(_ model: AppModel, column: Int, area: CGSize) async throws {
+    for _ in 0..<60 {
+        let ys = model.suitGather.map(\.rect.minY)
+        if model.suitGather.count == 13,
+           let minY = ys.min(),
+           let maxY = ys.max(),
+           maxY - minY < 1,
+           let slot = model.layout(in: area).slots.first(where: { $0.pile == column }),
+           abs(minY - slot.rect.minY) < 1 {
+            return
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    Issue.record("completed suit did not gather at the top of the column")
 }
 
 private struct SpiderJoin {

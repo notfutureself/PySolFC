@@ -135,9 +135,11 @@ struct GameCommands: Commands {
             Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
                 .modifier(MenuKey(action: .restartDeal))
                 .disabled(model.isReplaying)
+            Divider()
             Button(model.text("toolbar.surprise")) { model.surpriseMe() }
                 .modifier(MenuKey(action: .surprise))
                 .disabled(model.isReplaying)
+            Divider()
             Button(model.backHelp()) { model.returnToPreviousGame() }
                 .modifier(MenuKey(action: .back))
                 .disabled(!model.canReturnToPreviousGame)
@@ -178,6 +180,7 @@ struct GameCommands: Commands {
             Button(model.text("menu.dealFromStock")) { model.dealStock() }
                 .modifier(MenuKey(action: .dealStock))
                 .disabled(!model.canDealStock)
+            Divider()
             Button(model.text("menu.dealNumber")) { model.focusDealNumber() }
                 .modifier(MenuKey(action: .dealNumber))
                 .disabled(model.isReplaying)
@@ -212,9 +215,12 @@ struct GameCommands: Commands {
             }
             Divider()
             LanguagePicker(model: model)
+            Divider()
             CardsetPicker(model: model)
             TablePicker(model: model)
+            Divider()
             SoundPicker(model: model)
+            Divider()
             HintModePicker(model: model)
             MotionPicker(model: model)
         }

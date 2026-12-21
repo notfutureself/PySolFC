@@ -34,7 +34,10 @@ struct TableScreen: View {
                     ColumnSpanProbe(
                         onChange: { model.noteColumnSpan($0) },
                         onWindow: { model.noteGameWindow($0) },
-                        onFrame: { SidebarTitlebarButton.sync(window: $0, model: model) }
+                        onFrame: { window in
+                            SidebarTitlebarButton.sync(window: window, model: model)
+                        },
+                        onSidebarHidden: { model.noteSidebarHidden($0) }
                     )
                 }
             }
@@ -122,12 +125,14 @@ private struct ColumnSpanProbe: NSViewRepresentable {
     var onChange: (TableColumnSpan) -> Void
     var onWindow: (NSWindow?) -> Void
     var onFrame: (NSWindow) -> Void
+    var onSidebarHidden: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> ColumnSpanView {
         let view = ColumnSpanView()
         view.onChange = onChange
         view.onWindow = onWindow
         view.onFrame = onFrame
+        view.onSidebarHidden = onSidebarHidden
         return view
     }
 
@@ -135,7 +140,11 @@ private struct ColumnSpanProbe: NSViewRepresentable {
         nsView.onChange = onChange
         nsView.onWindow = onWindow
         nsView.onFrame = onFrame
+        nsView.onSidebarHidden = onSidebarHidden
         nsView.onWindow(nsView.window)
+        if let hidden = TableColumnSpan.sidebarIsHidden(from: nsView) {
+            nsView.onSidebarHidden(hidden)
+        }
         if let window = nsView.window {
             nsView.onFrame(window)
         }
@@ -146,6 +155,7 @@ final class ColumnSpanView: NSView {
     var onChange: (TableColumnSpan) -> Void = { _ in }
     var onWindow: (NSWindow?) -> Void = { _ in }
     var onFrame: (NSWindow) -> Void = { _ in }
+    var onSidebarHidden: (Bool) -> Void = { _ in }
     private var displayLink: CADisplayLink?
     private var last: TableColumnSpan?
     private var pending: TableColumnSpan?
@@ -183,6 +193,13 @@ final class ColumnSpanView: NSView {
     private func sample() {
         if let window {
             ToolbarSeam.align(window: window)
+        }
+        // Measure before the title-bar button is synced, so its label matches the column
+        // that is actually on screen.
+        if let hidden = TableColumnSpan.sidebarIsHidden(from: self) {
+            onSidebarHidden(hidden)
+        }
+        if let window {
             onFrame(window)
         }
         guard let span = TableColumnSpan.measure(from: self) else { return }
@@ -228,6 +245,55 @@ extension TableColumnSpan {
             current = view.superview
         }
         return nil
+    }
+
+    /// True when the split view has no open sidebar column. A collapsed or missing first
+    /// column counts as hidden, even if the SwiftUI binding still says the sidebar is shown.
+    @MainActor
+    static func sidebarIsHidden(from view: NSView) -> Bool? {
+        if let window = view.window {
+            return sidebarIsHidden(in: window)
+        }
+        return sidebarIsHidden(walkingFrom: view)
+    }
+
+    @MainActor
+    static func sidebarIsHidden(in window: NSWindow) -> Bool? {
+        guard let root = window.contentView?.superview ?? window.contentView else { return nil }
+        return sidebarIsHidden(searching: root)
+    }
+
+    @MainActor
+    private static func sidebarIsHidden(walkingFrom view: NSView) -> Bool? {
+        var current: NSView? = view
+        while let node = current {
+            if let split = node.superview as? NSSplitView, split.isVertical {
+                return hiddenSidebar(in: split)
+            }
+            current = node.superview
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func sidebarIsHidden(searching root: NSView) -> Bool? {
+        if let split = root as? NSSplitView, split.isVertical {
+            return hiddenSidebar(in: split)
+        }
+        for child in root.subviews {
+            if let hidden = sidebarIsHidden(searching: child) {
+                return hidden
+            }
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func hiddenSidebar(in split: NSSplitView) -> Bool {
+        let columns = split.arrangedSubviews
+        guard columns.count >= 2 else { return true }
+        let sidebar = columns[0]
+        return sidebar.isHidden || sidebar.frame.width < 40
     }
 }
 
@@ -585,6 +651,7 @@ private struct TableCanvas: View {
         let geometry = model.layout(in: usable)
         let metrics = geometry.metrics
         let held = model.heldCardIDs
+        let absent = model.absentCardIDs
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: held)
         let revealed = home.filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
         let dealingIDs = model.stockDealIDs
@@ -603,7 +670,7 @@ private struct TableCanvas: View {
             Color.white.opacity(0.001)
                 .frame(width: board.width, height: board.height)
             ForEach(geometry.slots) { slot in
-                if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: held) {
+                if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) {
                     slotView(slot, metrics: metrics)
                 }
             }
