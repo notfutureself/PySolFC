@@ -61,7 +61,7 @@ The Casino card-sound set uses Kenney's Casino Audio pack (https://kenney.nl/ass
 
 ## This port
 
-This native port was written with the help of an AI coding agent, the Grok CLI (Grok Build), using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.
+This native port was written with the help of Gael, in Grok Bot, coordinating the Grok CLI (Grok Build) coding agent, using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.
 
 ## Solver credits
 

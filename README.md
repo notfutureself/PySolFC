@@ -100,6 +100,6 @@ The original authors, as listed in `AUTHORS.md`:
 
 Classic vector playing card artwork by Byron Knoll (https://code.google.com/p/vector-playing-cards/), released into the Public Domain (CC0).
 
-This native port was written with the help of an AI coding agent, the Grok CLI (Grok Build), using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.
+This native port was written with the help of Gael, in Grok Bot, coordinating the Grok CLI (Grok Build) coding agent, using the model grok-4.7. A person reviewed the work before each change was published. The code can still contain mistakes.
 
 The solver in this port was written from scratch in Swift. No code was copied from Solvitaire, Dealbreaker, Freecell Solver, Black Hole Solver, or Don Woods' FreeCell solvers. Those programs, and the papers named with them, are credited in `macos-native/CREDITS.md`. PySolFC remains under the GNU General Public License, version 3 (`COPYING`).
