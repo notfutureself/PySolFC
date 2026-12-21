@@ -36,26 +36,24 @@ import PySolEngine
     #expect(ToolbarSeam.divider(minX: 315, width: 5, edge: 320) == ToolbarSeam.Correction(minX: 320, width: 5))
     #expect(ToolbarSeam.divider(minX: 250, width: 5, edge: 250) == nil)
 
-    #expect(TableTitlebarBand.showsStrip(sidebarOpen: false))
-    #expect(TableTitlebarBand.showsStrip(sidebarOpen: true) == false)
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 0, width: 1200, edge: 250))
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 0, width: 1200, edge: 220))
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 0, width: 1200, edge: 320))
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 248, width: 952, edge: 250) == false)
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 0, width: 250, edge: 250) == false)
-    #expect(TableTitlebarBand.cropsToSidebar(minX: 0, width: 1200, edge: nil) == false)
-    #expect(TableTitlebarBand.hidesFill(minX: 250, width: 950, edge: 250))
-    #expect(TableTitlebarBand.hidesFill(minX: 220, width: 980, edge: 220))
-    #expect(TableTitlebarBand.hidesFill(minX: 318, width: 882, edge: 320))
-    #expect(TableTitlebarBand.hidesFill(minX: 0, width: 250, edge: 250) == false)
-    #expect(TableTitlebarBand.hidesFill(minX: 0, width: 1200, edge: 250) == false)
-    #expect(TableTitlebarBand.hidesFill(minX: 0, width: 1200, edge: nil) == false)
-    #expect(TableTitlebarBand.hidesLine(minX: 248, width: 5, edge: 250))
-    #expect(TableTitlebarBand.hidesLine(minX: 0, width: 1200, edge: 250) == false)
-    #expect(TableTitlebarBand.edge(fills: [(minX: 0, width: 270), (minX: 270, width: 1430)]) == 270)
-    #expect(TableTitlebarBand.edge(fills: [(minX: 0, width: 237), (minX: 237, width: 882)]) == 237)
-    #expect(TableTitlebarBand.edge(fills: [(minX: 0, width: 1700)]) == nil)
-    #expect(TableTitlebarBand.edge(fills: []) == nil)
+}
+
+@MainActor
+@Test func titlebarChromeLetsContentContinueUnderTheTrafficLights() {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.titlebarAppearsTransparent = false
+    window.titlebarSeparatorStyle = .automatic
+    TitlebarChrome.apply(to: window)
+    #expect(window.titlebarAppearsTransparent)
+    #expect(window.titlebarSeparatorStyle == .none)
+    #expect(window.styleMask.contains(.fullSizeContentView))
+    window.close()
 }
 
 @Test func closingTheLastWindowDoesNotQuitAndCommandNDealsOnlyWhileItIsOpen() {

@@ -618,10 +618,10 @@ private func expectChrome(
 ) throws {
     try expectSidebarButton(model, window: window, report: report)
     ToolbarSeam.align(window: window)
-    #expect(
-        ToolbarSeam.tableBandIsClear(window: window) == sidebarOpen,
-        Comment(rawValue: "sidebarOpen \(sidebarOpen)\n\(ToolbarSeam.titlebarDump(window: window))\n\(report)")
-    )
+    SidebarTitlebarButton.sync(window: window, model: model)
+    #expect(window.titlebarAppearsTransparent, Comment(rawValue: report))
+    #expect(window.titlebarSeparatorStyle == .none, Comment(rawValue: report))
+    #expect(window.toolbar?.isVisible != true, Comment(rawValue: report))
     let stats = try statusStats(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     try expectGameTitleClear(model, stats: stats, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     if sidebarOpen {

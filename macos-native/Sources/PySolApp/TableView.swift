@@ -8,9 +8,8 @@ struct TableScreen: View {
 
     var body: some View {
         ZStack {
-            // The felt reaches into the title-bar inset. While the sidebar is open the pale
-            // detail fill is taken off that inset, so the table shows there instead of an empty band.
-            // While the sidebar is closed the fill stays and covers this extension.
+            // The title bar is transparent, so the felt continues under the traffic lights
+            // and the sidebar button. There is no separate title-bar fill over the table.
             FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
                 .ignoresSafeArea(edges: .top)
             GeometryReader { proxy in

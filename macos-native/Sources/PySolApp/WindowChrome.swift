@@ -39,8 +39,6 @@ enum ToolbarSeam {
     private static var aligning = false
 
     /// Pulls the detail titlebar fill and its seam onto the sidebar edge. Safe to call every frame.
-    /// Then drops the pale fill over the table while the sidebar is open. A closed sidebar keeps
-    /// that fill: it is the traffic-light strip, and the felt starts beneath it.
     @MainActor
     static func align(window: NSWindow) {
         if aligning { return }
@@ -64,7 +62,6 @@ enum ToolbarSeam {
                 place(view, correction: correction, windowFrame: frame)
             }
         }
-        TableTitlebarBand.apply(in: root, splitEdge: edge)
     }
 
     /// True when an open sidebar has no opaque titlebar fill left across the table.
@@ -269,6 +266,21 @@ enum TableTitlebarBand {
     }
 }
 
+/// Content continues under the title bar, and the title bar draws neither a fill nor a separator.
+/// The traffic lights and the sidebar accessory stay. In fullscreen the same style is applied
+/// to the strip window that carries those controls when the menu bar is revealed.
+@MainActor
+enum TitlebarChrome {
+    static func apply(to window: NSWindow) {
+        if window.titlebarAppearsTransparent == false {
+            window.titlebarAppearsTransparent = true
+        }
+        if window.titlebarSeparatorStyle != .none {
+            window.titlebarSeparatorStyle = .none
+        }
+    }
+}
+
 /// One sidebar button, held in a left titlebar accessory. AppKit places that accessory
 /// immediately to the right of the traffic lights, and in fullscreen it moves with those
 /// lights into the strip that comes down with the menu bar. The window toolbar stays hidden.
@@ -439,11 +451,18 @@ enum SidebarTitlebarButton {
         if !window.styleMask.contains(.fullSizeContentView) {
             window.styleMask.insert(.fullSizeContentView)
         }
+        // Hiding the toolbar left the title bar reporting a background it no longer paints,
+        // and AppKit still drew the separator under that empty strip. A transparent title bar
+        // is the public style for content that continues under the traffic lights.
+        TitlebarChrome.apply(to: window)
         retireSystemToggle(window)
         removeGameWindowButton(window)
         let accessory = installedAccessory(on: window) ?? installAccessory(on: window)
         if window.titlebarAccessoryViewControllers.contains(where: { $0 === accessory }) == false {
             window.addTitlebarAccessoryViewController(accessory)
+        }
+        if let host = accessory.view.window, host !== window {
+            TitlebarChrome.apply(to: host)
         }
         guard let button = button(in: accessory.view) else { return }
         let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
