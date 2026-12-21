@@ -171,7 +171,7 @@ import PySolEngine
 
 
 
-@Test func dryOverlapKeepsACoveredCardUntilTheHoldEndsAndFadeDoesNot() {
+@Test func coveredPileKeepsTheCardUntilTheHoldEndsInFadeAndOverlap() {
     let now = Date(timeIntervalSinceReferenceDate: 10_000)
     let covered = CardFrame(cardID: 1, pile: 0, index: 0, count: 1, rect: CGRect(x: 0, y: 0, width: 80, height: 110), z: 2.5)
     let arriving = CardFrame(cardID: 2, pile: 0, index: 1, count: 1, rect: CGRect(x: 1, y: 1, width: 80, height: 110), z: 2.5)
@@ -198,7 +198,10 @@ import PySolEngine
         now: now,
         hold: hold
     )
-    #expect(fade.isEmpty)
+    #expect(fade.map(\.frame.cardID) == [1])
+    #expect(fade.first?.until == now.addingTimeInterval(hold))
+    #expect(CardMotionBoard.covers(previous: [covered, stayed], current: [arriving, stayed]))
+    #expect(CardMotionBoard.covers(previous: [stayed], current: [arriving, stayed]) == false)
 
     let stillThere = CardMotionBoard.update(
         lingering: [],
@@ -310,7 +313,9 @@ import PySolEngine
     let fade = AppModel(storeDirectory: directory)
     fade.dealStock()
     fade.dealStock()
-    #expect(fade.lingeringFrames().isEmpty)
+    let fadeWaste = try #require(fade.game.state.piles.first { $0.kind == .waste })
+    let fadeCovered = try #require(fadeWaste.cards.dropLast().last)
+    #expect(fade.lingeringFrames().contains { $0.cardID == fadeCovered.id })
 
     let overlapDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("pysol-motion-overlap-\(UUID().uuidString)", isDirectory: true)

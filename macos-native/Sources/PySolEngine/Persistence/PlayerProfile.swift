@@ -11,6 +11,7 @@ public enum CardSoundSet: String, Codable, Equatable, Sendable, CaseIterable {
 /// How a card that is covered, or that is leaving a pile, is drawn while the next card moves.
 public enum CardMotionStyle: String, Codable, Equatable, Sendable, CaseIterable {
     /// The current fade. A card that leaves a pile fades out, and the one underneath fades in.
+    /// A pile that already holds a card stays solid until the arriving card covers it.
     case fade
     /// The card underneath stays fully drawn. The other card comes over it and covers it.
     case overlap

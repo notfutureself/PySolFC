@@ -757,7 +757,7 @@ private struct TableCanvas: View {
         case keeper
         /// The copy that follows the pointer.
         case hand
-        /// A card a dry overlap is covering. It stays fully drawn until the card on top has arrived.
+        /// A card the next card is covering. It stays fully drawn until the card on top has arrived.
         case linger
         /// A completed Spider suit gathering on its column, then the Ace flying home.
         case gather
@@ -807,6 +807,8 @@ private struct TableCanvas: View {
         .background {
             if role == .resting {
                 FrameMarker(name: "card.\(frame.pile).\(frame.index)")
+            } else if role == .linger {
+                FrameMarker(name: "card.linger.\(frame.cardID)")
             }
         }
         .position(x: frame.rect.midX, y: frame.rect.midY)
@@ -1387,7 +1389,7 @@ struct SettingsLabel: View {
     }
 }
 
-/// Fade is the opacity the table already uses. Dry overlap keeps a covered card solid,
+/// Fade is the opacity the table already uses. A covered pile stays solid, including in fade,
 /// and a card that is returning home does not crossfade into place.
 private struct CardPresence: ViewModifier {
     var overlap: Bool

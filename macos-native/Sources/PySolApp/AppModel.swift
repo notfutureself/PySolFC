@@ -137,7 +137,7 @@ enum CardMotionBoard {
         now: Date,
         hold: TimeInterval
     ) -> [LingeringCard] {
-        guard style == .overlap else { return [] }
+        _ = style
         let currentIDs = Set(current.map(\.cardID))
         var kept = lingering.filter { !currentIDs.contains($0.frame.cardID) && $0.until > now }
         let keptIDs = Set(kept.map(\.frame.cardID))
@@ -152,6 +152,17 @@ enum CardMotionBoard {
     /// True when one card's body covers the other's. A gap of a couple of points still counts.
     static func overlaps(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
         lhs.insetBy(dx: 2, dy: 2).intersects(rhs.insetBy(dx: 2, dy: 2))
+    }
+
+    /// True when a card that was drawn is gone, and another card now occupies that same place.
+    static func covers(previous: [CardFrame], current: [CardFrame]) -> Bool {
+        let currentIDs = Set(current.map(\.cardID))
+        for frame in previous where !currentIDs.contains(frame.cardID) {
+            if current.contains(where: { overlaps($0.rect, frame.rect) }) {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -280,7 +291,8 @@ final class AppModel {
     var suitGatherPace: TimeInterval = 1
     private var statusTask: Task<Void, Never>?
     private(set) var statusGeneration = 0
-    /// Covered cards kept on the table for a dry overlap. Empty while the motion is a fade.
+    /// Covered cards kept on the table until the arriving card lands. Used for dry overlap,
+    /// and for a fade when the destination pile already holds a card.
     private(set) var lingeringCards: [LingeringCard] = []
     private var lingerTask: Task<Void, Never>?
     /// The deal that was playing before the last game switch. Nil when there is nothing to return to.
@@ -655,11 +667,6 @@ final class AppModel {
 
     func setCardMotion(_ style: CardMotionStyle) {
         profile.cardMotion = style
-        if style != .overlap {
-            lingeringCards = []
-            lingerTask?.cancel()
-            lingerTask = nil
-        }
         persist()
     }
 
@@ -670,10 +677,9 @@ final class AppModel {
         }
     }
 
-    /// Cards kept fully drawn under a dry overlap. A fade draws none of them.
+    /// Cards kept fully drawn under the card that is covering them.
     func lingeringFrames(at now: Date = Date()) -> [CardFrame] {
-        guard profile.cardMotion == .overlap else { return [] }
-        return lingeringCards.filter { $0.until > now }.map(\.frame)
+        lingeringCards.filter { $0.until > now }.map(\.frame)
     }
 
     private static func felt(in tableID: String) -> FeltTheme? {
@@ -869,7 +875,9 @@ final class AppModel {
         clearFlight()
         clearStockDeal()
         clearSuitGather()
-        playHistoryFlight(before: before) {
+        var preview = game
+        _ = preview.undo()
+        playHistoryFlight(before: before, preview: preview) {
             _ = game.undo()
         }
         selection = nil
@@ -889,7 +897,9 @@ final class AppModel {
         clearFlight()
         clearStockDeal()
         clearSuitGather()
-        playHistoryFlight(before: before) {
+        var preview = game
+        _ = preview.redo()
+        playHistoryFlight(before: before, preview: preview) {
             _ = game.redo()
         }
         if let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
@@ -1503,7 +1513,7 @@ final class AppModel {
                 if played, let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
                     startStockDeal(draw)
                 }
-            } else if profile.cardMotion == .overlap {
+            } else if usesDryOverlap(before: before, after: probe) {
                 played = playOverlapFlight(before: before) {
                     game.apply(move)
                 }
@@ -1656,9 +1666,10 @@ final class AppModel {
         clearStockDeal()
     }
 
-    /// Dry overlap flies a card by offset, so the moving card stays solid. Fade keeps the layout flight.
-    private func playHistoryFlight(before: TableGeometry, mutate: () -> Void) {
-        if profile.cardMotion == .overlap {
+    /// Dry overlap flies a card by offset, so the moving card stays solid. Fade keeps the layout flight,
+    /// except when the move covers a card already on the pile. That pile stays solid until the flight ends.
+    private func playHistoryFlight(before: TableGeometry, preview: PlayableGame, mutate: () -> Void) {
+        if usesDryOverlap(before: before, after: preview) {
             _ = playOverlapFlight(before: before) {
                 mutate()
                 return true
@@ -1669,6 +1680,13 @@ final class AppModel {
                 absorbOverlap(before: before.cards)
             }
         }
+    }
+
+    /// Dry overlap is the motion setting, or a fade that is landing on a pile which already has a card.
+    private func usesDryOverlap(before: TableGeometry, after game: PlayableGame) -> Bool {
+        if profile.cardMotion == .overlap { return true }
+        let after = TableGeometry.fitted(game: game, area: tableArea, basisHeight: layoutAnchor.basisHeight)
+        return CardMotionBoard.covers(previous: before.cards, current: after.cards)
     }
 
     /// Places the moved cards back at their old rects, then eases those offsets to zero.
@@ -1825,7 +1843,7 @@ final class AppModel {
         stockDealCover = nil
     }
 
-    /// Drops a card that is in the air. A dry-overlap linger stays, so undo can keep the covered card.
+    /// Drops a card that is in the air. A covered-card linger stays, so undo can keep the card underneath.
     private func clearFlight() {
         settleGeneration += 1
         raiseTask?.cancel()
@@ -1960,7 +1978,7 @@ final class AppModel {
         suitGather = []
     }
 
-    /// Keeps a card that a dry overlap is about to cover. The assignment shares the move's transaction,
+    /// Keeps a card that the next card is about to cover. The assignment shares the move's transaction,
     /// so the table does not draw a frame where that card is already gone.
     private func absorbOverlap(before cards: [CardFrame], now: Date = Date()) {
         let next = CardMotionBoard.update(

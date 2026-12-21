@@ -98,14 +98,15 @@ import PySolEngine
 
     let button = try #require(findSidebarButton(in: window))
     #expect(TableColumnSpan.sidebarIsHidden(in: window) == false)
-    button.performClick(nil)
+    // A real mouse click. `performClick` leaves this helper unable to run the next window test.
+    clickSidebarButton(button, in: window)
     try await waitForSidebar(window, hidden: true)
     try await waitForModelSidebar(model, hidden: true)
     #expect(model.sidebarIsHidden)
     #expect(TableColumnSpan.sidebarIsHidden(in: window) == true)
 
     let again = try #require(findSidebarButton(in: window))
-    again.performClick(nil)
+    clickSidebarButton(again, in: window)
     try await waitForSidebar(window, hidden: false)
     try await waitForModelSidebar(model, hidden: false)
     #expect(model.sidebarIsHidden == false)
@@ -152,6 +153,26 @@ private func plantedRussianAce() throws -> PlayableGame {
     game.state.won = false
     game.state.moveCount = 0
     return game
+}
+
+@MainActor
+private func clickSidebarButton(_ button: NSButton, in window: NSWindow) {
+    let local = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+    let location = button.convert(local, to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        guard let event = NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: type == .leftMouseDown ? 1 : 0
+        ) else { continue }
+        window.sendEvent(event)
+    }
 }
 
 @MainActor

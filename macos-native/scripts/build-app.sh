@@ -161,6 +161,38 @@ if [[ "$sound_count" -lt 8 ]]; then
     exit 1
 fi
 
+# Original PySolFC samples. Classic uses them for every card event. Both sound sets
+# use gamewon.wav for a win. The downloaded app cannot see the repository tree.
+original_src="$root/../data/sound"
+original_dst="$app/Contents/Resources/data/sound"
+if [[ ! -d "$original_src" ]]; then
+    echo "Missing original PySolFC sounds at $original_src" >&2
+    exit 1
+fi
+if [[ ! -f "$original_src/gamewon.wav" ]]; then
+    echo "Original sounds are missing gamewon.wav" >&2
+    exit 1
+fi
+rm -rf "$original_dst"
+mkdir -p "$original_dst"
+# Top-level WAV files are the bank the app loads. The extra folder is unused.
+find "$original_src" -maxdepth 1 -type f -name '*.wav' -exec cp {} "$original_dst/" \;
+original_count="$(find "$original_dst" -type f -name '*.wav' | wc -l | tr -d ' ')"
+if [[ "$original_count" -lt 8 ]]; then
+    echo "Original sounds should contain the Classic card WAV files, found ${original_count}." >&2
+    exit 1
+fi
+if [[ ! -f "$original_dst/gamewon.wav" ]]; then
+    echo "The packaged app is missing gamewon.wav" >&2
+    exit 1
+fi
+for classic in move.wav drop.wav deal01.wav dealwaste.wav turnwaste.wav undo.wav redo.wav droppair.wav; do
+    if [[ ! -f "$original_dst/$classic" ]]; then
+        echo "Classic sounds are missing $classic" >&2
+        exit 1
+    fi
+done
+
 # Ad-hoc signature so Finder can launch the local bundle.
 codesign --force --sign - --identifier org.pysolfc.native "$app"
 
