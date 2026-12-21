@@ -2,20 +2,11 @@ import Foundation
 
 /// Which games may run the solver on their own while the player moves.
 ///
-/// The set is the result of measuring `WinnabilitySolver` on this Mac, not a
-/// list chosen before those times existed. A game is included only when both
-/// sampled deals (1 and 2) returned a determined verdict inside `automaticBudget`.
-/// The manual check stays available either way.
-///
-/// Measured again on 20 Dec 2026, release build, after the search stopped
-/// copying a whole game at every position. russian-solitaire still settles
-/// both deals inside the automatic budget (unwinnable, 616 and 654 nodes,
-/// about 0.002s). Deals 27 and 38 of that game are wins, so those two losses
-/// are not a collapsed search. Klondike, FreeCell, Spider (1, 2, and 4 suits),
-/// Yukon, TriPeaks, Pyramid, and Golf each hit the 40_000 node cap on at least
-/// one of deals 1 and 2 while still inside 0.35s. Yukon deal 2 and TriPeaks
-/// deal 2 are winnable, but the other sample of each game is not settled.
-/// A faster search that still stops on the node cap does not join the set.
+/// Automatic mode is offered for the favorite games. The short budget bounds
+/// each check, so a game that often returns undetermined can still be included.
+/// A later position is checked again, including after an earlier
+/// "Could not determine". The manual check stays available either way, with
+/// the longer budget. Automatic mode stays off until the player turns it on.
 public enum AutomaticSolverPolicy {
     /// Short enough that a check between moves does not sit on the machine.
     public static let automaticBudget = SolverBudget(maxNodes: 40_000, maxSeconds: 0.35, maxTableEntries: 40_000)
@@ -37,8 +28,8 @@ public enum AutomaticSolverPolicy {
         "golf"
     ]
 
-    /// russian-solitaire is the only measured game that settled both sample deals in time.
-    public static let availableGameIDs: Set<String> = ["russian-solitaire"]
+    /// Automatic mode is available for every favorite. The budget bounds a slow game.
+    public static let availableGameIDs: Set<String> = Set(measuredGameIDs)
 
     public static func isAvailable(gameID: String) -> Bool {
         availableGameIDs.contains(gameID)

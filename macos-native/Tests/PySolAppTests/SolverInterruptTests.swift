@@ -62,17 +62,51 @@ import PySolEngine
 }
 
 @MainActor
-@Test func automaticSwitchStaysOffWhenTheGameWasNotMeasuredAsFast() throws {
+@Test func automaticSwitchStaysOffWhenTheGameIsNotAFavorite() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PySolNative-solver-auto-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
-    model.selectGame("klondike")
-    if !AutomaticSolverPolicy.isAvailable(gameID: "klondike") {
-        #expect(model.automaticSolverAvailable == false)
-        model.setAutomaticSolver(true)
-        #expect(model.profile.automaticSolver == false)
-        #expect(model.solverRunning == false)
-    }
+    model.selectGame("forty-thieves")
+    #expect(model.automaticSolverAvailable == false)
+    model.setAutomaticSolver(true)
+    #expect(model.profile.automaticSolver == false)
+    #expect(model.solverRunning == false)
     model.stopSolver()
+}
+
+@MainActor
+@Test func automaticModeRechecksKlondikeAfterAMoveAndCanBeTurnedOff() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solver-klondike-auto-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.selectGame("klondike")
+    #expect(model.automaticSolverAvailable)
+    #expect(model.profile.automaticSolver == false)
+    model.setAutomaticSolver(true)
+    #expect(model.profile.automaticSolver)
+    #expect(model.solverRunning)
+    try await waitUntilSolverSettles(model)
+    #expect(model.solverVerdict != nil)
+
+    model.dealStock()
+    #expect(model.solverRunning)
+    try await waitUntilSolverSettles(model)
+    #expect(model.solverVerdict != nil)
+
+    model.setAutomaticSolver(false)
+    #expect(model.profile.automaticSolver == false)
+    model.dealStock()
+    #expect(model.solverRunning == false)
+    model.stopSolver()
+}
+
+@MainActor
+private func waitUntilSolverSettles(_ model: AppModel) async throws {
+    for _ in 0..<80 {
+        if !model.solverRunning { return }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    Issue.record("automatic solver did not finish")
 }

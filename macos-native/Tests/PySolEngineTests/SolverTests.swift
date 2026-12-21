@@ -151,11 +151,11 @@ import Testing
     }
 }
 
-@Test func automaticModeFollowsTheMeasuredDeals() {
-    #expect(AutomaticSolverPolicy.isAvailable(gameID: "russian-solitaire"))
-    for id in AutomaticSolverPolicy.measuredGameIDs where id != "russian-solitaire" {
-        #expect(!AutomaticSolverPolicy.isAvailable(gameID: id))
+@Test func automaticModeIsAvailableForTheFavoriteGames() {
+    for id in AutomaticSolverPolicy.measuredGameIDs {
+        #expect(AutomaticSolverPolicy.isAvailable(gameID: id), "\(id) should offer automatic mode")
     }
+    #expect(!AutomaticSolverPolicy.isAvailable(gameID: "forty-thieves"))
 }
 
 @Test func sampledDealsKeepTheProvedVerdicts() throws {

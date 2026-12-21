@@ -62,10 +62,28 @@ The solver does not keep a second copy of the rules. It searches one game value 
 
 `everyRegisteredGameAnswersTheSolver` deals every game in `GameCatalog` and checks that contract.
 
+Automatic mode is available for the favorite games: Klondike, FreeCell, Spider (1, 2, and 4 suits), Yukon, Russian Solitaire, TriPeaks, Pyramid, and Golf. It stays off until you turn it on. Each automatic check uses a short budget (40,000 nodes, 0.35 seconds, 40,000 table entries) and runs again after every move, undo, redo, and new deal. A check that could not determine the previous position still runs on the next one. The **Check this deal** button keeps the longer manual budget.
+
+## Solvable deals
+
+For those same favorites, the app can start a deal the solver has already proved winnable. The deal numbers are this port's own numbering, from `SeededRNG`, not the Python project's Klondike seed list.
+
+`SolvableDealTool` walks deal numbers, runs `WinnabilitySolver` on each fresh deal, and records only deals it proves winnable. Undetermined and unwinnable deals are left out. The tool appends as it finds deals, resumes from the next unchecked number, and stops after a time limit or a target count:
+
+```sh
+swift run -c release --disable-sandbox SolvableDealTool --game yukon --output Resources/SolvableDeals/yukon.json --seconds 240
+```
+
+The starter lists ship in `Resources/SolvableDeals` and are copied into the app. In the app, **New Solvable Deal** starts one of those deals when the current game has at least one. Ordinary **New Deal** and typing a deal number stay as they are. When the current deal is on the list, the solver panel says the deal started solvable, and the verdict then says whether the position on the table can still be won.
+
+The solver panel can also search for more solvable deals of the current game for a chosen number of minutes, and stop early. Deals it proves are stored in the app's own data folder, under Application Support / PySolNative / solvable-deals, and are used together with the bundled list. Nothing is uploaded. The search runs in the background and keeps what it already found if you stop it or quit.
+
 ## Layout
 
 - `Sources/PySolEngine` — rules, deals, undo, hints, and saves
 - `Sources/PySolApp` — the SwiftUI browser and table
+- `Sources/SolvableDealTool` — the command-line search for deals the solver proves winnable
+- `Resources/SolvableDeals` — bundled lists of those deal numbers
 - `Tests/PySolEngineTests` — engine tests
 - `scripts/build-app.sh` — the `.app` packager
 - `PROGRESS.md` — milestone notes

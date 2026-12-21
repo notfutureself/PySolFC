@@ -151,7 +151,7 @@ enum CardMotionBoard {
 @MainActor
 @Observable
 final class AppModel {
-    private let store: GameStore
+    let store: GameStore
     private var clock: Task<Void, Never>?
     private var clickTask: Task<Void, Never>?
     private var pendingHit: TableHit?
@@ -217,6 +217,18 @@ final class AppModel {
     var solverRunning = false
     /// Off until the player turns it on. Available only while a stored solution still matches this position.
     var solverAsHint = false
+    /// Bundled lists shipped with the app, keyed by game id.
+    var bundledSolvableDeals: [String: SolvableDealList] = [:]
+    /// Deals this Mac proved after install. Kept in the app's own data folder.
+    var localSolvableDeals: [String: SolvableDealList] = [:]
+    var solvableSearchMinutes = 5
+    var solvableSearchRunning = false
+    var solvableSearchStopped = false
+    var solvableSearchDeal = 1
+    var solvableSearchFound = 0
+    var solvableSearchGameID = ""
+    @ObservationIgnored var solvableSearchControl: SolverControl?
+    @ObservationIgnored var solvableSearchTask: Task<Void, Never>?
     /// Route kept for the clicked hint. Survives a later search that starts after a move on that route.
     var hintRoute: [MoveAction] = []
     var hintRouteIndex = 0
@@ -324,6 +336,7 @@ final class AppModel {
         }
         reloadMoves()
         noteLayoutAnchor()
+        loadSolvableDeals()
         startClock()
         scheduleAutomaticSolver()
     }

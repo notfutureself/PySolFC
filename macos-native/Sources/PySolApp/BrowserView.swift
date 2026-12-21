@@ -243,6 +243,11 @@ private struct CurrentGamePage: View {
                 TextCommand(title: model.text("toolbar.newDeal"), marker: "sidebar.newDeal") {
                     model.newDeal()
                 }
+                if model.solvableDealsAvailable {
+                    TextCommand(title: model.text("solvable.newDeal"), marker: "sidebar.solvableDeal") {
+                        model.newSolvableDeal()
+                    }
+                }
                 TextCommand(title: model.text("toolbar.restartDeal"), marker: "sidebar.restart") {
                     model.restartDeal()
                 }
@@ -355,6 +360,14 @@ private struct SolverPane: View {
                         model.startManualSolver()
                     }
                 }
+                if let started = model.solvableStartedText() {
+                    Text(started)
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(FrameMarker(name: "sidebar.solver.startedSolvable"))
+                        .accessibilityIdentifier("sidebar.solver.startedSolvable")
+                }
                 if let verdict = model.solverVerdictText() {
                     Text(verdict)
                         .font(.headline)
@@ -387,10 +400,56 @@ private struct SolverPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .background(FrameMarker(name: "sidebar.solver.unavailable"))
                 }
+                if SolvableDealGames.includes(model.game.metadata.id) {
+                    solvableSearchControls
+                }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var solvableSearchControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.text("solvable.search"))
+                .font(.headline)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .background(FrameMarker(name: "sidebar.solvable.search"))
+            Text(StringCatalog.format("solvable.count", model.catalogLanguage, model.mergedSolvableDeals.count))
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            HStack(spacing: 6) {
+                Text(model.text("solvable.minutes"))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                Stepper(value: $model.solvableSearchMinutes, in: 1...30) {
+                    Text("\(model.solvableSearchMinutes)")
+                        .monospacedDigit()
+                        .frame(minWidth: 20, alignment: .trailing)
+                }
+                .disabled(model.solvableSearchRunning)
+                .background(FrameMarker(name: "sidebar.solvable.minutes"))
+            }
+            if model.solvableSearchRunning {
+                TextCommand(title: model.text("solvable.stop"), marker: "sidebar.solvable.stop") {
+                    model.stopSolvableSearch()
+                }
+            } else {
+                TextCommand(title: model.text("solvable.start"), marker: "sidebar.solvable.start") {
+                    model.startSolvableSearch()
+                }
+            }
+            if let status = model.solvableSearchStatusText() {
+                Text(status)
+                    .font(.callout)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(FrameMarker(name: "sidebar.solvable.status"))
+            }
+            Text(model.text("solvable.local"))
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

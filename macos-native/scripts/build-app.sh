@@ -120,6 +120,15 @@ if [[ -x "$assetutil" ]]; then
     fi
 fi
 
+solvable_src="$root/Resources/SolvableDeals"
+solvable_dst="$app/Contents/Resources/SolvableDeals"
+if [[ ! -d "$solvable_src" ]]; then
+    echo "Missing solvable-deal lists at $solvable_src" >&2
+    exit 1
+fi
+rm -rf "$solvable_dst"
+cp -R "$solvable_src" "$solvable_dst"
+
 classic_src="$root/Resources/ClassicDeck"
 classic_dst="$app/Contents/Resources/ClassicDeck"
 if [[ ! -d "$classic_src" ]]; then

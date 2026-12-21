@@ -9,7 +9,8 @@ let package = Package(
     ],
     products: [
         .library(name: "PySolEngine", targets: ["PySolEngine"]),
-        .executable(name: "PySolApp", targets: ["PySolApp"])
+        .executable(name: "PySolApp", targets: ["PySolApp"]),
+        .executable(name: "SolvableDealTool", targets: ["SolvableDealTool"])
     ],
     targets: [
         .target(
@@ -23,6 +24,14 @@ let package = Package(
             name: "PySolApp",
             dependencies: ["PySolEngine"],
             path: "Sources/PySolApp",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "SolvableDealTool",
+            dependencies: ["PySolEngine"],
+            path: "Sources/SolvableDealTool",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
