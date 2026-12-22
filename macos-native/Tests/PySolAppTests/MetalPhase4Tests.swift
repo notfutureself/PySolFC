@@ -347,11 +347,15 @@ import Testing
         #expect(departures.count == 7)
         let order = (0..<7).compactMap { departures[$0] }
         #expect(order == order.sorted(by: <))
-        // Stagger between consecutive cards: about 25-45 ms (3-6 frames at 120 Hz).
+        // Sequential card-by-card pacing with distance-proportional flight time:
+        // farther columns take strictly longer than closer columns.
+        var gaps: [Double] = []
         for i in 1..<order.count {
             let gap = Double(order[i] - order[i - 1]) / 120.0
-            #expect(gap >= 0.02 && gap <= 0.05)
+            #expect(gap >= 0.05 && gap <= 0.20)
+            gaps.append(gap)
         }
+        #expect(gaps.last! > gaps.first!)
         #expect(maxLift > 0.6)
         #expect(maxBow > 3)
         #expect(engine.hasActiveMotion == false)
@@ -907,34 +911,57 @@ import Testing
         let pixelH = Int(area.height * 2)
         let u = FeltUniforms.make(theme: .classicGreen, tile: nil, tileTexture: nil, scale: .tile, viewportPoints: area, pixelsPerPoint: 2)
 
+        let stage1Ordered = dealScene.dealPlan.filter { $0.value.stage == 1 }.sorted { $0.value.order < $1.value.order }.map(\.key)
+        // Pick the Stage 2 face-up card destined for column 6 (index 5) so it flies right across columns 1..5.
+        let col6FaceUpID = stage1Ordered[5]
+        let targetByID = Dictionary(uniqueKeysWithValues: dealScene.cards.filter { $0.cardID != CardInstance.noCardID }.map { ($0.cardID, $0.center) })
+        let col6Target = try #require(targetByID[col6FaceUpID])
+
         t += 1.0 / 120
         var shot = engine.step(scene: dealScene, at: t)
         var stage1Shot: [CardInstance] = []
         var stage2Shot: [CardInstance] = []
-        // Step at 120 Hz: frame 36 = 0.30 s (mid Stage 1), frame 96 = 0.80 s (mid Stage 2).
-        for f in 1...110 {
+        var frame = 0
+        while frame < 500 {
             t += 1.0 / 120
             shot = engine.step(scene: dealScene, at: t)
-            if f == 36 { stage1Shot = shot }
-            if f == 104 { stage2Shot = shot }
+            frame += 1
+            let movingNow = shot.filter { ($0.flags & CardInstance.flagMoving) != 0 }
+            // Sequential card-by-card invariant: at most 1 card is ever in flight at a time.
+            #expect(movingNow.count <= 1)
+            if stage1Shot.isEmpty, frame == 145, movingNow.count == 1, stage0IDs.contains(movingNow[0].cardID) {
+                stage1Shot = shot
+            }
+            if stage2Shot.isEmpty, let c = movingNow.first, c.cardID == col6FaceUpID {
+                let prog = simd_distance(c.center, origin) / max(1, simd_distance(col6Target, origin))
+                if prog >= 0.55 && prog <= 0.85 {
+                    stage2Shot = shot
+                }
+            }
+            if !engine.hasActiveMotion { break }
         }
+        let totalSeconds = Double(frame) / 120.0
+        #expect(totalSeconds >= 2.0 && totalSeconds <= 3.3)
 
-        // Verify Stage 1 snapshot: face-down cards flying, ZERO face-up cards in mid-air or showing face on stock.
+        // Verify Stage 1 snapshot: exactly 1 face-down card flying, ZERO face-up cards in mid-air or showing face.
         let stage1FlyingFaceDown = stage1Shot.filter { stage0IDs.contains($0.cardID) && ($0.flags & CardInstance.flagMoving) != 0 }
         let stage1FlyingFaceUp = stage1Shot.filter { stage1IDs.contains($0.cardID) && ($0.flags & CardInstance.flagMoving) != 0 }
         let stage1FaceUpShowingFace = stage1Shot.filter { stage1IDs.contains($0.cardID) && cos($0.flipAngle) > 0 }
-        #expect(!stage1FlyingFaceDown.isEmpty)
+        #expect(stage1FlyingFaceDown.count == 1)
         #expect(stage1FlyingFaceUp.isEmpty)
         #expect(stage1FaceUpShowingFace.isEmpty)
 
-        // Verify Stage 2 snapshot: face-up cards actively flying/flipping while face-down tableau base has landed.
+        // Verify Stage 2 snapshot: exactly 1 face-up card flying/flipping strictly ABOVE all 21 landed face-down cards.
         let stage2FlyingFaceUp = stage2Shot.filter { stage1IDs.contains($0.cardID) && ($0.flags & CardInstance.flagMoving) != 0 }
-        let targetByID = Dictionary(uniqueKeysWithValues: dealScene.cards.filter { $0.cardID != CardInstance.noCardID }.map { ($0.cardID, $0.center) })
         let stage2LandedFaceDown = stage2Shot.filter {
-            stage0IDs.contains($0.cardID) && simd_distance($0.center, targetByID[$0.cardID] ?? .zero) < 2.0
+            stage0IDs.contains($0.cardID) && ($0.flags & CardInstance.flagMoving) == 0 && simd_distance($0.center, targetByID[$0.cardID] ?? .zero) < 0.5
         }
-        #expect(!stage2FlyingFaceUp.isEmpty)
+        #expect(stage2FlyingFaceUp.count == 1)
         #expect(stage2LandedFaceDown.count == 21)
+        let flyingIdx = try #require(stage2Shot.firstIndex { $0.cardID == col6FaceUpID })
+        for (idx, c) in stage2Shot.enumerated() where stage0IDs.contains(c.cardID) {
+            #expect(flyingIdx > idx)
+        }
 
         let bytes1 = try #require(renderer.renderOffscreen(
             uniforms: u, tile: nil, slots: dealScene.slots, slotGlyphs: dealScene.slotGlyphs,
@@ -1016,37 +1043,80 @@ import Testing
         let stage0IDs = Set(dealScene.dealPlan.filter { $0.value.stage == 0 }.map(\.key))
         let stage1IDs = Set(dealScene.dealPlan.filter { $0.value.stage == 1 }.map(\.key))
 
+        let stage0Ordered = dealScene.dealPlan.filter { $0.value.stage == 0 }.sorted { $0.value.order < $1.value.order }.map(\.key)
+        let stage1Ordered = dealScene.dealPlan.filter { $0.value.stage == 1 }.sorted { $0.value.order < $1.value.order }.map(\.key)
+        let origin = try #require(dealScene.dealOrigin)
+
         t += 1.0 / 120
         var shot = engine.step(scene: dealScene, at: t)
         var stage1PeelShot: [CardInstance] = []
         var stage2PeelShot: [CardInstance] = []
-
-        // Step through both stages:
-        // Frame 9 (~0.075s): first 3-4 Stage 1 face-down cards peeling right off the stock.
-        // Frame 82 (~0.683s): first 2-3 Stage 2 face-up cards peeling right off the stock.
-        for f in 1...110 {
+        var departFrame: [Int32: Int] = [:]
+        var landFrame: [Int32: Int] = [:]
+        var prevMoving: Set<Int32> = []
+        var f = 0
+        while f < 500 {
             t += 1.0 / 120
             shot = engine.step(scene: dealScene, at: t)
+            f += 1
             let stockIdx = try #require(shot.firstIndex { $0.cardID == stockTopID })
             #expect((shot[stockIdx].flags & CardInstance.flagMoving) == 0)
-            // Every in-flight deal card must emit strictly AFTER the stationary stock top card.
-            for (idx, c) in shot.enumerated() where (c.flags & CardInstance.flagMoving) != 0 {
+            let movingNow = shot.enumerated().filter { ($0.element.flags & CardInstance.flagMoving) != 0 }
+            // At most 1 deal card is in flight at any frame, and it emits strictly AFTER the stock & every landed card.
+            #expect(movingNow.count <= 1)
+            for (idx, c) in movingNow {
                 #expect(idx > stockIdx)
+                for (sIdx, sc) in shot.enumerated() where (sc.flags & CardInstance.flagMoving) == 0 {
+                    #expect(idx > sIdx)
+                }
+                if departFrame[c.cardID] == nil { departFrame[c.cardID] = f }
             }
-            if f == 9 { stage1PeelShot = shot }
-            if f == 82 { stage2PeelShot = shot }
+            let currentMovingIDs = Set(movingNow.map(\.element.cardID))
+            for finishedID in prevMoving.subtracting(currentMovingIDs) where landFrame[finishedID] == nil {
+                landFrame[finishedID] = f
+            }
+            prevMoving = currentMovingIDs
+
+            if stage1PeelShot.isEmpty, let c = movingNow.first?.element, c.cardID == stage0Ordered[0], simd_distance(c.center, origin) > 25 {
+                stage1PeelShot = shot
+            }
+            if stage2PeelShot.isEmpty, let c = movingNow.first?.element, c.cardID == stage1Ordered[1], simd_distance(c.center, origin) > 20 {
+                stage2PeelShot = shot
+            }
+            if !engine.hasActiveMotion { break }
         }
 
-        // Verify peel order among Stage 1 flying cards: card 0 (earliest launcher) draws AFTER card 1 & card 2.
-        let stage0Ordered = dealScene.dealPlan.filter { $0.value.stage == 0 }.sorted { $0.value.order < $1.value.order }.map(\.key)
-        let idx0 = try #require(stage1PeelShot.firstIndex { $0.cardID == stage0Ordered[0] })
-        let idx1 = try #require(stage1PeelShot.firstIndex { $0.cardID == stage0Ordered[1] })
-        let idx2 = try #require(stage1PeelShot.firstIndex { $0.cardID == stage0Ordered[2] })
-        #expect(idx0 > idx1 && idx1 > idx2)
+        // Verify strict sequential non-overlapping launches across all 28 cards: card i+1 departs >= card i landing.
+        let fullOrder = stage0Ordered + stage1Ordered
+        for i in 1..<fullOrder.count {
+            let prevLand = try #require(landFrame[fullOrder[i - 1]])
+            let nextDepart = try #require(departFrame[fullOrder[i]])
+            #expect(nextDepart >= prevLand - 1)
+        }
+        // Verify distance-proportional flight time: farthest Stage 0 card (col 6) takes longer than closest (col 1).
+        let nearDur = try #require(landFrame[stage0Ordered[0]]) - (try #require(departFrame[stage0Ordered[0]]))
+        let farDur = try #require(landFrame[stage0Ordered[5]]) - (try #require(departFrame[stage0Ordered[5]]))
+        #expect(farDur > nearDur)
 
-        // Verify Stage 2 peel frame has face-up cards peeling off the top of the stock.
+        // Verify Spider (54 cards) stays capped smoothly <= 3.6 seconds.
+        model.selectGame("spider")
+        let spiderScene = TableCanvas.buildMetalScene(model: model, area: area)
+        let spiderEngine = CardMotionEngine()
+        spiderEngine.setReduceMotionForTesting(false)
+        var st: CFTimeInterval = 0
+        spiderEngine.step(scene: scene([], serial: model.dealSerial - 1), at: st)
+        var sf = 0
+        while sf < 500 {
+            st += 1.0 / 120
+            _ = spiderEngine.step(scene: spiderScene, at: st)
+            sf += 1
+            if !spiderEngine.hasActiveMotion { break }
+        }
+        #expect(Double(sf) / 120.0 <= 3.6)
+
+        // Verify Stage 2 peel frame has exactly 1 face-up card peeling off the top of the stock.
         let stage2Peeling = stage2PeelShot.filter { stage1IDs.contains($0.cardID) && ($0.flags & CardInstance.flagMoving) != 0 }
-        #expect(!stage2Peeling.isEmpty)
+        #expect(stage2Peeling.count == 1)
         _ = stage0IDs
 
         let pixelW = Int(area.width * 2)

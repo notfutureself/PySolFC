@@ -118,6 +118,7 @@ enum CardMotionTuning {
 struct FlightArc: Equatable, Sendable {
     var delay: Float
     var elapsed: Float = 0
+    var duration: Float = CardMotionTuning.arcDuration
     var origin: SIMD2<Float>
     /// Unit vector perpendicular to the flight direction, signed for the bow side.
     var perpendicular: SIMD2<Float>
@@ -125,6 +126,9 @@ struct FlightArc: Equatable, Sendable {
     var started = false
     /// Initial-deal card: reports departure and landing sound cues.
     var reportsSound = false
+    /// Sequential initial-deal flight: driven directly by duration-eased trajectory so each
+    /// card lands cleanly before the next card peels off the stock.
+    var isDealFlight = false
 
     /// 0 at departure, 1 at landing. Driven by the distance left to the target (the spring's
     /// own progress), so the bow follows the flight and never runs on after the card arrives.
@@ -344,11 +348,11 @@ final class CardMotionEngine {
         // Stage 0: face-down cards first (row-by-row), crisp tight stagger.
         // Stage 1: face-up non-waste cards next (leave stock face-down and 3D-flip mid-flight).
         // Stage 2: waste / initial stock-turn card(s) last.
-        var dealSchedule: [Int32: (delay: Float, launchOrder: Int, stage: UInt8)] = [:]
+        var dealSchedule: [Int32: (delay: Float, duration: Float, launchOrder: Int, stage: UInt8)] = [:]
         if dealAnimationArmed, arcsAllowed, let origin = scene.dealOrigin {
-            var stage0: [(id: Int32, order: Int)] = []
-            var stage1: [(id: Int32, order: Int)] = []
-            var stage2: [(id: Int32, order: Int)] = []
+            var stage0: [(id: Int32, order: Int, center: SIMD2<Float>)] = []
+            var stage1: [(id: Int32, order: Int, center: SIMD2<Float>)] = []
+            var stage2: [(id: Int32, order: Int, center: SIMD2<Float>)] = []
             var seenDeal = Set<Int32>()
             let useExplicitPlan = !scene.dealPlan.isEmpty
             for (idx, card) in scene.cards.enumerated() {
@@ -359,16 +363,16 @@ final class CardMotionEngine {
                 if useExplicitPlan {
                     guard let plan = scene.dealPlan[id] else { continue }
                     switch plan.stage {
-                    case 0: stage0.append((id, plan.order))
-                    case 1: stage1.append((id, plan.order))
-                    default: stage2.append((id, plan.order))
+                    case 0: stage0.append((id, plan.order, card.center))
+                    case 1: stage1.append((id, plan.order, card.center))
+                    default: stage2.append((id, plan.order, card.center))
                     }
                 } else {
                     guard simd_distance(card.center, origin) >= 1.0 else { continue }
                     if Self.isFaceDown(card) {
-                        stage0.append((id, idx))
+                        stage0.append((id, idx, card.center))
                     } else {
-                        stage1.append((id, idx))
+                        stage1.append((id, idx, card.center))
                     }
                 }
             }
@@ -376,28 +380,56 @@ final class CardMotionEngine {
             stage1.sort { $0.order < $1.order }
             stage2.sort { $0.order < $1.order }
 
-            let step0: Float = stage0.count > 1 ? min(0.022, 0.55 / Float(stage0.count - 1)) : 0
-            let step1: Float = stage1.count > 1 ? min(0.032, 0.35 / Float(stage1.count - 1)) : 0
-            let step2: Float = stage2.count > 1 ? min(0.040, 0.16 / Float(stage2.count - 1)) : 0
+            // Sequential card-by-card pacing with distance-proportional flight time:
+            // each next card leaves the stock only after the previous card has landed.
+            let refSpan = max(scene.canvasSize.x, 700)
+            func rawDuration(to target: SIMD2<Float>, flipsFaceUp: Bool) -> Float {
+                let dist = simd_distance(origin, target)
+                let u = min(1, max(0, dist / refSpan))
+                if flipsFaceUp {
+                    return max(0.088, 0.062 + 0.078 * u)
+                }
+                return 0.054 + 0.076 * u
+            }
+            let raw0 = stage0.map { ($0.id, rawDuration(to: $0.center, flipsFaceUp: false)) }
+            let raw1 = stage1.map { ($0.id, rawDuration(to: $0.center, flipsFaceUp: true)) }
+            let raw2 = stage2.map { ($0.id, rawDuration(to: $0.center, flipsFaceUp: true)) }
+            let beat01: Float = (!raw0.isEmpty && !raw1.isEmpty) ? 0.09 : 0
+            let beat12: Float = ((!raw0.isEmpty || !raw1.isEmpty) && !raw2.isEmpty) ? 0.09 : 0
+            let rawTotal = raw0.reduce(0) { $0 + $1.1 }
+                + beat01
+                + raw1.reduce(0) { $0 + $1.1 }
+                + beat12
+                + raw2.reduce(0) { $0 + $1.1 }
+            // Keep large deals (e.g. Spider 54 cards) snappy by scaling uniformly under 3.4 s.
+            let maxDealTotal: Float = 3.40
+            let timeScale: Float = rawTotal > maxDealTotal ? (maxDealTotal / rawTotal) : 1.0
+
             var cursor: Float = 0
             var launchIdx = 0
-            if !stage0.isEmpty {
-                for (i, item) in stage0.enumerated() {
-                    dealSchedule[item.id] = (cursor + Float(i) * step0, launchIdx, 0)
+            if !raw0.isEmpty {
+                for (id, raw) in raw0 {
+                    let dur = raw * timeScale
+                    dealSchedule[id] = (cursor, dur, launchIdx, 0)
+                    cursor += dur
                     launchIdx += 1
                 }
-                cursor += Float(stage0.count - 1) * step0 + 0.18
+                cursor += beat01 * timeScale
             }
-            if !stage1.isEmpty {
-                for (i, item) in stage1.enumerated() {
-                    dealSchedule[item.id] = (cursor + Float(i) * step1, launchIdx, 1)
+            if !raw1.isEmpty {
+                for (id, raw) in raw1 {
+                    let dur = raw * timeScale
+                    dealSchedule[id] = (cursor, dur, launchIdx, 1)
+                    cursor += dur
                     launchIdx += 1
                 }
-                cursor += Float(stage1.count - 1) * step1 + 0.16
+                cursor += beat12 * timeScale
             }
-            if !stage2.isEmpty {
-                for (i, item) in stage2.enumerated() {
-                    dealSchedule[item.id] = (cursor + Float(i) * step2, launchIdx, 2)
+            if !raw2.isEmpty {
+                for (id, raw) in raw2 {
+                    let dur = raw * timeScale
+                    dealSchedule[id] = (cursor, dur, launchIdx, 2)
+                    cursor += dur
                     launchIdx += 1
                 }
             }
@@ -516,9 +548,12 @@ final class CardMotionEngine {
                 v.elevation.snap(to: 0)
                 v.roll.snap(to: card.rotationZ)
                 let delay = scheduled.delay
-                v.arc = Self.makeArc(from: origin, to: card.center, delay: delay, side: 1)
-                v.arc?.started = false
-                v.arc?.reportsSound = true
+                var arc = Self.makeArc(from: origin, to: card.center, delay: delay, side: 1)
+                arc.duration = scheduled.duration
+                arc.started = false
+                arc.reportsSound = true
+                arc.isDealFlight = true
+                v.arc = arc
                 v.arcTravel = simd_distance(origin, card.center)
                 v.holdPosition = origin
                 if delay <= 0 {
@@ -526,9 +561,7 @@ final class CardMotionEngine {
                     v.arc?.started = true
                     v.elevation.snap(to: 0.2)
                     if v.dealFlipPending {
-                        v.flipFrom = .pi
-                        v.flipTo = 2 * .pi
-                        v.flipElapsed = 0
+                        v.flip = .pi
                         v.flipping = true
                         v.dealFlipPending = false
                     }
@@ -681,6 +714,39 @@ final class CardMotionEngine {
                         continue
                     }
                     stepDt = leftover
+                }
+                if arc.isDealFlight && arc.started {
+                    arc.elapsed += stepDt
+                    let p = min(1, arc.elapsed / max(0.001, arc.duration))
+                    let eased = 1 - pow(1 - p, 2.2)
+                    let pos = arc.origin + (v.target.center - arc.origin) * eased
+                    v.x.snap(to: pos.x)
+                    v.y.snap(to: pos.y)
+                    arc.progress = p
+                    if !v.faceDown {
+                        let flipT = p * p * (3 - 2 * p)
+                        v.flip = .pi + .pi * flipT
+                        v.flipping = p < 1
+                    }
+                    if p >= 1 {
+                        v.x.snap(to: v.target.center.x)
+                        v.y.snap(to: v.target.center.y)
+                        v.elevation.snap(to: v.target.elevation)
+                        v.roll.snap(to: v.target.rotationZ)
+                        v.tiltX.snap(to: 0)
+                        v.tiltY.snap(to: 0)
+                        v.flip = Self.restFlip(v.target)
+                        v.flipping = false
+                        v.dealLaunchOrder = -1
+                        v.arc = nil
+                        if arc.reportsSound { soundCues.append(.landing) }
+                    } else {
+                        let lift: Float = min(1, 0.35 + CardMotionTuning.arcLift * (4 * p * (1 - p)))
+                        v.elevation.snap(to: lift)
+                        v.arc = arc
+                    }
+                    visuals[id] = v
+                    continue
                 }
             }
             var tx = v.target.center.x
@@ -855,10 +921,12 @@ final class CardMotionEngine {
             out.center = SIMD2(v.x.value, v.y.value)
             out.elevation = max(card.elevation, min(1, v.elevation.value))
             if var arc = v.arc, !arc.isWaiting, arc.started {
-                let left = simd_distance(SIMD2(v.x.value, v.y.value), card.center)
-                arc.progress = v.arcTravel > 1 ? min(1, max(0, 1 - left / v.arcTravel)) : 1
+                if !arc.isDealFlight {
+                    let left = simd_distance(SIMD2(v.x.value, v.y.value), card.center)
+                    arc.progress = v.arcTravel > 1 ? min(1, max(0, 1 - left / v.arcTravel)) : 1
+                    out.elevation = min(1, out.elevation + CardMotionTuning.arcLift * arc.parabola)
+                }
                 out.center += arc.lateralOffset
-                out.elevation = min(1, out.elevation + CardMotionTuning.arcLift * arc.parabola)
             }
             out.rotationZ = v.roll.value
             out.tiltX = v.tiltX.value
@@ -868,9 +936,9 @@ final class CardMotionEngine {
             let isDealtCard = v.dealLaunchOrder >= 0
             let inMotion: Bool
             if isDealtCard {
-                // A dealt card that has visually landed (< 2 pt and finished flipping) drops into
-                // stationary so later rows arriving at the same column land cleanly on top of it.
-                inMotion = v.held || v.flipping || travel >= 2.0
+                // An active sequential deal card stays strictly in the moving layer above every
+                // stationary/landed card until its duration completes and it snaps to rest.
+                inMotion = v.held || v.flipping || (v.arc?.isDealFlight == true && v.arc?.started == true) || travel >= 0.05
             } else if dealActive && !v.held && !v.flipping && travel <= 0.05 {
                 // While a deal is active, stationary non-dealt cards (such as the stock top card)
                 // stay strictly in the stationary layer below every peeling/flying deal card.
