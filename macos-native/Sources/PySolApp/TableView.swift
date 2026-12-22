@@ -10,7 +10,7 @@ struct TableScreen: View {
         ZStack {
             // The title bar is transparent, so the felt continues under the traffic lights
             // and the sidebar button. There is no separate title-bar fill over the table.
-            FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+            MetalFeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
                 .ignoresSafeArea(edges: .top)
             // The same translucent material as the sidebar, across the top of the table under the
             // native toolbar title and subtitle, so both stay legible over the dark felt.

@@ -211,6 +211,46 @@ for classic in move.wav drop.wav deal01.wav dealwaste.wav turnwaste.wav undo.wav
     fi
 done
 
+# SwiftPM resource bundle (shader source for the runtime fallback). Bundle.module looks for it
+# in Contents/Resources of the app.
+resource_bundle="$bin_dir/PySolNative_PySolApp.bundle"
+if [[ -d "$resource_bundle" ]]; then
+    cp -R "$resource_bundle" "$app/Contents/Resources/"
+fi
+
+# Metal shaders. SwiftPM does not compile .metal files, so the table shaders are compiled
+# here into default.metallib, which MTLDevice.makeDefaultLibrary() loads from the app bundle.
+# The Metal compiler ships with Xcode; when the active developer directory is the Command
+# Line Tools, fall back to Xcode's.
+metal_env=()
+if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+    if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
+        metal_env=(env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer)
+    else
+        echo "The Metal compiler is not available. Install Xcode to build the shaders." >&2
+        exit 1
+    fi
+fi
+shader_src="$root/Sources/PySolApp/Shaders"
+shopt -s nullglob
+metal_files=("$shader_src"/*.metal)
+shopt -u nullglob
+if [[ "${#metal_files[@]}" -eq 0 ]]; then
+    echo "No Metal shaders found in $shader_src" >&2
+    exit 1
+fi
+air_files=()
+for shader in "${metal_files[@]}"; do
+    air="$work/$(basename "$shader" .metal).air"
+    "${metal_env[@]+"${metal_env[@]}"}" xcrun -sdk macosx metal -c -std=metal3.1 -O2 -mmacosx-version-min=27.0 "$shader" -o "$air"
+    air_files+=("$air")
+done
+"${metal_env[@]+"${metal_env[@]}"}" xcrun -sdk macosx metallib "${air_files[@]}" -o "$app/Contents/Resources/default.metallib"
+if [[ ! -s "$app/Contents/Resources/default.metallib" ]]; then
+    echo "default.metallib was not produced." >&2
+    exit 1
+fi
+
 # Ad-hoc signature so Finder can launch the local bundle.
 codesign --force --sign - --identifier org.pysolfc.native "$app"
 

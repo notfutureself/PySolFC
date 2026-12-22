@@ -24,6 +24,10 @@ let package = Package(
             name: "PySolApp",
             dependencies: ["PySolEngine"],
             path: "Sources/PySolApp",
+            // SwiftPM does not compile .metal files. The shader source ships as a resource so
+            // `swift run` / `swift test` can compile it at runtime; scripts/build-app.sh compiles
+            // it into default.metallib for the app bundle.
+            resources: [.copy("Shaders")],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
