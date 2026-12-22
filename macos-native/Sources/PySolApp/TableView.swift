@@ -383,125 +383,76 @@ struct TableCanvas: View {
             width: max(geometry.size.width, usable.width),
             height: max(geometry.size.height, usable.height)
         )
-        let useMetal = MetalTableSupport.isAvailable
-        if useMetal {
-            let scene = buildMetalScene(
-                geometry: geometry,
-                piles: piles,
-                held: held,
-                absent: absent,
-                home: home,
-                revealed: revealed,
-                lingering: lingering,
-                gathering: gathering,
-                dealing: dealing,
-                dealingIDs: dealingIDs,
-                metrics: metrics
-            )
-            let atlasSource = MetalTableBridge.AtlasSource(
-                cardsetID: model.profile.cardsetID,
-                cardset: model.activeCardset,
-                classicDeckURL: model.classicDeckURL,
-                art: model.art,
-                theme: model.theme
-            )
-            metalBridge.update(scene: scene, atlasSource: atlasSource, topSafeAreaInset: topSafeAreaInset)
-        }
+        let scene = buildMetalScene(
+            geometry: geometry,
+            piles: piles,
+            held: held,
+            absent: absent,
+            home: home,
+            revealed: revealed,
+            lingering: lingering,
+            gathering: gathering,
+            dealing: dealing,
+            dealingIDs: dealingIDs,
+            metrics: metrics
+        )
+        let atlasSource = MetalTableBridge.AtlasSource(
+            cardsetID: model.profile.cardsetID,
+            cardset: model.activeCardset,
+            classicDeckURL: model.classicDeckURL,
+            art: model.art,
+            theme: model.theme
+        )
+        metalBridge.update(scene: scene, atlasSource: atlasSource, topSafeAreaInset: topSafeAreaInset)
         return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
                 .frame(width: board.width, height: board.height)
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) {
-                    if useMetal {
-                        metalSlotSymbolView(slot, metrics: metrics)
-                    } else {
-                        slotView(slot, metrics: metrics)
-                    }
+                    metalSlotSymbolView(slot, metrics: metrics)
                 }
             }
-            if useMetal {
-                ForEach(lingering) { frame in
-                    if let card = coveredCard(frame) {
-                        metalCardMarker(card, frame: frame, metrics: metrics, role: .linger)
-                    }
+            ForEach(lingering) { frame in
+                if let card = coveredCard(frame) {
+                    metalCardMarker(card, frame: frame, metrics: metrics, role: .linger)
                 }
-                if let cover = model.stockDealCover,
-                   !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
-                   !revealedIDs.contains(cover.cardID),
-                   !lingering.contains(where: { $0.cardID == cover.cardID }),
-                   !dealingIDs.contains(cover.cardID),
-                   let card = coveredCard(cover) {
-                    metalCardMarker(card, frame: cover, metrics: metrics, role: .linger)
+            }
+            if let cover = model.stockDealCover,
+               !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+               !revealedIDs.contains(cover.cardID),
+               !lingering.contains(where: { $0.cardID == cover.cardID }),
+               !dealingIDs.contains(cover.cardID),
+               let card = coveredCard(cover) {
+                metalCardMarker(card, frame: cover, metrics: metrics, role: .linger)
+            }
+            ForEach(geometry.cards) { frame in
+                if !model.gatheringCardIDs.contains(frame.cardID),
+                   !dealingIDs.contains(frame.cardID),
+                   !held.contains(frame.cardID),
+                   let card = model.card(at: frame) {
+                    metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
                 }
-                ForEach(geometry.cards) { frame in
-                    if !model.gatheringCardIDs.contains(frame.cardID),
-                       !dealingIDs.contains(frame.cardID),
-                       !held.contains(frame.cardID),
-                       let card = model.card(at: frame) {
-                        metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
-                    }
-                }
-                ForEach(dealing) { item in
-                    Color.clear
-                        .frame(width: metrics.width, height: metrics.height)
-                        .background { FrameMarker(name: "card.deal.\(item.cardID)") }
-                        .position(x: item.rect.midX, y: item.rect.midY)
-                        .allowsHitTesting(false)
-                }
-                ForEach(revealed) { frame in
-                    if let card = model.card(at: frame) {
-                        metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
-                    }
-                }
-            } else {
-                ForEach(lingering) { frame in
-                    if let card = coveredCard(frame) {
-                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .linger)
-                    }
-                }
-                if let cover = model.stockDealCover,
-                   !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
-                   !revealedIDs.contains(cover.cardID),
-                   !lingering.contains(where: { $0.cardID == cover.cardID }),
-                   !dealingIDs.contains(cover.cardID),
-                   let card = coveredCard(cover) {
-                    placedCard(card, frame: cover, home: home, metrics: metrics, role: .linger)
-                }
-                ForEach(geometry.cards) { frame in
-                    if !model.gatheringCardIDs.contains(frame.cardID),
-                       !dealingIDs.contains(frame.cardID),
-                       let card = model.card(at: frame) {
-                        // While a card is held, this copy stays clear so the card under it shows.
-                        placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
-                    }
-                }
-                ForEach(gathering) { frame in
-                    if let card = model.card(id: frame.cardID) {
-                        placedCard(card, frame: frame, home: gathering, metrics: metrics, role: .gather)
-                    }
-                }
-                ForEach(dealing) { item in
-                    stockDealCard(item, metrics: metrics)
-                }
-                ForEach(revealed) { frame in
-                    if let card = model.card(at: frame) {
-                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .resting)
-                    }
-                }
-                ForEach(geometry.cards) { frame in
-                    if held.contains(frame.cardID), let card = model.card(at: frame) {
-                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .hand)
-                    }
+            }
+            ForEach(dealing) { item in
+                Color.clear
+                    .frame(width: metrics.width, height: metrics.height)
+                    .background { FrameMarker(name: "card.deal.\(item.cardID)") }
+                    .position(x: item.rect.midX, y: item.rect.midY)
+                    .allowsHitTesting(false)
+            }
+            ForEach(revealed) { frame in
+                if let card = model.card(at: frame) {
+                    metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
                 }
             }
             ForEach(geometry.slots) { slot in
                 if let badge = model.badge(for: slot) {
                     Text(badge)
                         .font(.system(size: max(9, 11 * metrics.scale), weight: .semibold))
-                        .foregroundStyle(useMetal ? Color.clear : Color.white)
+                        .foregroundStyle(Color.clear)
                         .padding(.horizontal, 5 * metrics.scale)
                         .padding(.vertical, 1 * metrics.scale)
-                        .background(useMetal ? Color.clear : Color.black.opacity(0.5), in: Capsule())
+                        .background(Color.clear, in: Capsule())
                         .position(x: slot.rect.midX, y: slot.rect.maxY + 8 * metrics.scale)
                         .allowsHitTesting(false)
                 }
@@ -643,7 +594,10 @@ struct TableCanvas: View {
         ) -> CardInstance {
             let lifted = role == .hand
             let offset = (role == .keeper || role == .linger) ? .zero : model.presentationOffset(for: frame)
-            let covered = isClassic && card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: homeFrames, metrics: metrics)
+            // Relaxed (Amplo) spacing already shows each covered card's own corner index,
+            // so the extra far-right suit mark is only drawn for Compact and Normal.
+            let covered = isClassic && model.profile.cardSpacing != .relaxed
+                && card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: homeFrames, metrics: metrics)
             let ring: Color? = {
                 if model.isSelected(pile: frame.pile, index: frame.index) { return TableHighlight.selectionColor }
                 if model.isDestination(pile: frame.pile, index: frame.index) { return TableHighlight.destinationColor }
@@ -984,21 +938,6 @@ struct TableCanvas: View {
         area.width > 40 && area.height > 40 ? area : model.tableArea
     }
 
-    /// Every card uses the same view stack so a deal can animate the view from the stock
-    /// to the waste. Clicks are read from the canvas view, not from a SwiftUI gesture.
-    @ViewBuilder
-    private func slotView(_ slot: SlotFrame, metrics: CardMetrics) -> some View {
-        EmptySlot(
-            symbol: model.placeholder(for: slot),
-            ring: slotRing(slot),
-            metrics: metrics
-        )
-        .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
-        .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
-        .animation(nil, value: metrics.scale)
-        .zIndex(slot.z)
-    }
-
     private enum CardRole {
         /// Sitting on the table, including a card revealed under the hand.
         case resting
@@ -1029,80 +968,6 @@ struct TableCanvas: View {
         return nil
     }
 
-    @ViewBuilder
-    private func placedCard(_ card: Card, frame: CardFrame, home: [CardFrame], metrics: CardMetrics, role: CardRole) -> some View {
-        let faceImage = model.faceImage(for: card)
-        let hidden = role == .keeper
-        // The hand lifts while it follows the pointer. A card settling into a slot only eases
-        // its position; a scale and shadow popping on at the drop reads as a hitch.
-        let lifted = role == .hand
-        let chrome = CardChrome(
-            card: card,
-            theme: model.theme,
-            language: model.catalogLanguage,
-            faceImage: faceImage,
-            backImage: model.backImage(),
-            classicFace: model.profile.cardsetID == AppearanceID.classicCardset && faceImage != nil,
-            covered: card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: home, metrics: metrics),
-            selected: model.isSelected(pile: frame.pile, index: frame.index),
-            hinted: model.isHinted(pile: frame.pile, index: frame.index),
-            destination: model.isDestination(pile: frame.pile, index: frame.index),
-            lifted: lifted,
-            metrics: metrics
-        )
-        .compositingGroup()
-        .opacity(hidden ? 0 : 1)
-        .background {
-            if role == .resting {
-                FrameMarker(name: "card.\(frame.pile).\(frame.index)")
-            } else if role == .linger {
-                FrameMarker(name: "card.linger.\(frame.cardID)")
-            }
-        }
-        .position(x: frame.rect.midX, y: frame.rect.midY)
-        // Scale changes with the sidebar. `nil` keeps that motion on the sidebar's curve instead of
-        // starting a second ease that lags and then catches up. A deal or a move does not change the
-        // scale, so the flight transaction still eases the card.
-        .animation(nil, value: metrics.scale)
-        .offset(role == .keeper || role == .linger ? .zero : model.presentationOffset(for: frame))
-        .zIndex(role == .keeper || role == .linger ? frame.z : (role == .gather ? CardStacking.flight + frame.z : model.stackOrder(for: frame)))
-        let presence = CardPresence(linger: role == .linger, hidden: hidden)
-        chrome
-            .allowsHitTesting(false)
-            .modifier(presence)
-    }
-
-    /// A stock draw flips on the stock, then slides to the waste. The layout already holds the dealt cards.
-    @ViewBuilder
-    private func stockDealCard(_ item: StockDealCard, metrics: CardMetrics) -> some View {
-        let visual = item.visualCard
-        let faceImage = visual.faceUp ? model.faceImage(for: visual) : nil
-        let chrome = CardChrome(
-            card: visual,
-            theme: model.theme,
-            language: model.catalogLanguage,
-            faceImage: faceImage,
-            backImage: model.backImage(),
-            classicFace: visual.faceUp && model.profile.cardsetID == AppearanceID.classicCardset && faceImage != nil,
-            covered: false,
-            selected: false,
-            hinted: false,
-            destination: false,
-            lifted: false,
-            metrics: metrics
-        )
-        .compositingGroup()
-        .scaleEffect(x: max(item.flipScale, 0.02), y: 1, anchor: .center)
-        .background {
-            FrameMarker(name: "card.deal.\(item.cardID)")
-        }
-        .position(x: item.rect.midX, y: item.rect.midY)
-        .zIndex(CardStacking.flight + item.z)
-        chrome
-            .allowsHitTesting(false)
-            .modifier(CardPresence(linger: false, hidden: false))
-    }
-
     /// A later card in the same column hides everything below the fan offset.
     /// Cards in the hand are not in `home`, so the card they covered is drawn in full.
     private func verticallyCovered(_ frame: CardFrame, among home: [CardFrame], metrics: CardMetrics) -> Bool {
@@ -1112,144 +977,6 @@ struct TableCanvas: View {
         let dy = below.rect.minY - frame.rect.minY
         let sameColumn = abs(below.rect.minX - frame.rect.minX) < max(2, metrics.width * 0.02)
         return sameColumn && dy > 1 && dy < metrics.height
-    }
-}
-
-private struct CardChrome: View {
-    var card: Card
-    var theme: FeltTheme
-    var language: CatalogLanguage
-    var faceImage: NSImage?
-    var backImage: NSImage?
-    var classicFace: Bool
-    var covered: Bool
-    var selected: Bool
-    var hinted: Bool
-    var destination: Bool
-    var lifted: Bool
-    var metrics: CardMetrics
-
-    var body: some View {
-        cardBody
-            .overlay {
-                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
-                    .strokeBorder(ring ?? .clear, lineWidth: ring == nil ? 0 : max(2, 3 * metrics.scale))
-            }
-            .shadow(
-                color: .black.opacity(lifted ? 0.45 : 0.30),
-                radius: (lifted ? 16 : 3) * metrics.scale,
-                y: (lifted ? 10 : 2) * metrics.scale
-            )
-            .scaleEffect(lifted ? 1.04 : 1)
-            .rotationEffect(.degrees(lifted ? 2 : 0))
-    }
-
-    @ViewBuilder
-    private var cardBody: some View {
-        if classicFace, let faceImage {
-            ClassicCardFace(card: card, image: faceImage, covered: covered, language: language, metrics: metrics)
-        } else if card.faceUp, let faceImage {
-            scaledCard(faceImage)
-        } else if !card.faceUp, let backImage {
-            scaledCard(backImage)
-        } else {
-            CardFace(card: card, theme: theme, language: language, metrics: metrics)
-        }
-    }
-
-    private func scaledCard(_ image: NSImage) -> some View {
-        Image(nsImage: image)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: metrics.width, height: metrics.height)
-            .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
-            .accessibilityLabel(card.faceUp ? card.named(language) : StringCatalog.text("card.faceDown", language))
-    }
-
-    private var ring: Color? {
-        if selected { return TableHighlight.selectionColor }
-        if destination { return TableHighlight.destinationColor }
-        if hinted { return TableHighlight.hintColor }
-        return nil
-    }
-}
-
-/// Classic faces are transparent ink. The white frame, border, and table shadow make the card.
-/// A covered cascade card keeps a suit in the top-right, where the fan still shows.
-private struct ClassicCardFace: View {
-    var card: Card
-    var image: NSImage
-    var covered: Bool
-    var language: CatalogLanguage
-    var metrics: CardMetrics
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
-                .fill(Self.paper)
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .padding(.horizontal, 5 * metrics.scale)
-                .padding(.vertical, 4 * metrics.scale)
-            if covered {
-                CoveredSuitMark(suit: card.suit, scale: metrics.scale)
-            }
-        }
-        .frame(width: metrics.width, height: metrics.height)
-        .clipShape(RoundedRectangle(cornerRadius: metrics.corner, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.28), lineWidth: max(1, metrics.scale))
-        }
-        .accessibilityLabel(card.named(language))
-    }
-
-    fileprivate static let paper = Color(red: 0.99, green: 0.98, blue: 0.96)
-}
-
-private struct CoveredSuitMark: View {
-    var suit: Suit
-    var scale: CGFloat
-
-    private var ink: Color {
-        suit.isRed
-            ? Color(red: 0.76, green: 0.09, blue: 0.16)
-            : Color(red: 0.10, green: 0.11, blue: 0.14)
-    }
-
-    var body: some View {
-        Text(suit.symbol)
-            .font(.system(size: 13 * scale, weight: .bold))
-            .foregroundStyle(ink)
-            .shadow(color: ClassicCardFace.paper, radius: scale)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, scale)
-            .padding(.trailing, 4 * scale)
-    }
-}
-
-private struct EmptySlot: View {
-    var symbol: String
-    var ring: Color?
-    var metrics: CardMetrics
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
-            .fill(Color.black.opacity(0.16))
-            .overlay {
-                RoundedRectangle(cornerRadius: metrics.corner, style: .continuous)
-                    .strokeBorder(
-                        ring ?? Color.white.opacity(0.38),
-                        lineWidth: (ring == nil ? 1.2 : 2.5) * metrics.scale
-                    )
-            }
-            .overlay {
-                Text(symbol)
-                    .font(.system(size: (symbol.count > 1 ? 18 : 26) * metrics.scale, weight: .semibold, design: .serif))
-                    .foregroundStyle(.white.opacity(0.62))
-            }
     }
 }
 
@@ -1400,6 +1127,32 @@ struct SoundPicker: View {
                 )
             )
         }
+    }
+}
+
+struct CardSpacingPicker: View {
+    @Bindable var model: AppModel
+    var inSidebar: Bool = false
+
+    private var selection: Binding<CardSpacing> {
+        Binding(
+            get: { model.profile.cardSpacing },
+            set: { spacing in
+                MainActor.assumeIsolated {
+                    model.setCardSpacing(spacing)
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker(model.text("settings.cardSpacing"), selection: selection) {
+            ForEach(CardSpacing.allCases, id: \.self) { spacing in
+                Text(model.cardSpacingTitle(spacing)).tag(spacing)
+            }
+        }
+        .help(model.text("settings.cardSpacingHelp"))
+        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.cardSpacing"))
     }
 }
 
@@ -1575,26 +1328,6 @@ struct SettingsLabel: View {
         Text(title)
             .foregroundStyle(Color(nsColor: .labelColor))
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Solid overlap: a covered pile stays solid, and a card that is returning home does not
-/// crossfade into place.
-private struct CardPresence: ViewModifier {
-    var linger: Bool
-    var hidden: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if linger {
-            content
-                .transition(.identity)
-                .transaction { $0.disablesAnimations = true }
-        } else {
-            content
-                .transition(.identity)
-                .animation(nil, value: hidden)
-        }
     }
 }
 

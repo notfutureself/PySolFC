@@ -265,6 +265,7 @@ struct GameCommands: Commands {
             Divider()
             CardsetPicker(model: model)
             TablePicker(model: model)
+            CardSpacingPicker(model: model)
             Divider()
             SoundPicker(model: model)
             SoundSetPicker(model: model)

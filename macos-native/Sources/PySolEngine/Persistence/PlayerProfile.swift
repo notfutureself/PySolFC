@@ -18,6 +18,22 @@ public enum CardMotionStyle: String, Codable, Equatable, Sendable, CaseIterable 
     case overlap
 }
 
+/// How far apart cascade cards fan down a column. Normal is the original layout.
+public enum CardSpacing: String, Codable, Equatable, Sendable, CaseIterable {
+    case compact
+    case normal
+    case relaxed
+
+    /// Multiplier applied to the face-up and face-down fan offsets.
+    public var fanFactor: Double {
+        switch self {
+        case .compact: 0.7
+        case .normal: 1
+        case .relaxed: 1.35
+        }
+    }
+}
+
 /// Statistics, favorites, the deal number last chosen for each game, the interface language,
 /// and the optional cardset, table, sound, hint, and motion choices.
 public struct PlayerProfile: Codable, Equatable, Sendable {
@@ -38,6 +54,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// Background winnability check for games that finished inside the automatic budget.
     public var automaticSolver: Bool
     /// Always `.overlap`. Kept so older saved profiles keep their key; a stored `"fade"` reads as overlap.
+    /// Cascade fan spacing. Compact fits long Spider and Klondike columns; relaxed shows more of each card.
+    public var cardSpacing: CardSpacing
     public var cardMotion: CardMotionStyle {
         get { .overlap }
         set { _ = newValue }
@@ -54,6 +72,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet: CardSoundSet = .casino,
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
+        cardSpacing: CardSpacing = .normal,
         cardMotion: CardMotionStyle = .overlap
     ) {
         self.stats = stats
@@ -66,6 +85,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.soundSet = soundSet
         self.automaticHints = automaticHints
         self.automaticSolver = automaticSolver
+        self.cardSpacing = cardSpacing
         self.cardMotion = .overlap
         _ = cardMotion
     }
@@ -83,6 +103,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case automaticSolver
         case cardMotion
         case cardMotionStyle
+        case cardSpacing
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,6 +118,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
+        // Unknown or missing values from older or newer profiles fall back to the original spacing.
+        cardSpacing = (try? container.decodeIfPresent(CardSpacing.self, forKey: .cardSpacing)) ?? .normal
         // Older builds saved "fade" (or used the key cardMotionStyle). Both read without error,
         // and the table always uses solid overlap now.
         if (try? container.decodeIfPresent(String.self, forKey: .cardMotion)) == nil {
@@ -117,6 +140,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(soundSet, forKey: .soundSet)
         try container.encode(automaticHints, forKey: .automaticHints)
         try container.encode(automaticSolver, forKey: .automaticSolver)
+        try container.encode(cardSpacing, forKey: .cardSpacing)
         try container.encode(CardMotionStyle.overlap, forKey: .cardMotion)
     }
 

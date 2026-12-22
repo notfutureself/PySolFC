@@ -521,6 +521,13 @@ private struct SettingsPage: View {
                 SidebarGroupHeading(title: model.text("settings.appearance"))
                 CardsetPicker(model: model, inSidebar: true)
                 TablePicker(model: model, inSidebar: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.text("settings.cardSpacing"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    CardSpacingPicker(model: model, inSidebar: true)
+                }
+                .accessibilityElement(children: .contain)
                 SidebarGroupBreak()
                 SoundPicker(model: model, inSidebar: true)
                 SoundSetPicker(model: model, inSidebar: true)

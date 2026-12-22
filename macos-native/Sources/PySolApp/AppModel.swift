@@ -221,6 +221,10 @@ final class AppModel {
     var resultRecorded = false
     var selection: CardSelection?
     var hintMove: Move?
+    /// Distinct ranked hint moves for the board the player is cycling through with Hint / H.
+    @ObservationIgnored private var hintCycle: [Move] = []
+    /// Position of `hintMove` inside `hintCycle`.
+    @ObservationIgnored private(set) var hintCycleIndex = 0
     var statusNote: String?
     var drag: DragSession?
     var legalMoves: [Move] {
@@ -544,7 +548,7 @@ final class AppModel {
         if let cached = cachedLayout, cached.area == area, cached.basisHeight == basis {
             return cached.geometry
         }
-        let built = TableGeometry.fitted(game: game, area: area, basisHeight: basis)
+        let built = TableGeometry.fitted(game: game, area: area, basisHeight: basis, spacing: profile.cardSpacing)
         cachedLayout = (area, basis, built)
         return built
     }
@@ -554,7 +558,7 @@ final class AppModel {
     }
 
     private func noteLayoutAnchor() {
-        let design = TableGeometry.build(game: game, metrics: .design)
+        let design = TableGeometry.build(game: game, metrics: .design, spacing: profile.cardSpacing)
         layoutAnchor.note(
             gameID: game.metadata.id,
             dealNumber: game.state.dealNumber,
@@ -691,6 +695,23 @@ final class AppModel {
         sounds.url(for: name)
     }
 
+    func setCardSpacing(_ spacing: CardSpacing) {
+        guard profile.cardSpacing != spacing else { return }
+        profile.cardSpacing = spacing
+        cachedLayout = nil
+        // The fit basis follows the new cascade height, so cards rescale to the chosen spacing.
+        noteLayoutAnchor()
+        persist()
+    }
+
+    func cardSpacingTitle(_ spacing: CardSpacing) -> String {
+        switch spacing {
+        case .compact: text("settings.spacingCompact")
+        case .normal: text("settings.spacingNormal")
+        case .relaxed: text("settings.spacingRelaxed")
+        }
+    }
+
     func setAutomaticHints(_ enabled: Bool) {
         profile.automaticHints = enabled
         persist()
@@ -740,7 +761,7 @@ final class AppModel {
     func setLanguage(_ language: AppLanguage) {
         languageOverride = language == .system ? nil : language.resolved()
         if let hintMove {
-            statusNote = phrase(hintMove)
+            statusNote = hintStatusText(phrase(hintMove))
         }
     }
 
@@ -991,6 +1012,7 @@ final class AppModel {
     func showHint() {
         guard !isReplaying, !game.state.won else { return }
         if solverAsHint, let routed = solverHintMove() {
+            resetHintCycle()
             hintMove = routed
             showStatus(phrase(routed))
             return
@@ -999,17 +1021,50 @@ final class AppModel {
     }
 
     /// Destination outlines and any hint the table shows on its own stay on the generic hint.
+    /// Each press of Hint / H moves to the next distinct ranked hint, wrapping after the last.
     private func showGenericHint() {
-        if let hint = game.hint() {
+        let hints = Self.distinctHints(game.hints())
+        if !hints.isEmpty {
+            // Keep cycling only while the hint on screen is still the one from this cycle.
+            let continuing = hintMove != nil && hints == hintCycle
+                && hintCycle.indices.contains(hintCycleIndex) && hintCycle[hintCycleIndex] == hintMove
+            hintCycleIndex = continuing ? (hintCycleIndex + 1) % hints.count : 0
+            hintCycle = hints
+            let hint = hints[hintCycleIndex]
             hintMove = hint
-            showStatus(phrase(hint))
+            showStatus(hintStatusText(phrase(hint)))
         } else if game.canDealStock() {
+            resetHintCycle()
             hintMove = Move(action: .stockDeal, label: "Deal from the stock")
             showStatus(text("status.dealFromStock"))
         } else {
+            resetHintCycle()
             hintMove = nil
             showStatus(text("status.noMoves"))
         }
+    }
+
+    /// Ranked hints without repeats of the same action, keeping the best-ranked copy.
+    static func distinctHints(_ hints: [Move]) -> [Move] {
+        var seen: Set<MoveAction> = []
+        return hints.filter { seen.insert($0.action).inserted }
+    }
+
+    /// "1/3" while the board offers more than one hint, otherwise nil.
+    var hintCycleIndicator: String? {
+        guard hintMove != nil, hintCycle.count > 1, hintCycle.indices.contains(hintCycleIndex),
+              hintCycle[hintCycleIndex] == hintMove else { return nil }
+        return "\(hintCycleIndex + 1)/\(hintCycle.count)"
+    }
+
+    private func hintStatusText(_ phrase: String) -> String {
+        guard let indicator = hintCycleIndicator else { return phrase }
+        return "\(phrase)  ·  \(indicator)"
+    }
+
+    private func resetHintCycle() {
+        hintCycle = []
+        hintCycleIndex = 0
     }
 
     /// Shown once a solution for this position is stored, and kept on screen while the player
@@ -1995,7 +2050,7 @@ final class AppModel {
         let housed = Set(removal.cards.map(\.id))
         preview.state.piles[removal.foundation].cards.removeAll { housed.contains($0.id) }
         preview.state.piles[removal.column].cards.append(contentsOf: removal.cards)
-        let laid = TableGeometry.fitted(game: preview, area: tableArea, basisHeight: layoutAnchor.basisHeight)
+        let laid = TableGeometry.fitted(game: preview, area: tableArea, basisHeight: layoutAnchor.basisHeight, spacing: profile.cardSpacing)
         return laid.cards.filter { housed.contains($0.cardID) }.sorted { $0.index < $1.index }
     }
 
@@ -2421,6 +2476,7 @@ final class AppModel {
 
     private func clearHint() {
         hintMove = nil
+        resetHintCycle()
         statusNote = nil
         statusGeneration += 1
         statusTask?.cancel()

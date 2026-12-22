@@ -71,6 +71,15 @@ struct CardMetrics: Equatable, Sendable {
         )
     }
 
+    /// The same card size with the cascade fan offsets scaled by the spacing choice.
+    func withFanSpacing(_ spacing: CardSpacing) -> CardMetrics {
+        guard spacing != .normal else { return self }
+        var copy = self
+        copy.fanUp = fanUp * CGFloat(spacing.fanFactor)
+        copy.fanDown = fanDown * CGFloat(spacing.fanFactor)
+        return copy
+    }
+
     /// Largest uniform scale of `design` that fits `designSize` inside `area`, clamped to the readable range.
     static func factor(designSize: CGSize, area: CGSize) -> CGFloat {
         guard designSize.width > 1, designSize.height > 1, area.width > 1, area.height > 1 else {
@@ -221,7 +230,7 @@ struct TableGeometry: Equatable {
         return nil
     }
 
-    static func build(game: PlayableGame, metrics: CardMetrics = .design) -> TableGeometry {
+    static func build(game: PlayableGame, metrics: CardMetrics = .design, spacing: CardSpacing = .normal) -> TableGeometry {
         switch game.metadata.id {
         case "pyramid", "relaxed-pyramid", "giza", "apophis":
             return pyramid(game, metrics: metrics)
@@ -252,18 +261,18 @@ struct TableGeometry: Equatable {
         case "clock", "relaxed-clock":
             return grid(game, columns: 4, metrics: metrics)
         default:
-            return columns(game, metrics: metrics)
+            return columns(game, metrics: metrics.withFanSpacing(spacing))
         }
     }
 
     /// Fits the design board into `area`. `basisHeight` is the height used for the scale, so a taller
     /// cascade can scroll instead of shrinking the cards under the player's hand.
-    static func fitted(game: PlayableGame, area: CGSize, basisHeight: CGFloat? = nil) -> TableGeometry {
-        let design = build(game: game, metrics: .design)
+    static func fitted(game: PlayableGame, area: CGSize, basisHeight: CGFloat? = nil, spacing: CardSpacing = .normal) -> TableGeometry {
+        let design = build(game: game, metrics: .design, spacing: spacing)
         let height = max(basisHeight ?? design.size.height, 1)
         let basis = CGSize(width: max(design.size.width, 1), height: height)
         let metrics = CardMetrics.fitting(designSize: basis, area: area)
-        return build(game: game, metrics: metrics)
+        return build(game: game, metrics: metrics, spacing: spacing)
     }
 
     private static func columns(_ game: PlayableGame, metrics: CardMetrics) -> TableGeometry {
