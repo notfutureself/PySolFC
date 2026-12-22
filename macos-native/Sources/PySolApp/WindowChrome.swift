@@ -809,6 +809,9 @@ enum GameWindows {
     private static var monitor: Any?
     private static var tabbingObserver: NSObjectProtocol?
     private static var menuObserver: NSObjectProtocol?
+    /// Windows this app claimed as the game window. SwiftUI can rename a window's identifier
+    /// (for example "game-AppWindow-1"), so the claim itself is remembered too.
+    private static let claimedWindows = NSHashTable<NSWindow>.weakObjects()
 
     static let tabActions: [Selector] = [
         #selector(NSWindow.toggleTabBar(_:)),
@@ -873,6 +876,7 @@ enum GameWindows {
 
     static func claim(_ window: NSWindow) {
         window.identifier = NSUserInterfaceItemIdentifier(identifier)
+        claimedWindows.add(window)
         window.isReleasedWhenClosed = false
         disallowTabbing()
         applyTabbing(window)
@@ -915,8 +919,24 @@ enum GameWindows {
         }
     }
 
-    private static func isGame(_ window: NSWindow) -> Bool {
-        window.identifier?.rawValue == identifier && window.canBecomeKey
+    /// "game", or the scene id with a suffix SwiftUI adds, such as "game-AppWindow-1".
+    static func isGameIdentifier(_ raw: String?) -> Bool {
+        guard let raw else { return false }
+        return raw == identifier || raw.hasPrefix(identifier + "-")
+    }
+
+    static func isGame(_ window: NSWindow) -> Bool {
+        guard window.canBecomeKey else { return false }
+        if claimedWindows.contains(window) { return true }
+        if isGameIdentifier(window.identifier?.rawValue) { return true }
+        // Last resort: the window that hosts the table.
+        guard let content = window.contentView else { return false }
+        return hostsTable(content)
+    }
+
+    private static func hostsTable(_ view: NSView) -> Bool {
+        if view.identifier?.rawValue == "table.canvas" { return true }
+        return view.subviews.contains { hostsTable($0) }
     }
 }
 

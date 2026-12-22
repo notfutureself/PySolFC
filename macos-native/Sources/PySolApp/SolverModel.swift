@@ -18,6 +18,7 @@ enum DealChange: Equatable {
     case commitField(Int)
     case select(String)
     case returnToPrevious
+    case solvableDeal
 }
 
 extension AppModel {
@@ -99,6 +100,8 @@ extension AppModel {
             performSelectGame(id)
         case .returnToPrevious:
             performReturnToPreviousGame()
+        case .solvableDeal:
+            performNewSolvableDeal()
         }
     }
 
@@ -113,12 +116,11 @@ extension AppModel {
         }
     }
 
-    /// A move that follows the stored route keeps the hint option. Any other change turns it off.
+    /// A move that follows the stored route keeps the route. Any other change drops the stored
+    /// route only. The player's "Use the solver as hint" choice stays as the player left it, and
+    /// the solver looks for a new route for the new position.
     func noteHintRoute(played action: MoveAction?) {
-        guard !hintRoute.isEmpty else {
-            solverAsHint = false
-            return
-        }
+        guard !hintRoute.isEmpty else { return }
         if let action, hintRoute.indices.contains(hintRouteIndex), action == hintRoute[hintRouteIndex] {
             hintRouteIndex += 1
             if !hintRoute.indices.contains(hintRouteIndex) {
@@ -132,13 +134,19 @@ extension AppModel {
     func clearHintRoute() {
         hintRoute = []
         hintRouteIndex = 0
-        solverAsHint = false
+    }
+
+    /// The background solver also runs while the player wants solver hints and no route is stored,
+    /// so hints can follow a fresh solution even when Automatic is off.
+    var solverHintsWantRoute: Bool {
+        solverAsHint && hintRoute.isEmpty && solverVerdict != .unwinnable
     }
 
     func scheduleAutomaticSolver() {
-        guard profile.automaticSolver, automaticSolverAvailable, !holdAutomatic else { return }
+        let automatic = profile.automaticSolver && automaticSolverAvailable
+        guard automatic || solverHintsWantRoute, !holdAutomatic else { return }
         guard !solverRunning, !isReplaying, !game.state.won else { return }
-        beginSolver(budget: AutomaticSolverPolicy.automaticBudget, manual: false)
+        beginSolver(budget: automatic ? AutomaticSolverPolicy.automaticBudget : AutomaticSolverPolicy.manualBudget, manual: false)
     }
 
     func beginSolver(budget: SolverBudget, manual: Bool) {

@@ -7,6 +7,10 @@ import PySolEngine
 @Test func menuShortcutsMatchTheMacList() {
     let expected: [MenuAction: String] = [
         .newDeal: "cmd-n",
+        .newSolvableDeal: "opt-cmd-n",
+        .previousDeal: "opt-cmd-[",
+        .nextDeal: "opt-cmd-]",
+        .checkDeal: "opt-cmd-c",
         .restartDeal: "cmd-r",
         .surprise: "shift-cmd-n",
         .back: "cmd-[",

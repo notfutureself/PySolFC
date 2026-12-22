@@ -59,9 +59,23 @@ extension AppModel {
 
     func newSolvableDeal() {
         guard !isReplaying, solvableDealsAvailable else { return }
+        guard solverAllows(.solvableDeal) else { return }
+        performNewSolvableDeal()
+    }
+
+    func performNewSolvableDeal() {
+        guard solvableDealsAvailable else { return }
         guard let number = SolvableDealStore.nextDeal(after: game.state.dealNumber, in: mergedSolvableDeals) else { return }
         dealField = String(number)
-        commitDealField()
+        performCommitDealField(number)
+    }
+
+    /// Opens the Find Solvable Deals sheet, bringing the game window back first if it was closed.
+    func presentSolvableSearch() {
+        GameWindows.reopen()
+        sidebarPage = .current
+        currentSection = .solver
+        showSolvableSearch = true
     }
 
     func startSolvableSearch() {

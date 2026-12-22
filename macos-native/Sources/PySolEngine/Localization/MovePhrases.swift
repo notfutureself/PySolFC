@@ -58,12 +58,15 @@ public enum MovePhrases {
                 return StringCatalog.format("hint.moveOnto", language, card.named(language), top.named(language))
             }
         }
+        // Name the first card of the moved group, so in games such as Yukon the player knows
+        // where inside the column the group starts.
         if let top = destination.top {
-            return StringCatalog.format("hint.moveCountOnto", language, count, top.named(language))
+            return StringCatalog.format("hint.moveCountOnto", language, card.named(language), count, top.named(language))
         }
         return StringCatalog.format(
             "hint.moveCountTo",
             language,
+            card.named(language),
             count,
             PileTitle.localized(destination.label, language: language)
         )

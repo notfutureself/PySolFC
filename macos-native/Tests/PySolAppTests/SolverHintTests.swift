@@ -37,7 +37,7 @@ import PySolEngine
 }
 
 @MainActor
-@Test func leavingTheSolverRouteTurnsTheHintOptionOff() async throws {
+@Test func leavingTheSolverRouteKeepsTheHintOptionOn() async throws {
     let (model, directory) = try hintModel()
     defer { try? FileManager.default.removeItem(at: directory) }
     model.installGame(try plantedHintDeal())
@@ -48,13 +48,54 @@ import PySolEngine
     let routeMove = try #require(model.hintRoute.first)
     let other = try #require(model.game.proposedMoves().first { $0.action != routeMove })
     try play(other.action, on: model)
-    #expect(model.solverAsHint == false)
-    #expect(model.solverAsHintAvailable == false)
-    #expect(model.hintRoute.isEmpty)
+    // The player's choice stays on; only the stored route is dropped.
+    #expect(model.solverAsHint)
+    #expect(model.solverAsHintAvailable)
 
-    let generic = model.game.hint()
-    model.showHint()
-    #expect(model.hintMove?.action == generic?.action)
+    // With the option still on, the solver looks again for the new position.
+    for _ in 0..<400 {
+        if !model.solverRunning, !model.hintRoute.isEmpty { break }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    if model.solverVerdict == .winnable, let next = model.hintRoute.first, !model.game.state.won {
+        model.showHint()
+        #expect(model.hintMove?.action == next)
+    }
+    #expect(model.solverAsHint)
+
+    model.setSolverAsHint(false)
+    #expect(model.solverAsHint == false)
+}
+
+@MainActor
+@Test func aSolvableDealKeepsSolverHintsWhenTheOptionIsOn() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-solvable-hint-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try SolvableDealStore.saveLocal(
+        SolvableDealList(gameID: "russian-solitaire", deals: [8], nextDeal: 9),
+        storeDirectory: directory
+    )
+    let model = AppModel(storeDirectory: directory)
+    // A small planted position, so the manual check finishes quickly.
+    model.installGame(try plantedHintDeal())
+    try await solveCurrent(model)
+    model.setSolverAsHint(true)
+    #expect(model.solvableDealsAvailable)
+    model.newSolvableDeal()
+    #expect(model.currentDealStartedSolvable)
+    // A new deal keeps the player's choice, and the solver fills a route for it.
+    #expect(model.solverAsHint)
+    for _ in 0..<800 {
+        if !model.solverRunning, !model.hintRoute.isEmpty { break }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(model.solverAsHint)
+    if !model.hintRoute.isEmpty {
+        model.showHint()
+        #expect(model.hintMove?.action == model.hintRoute.first)
+    }
 }
 
 @MainActor

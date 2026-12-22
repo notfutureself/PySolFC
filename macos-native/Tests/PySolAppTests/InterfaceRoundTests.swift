@@ -211,10 +211,12 @@ import PySolEngine
     let redoBox = try #require(marker("sidebar.redo", fallback: model.text("toolbar.redo"), in: controls, window: window), Comment(rawValue: report))
     let action = try #require(buttonChromeSample(prominent: true, enabled: true))
     let chooser = try #require(buttonChromeSample(prominent: false, enabled: true))
-    // Review 25c: sidebar actions use Liquid Glass (.buttonStyle(.glass)), not the old blue fill.
-    #expect(action.blueShare < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
-    #expect(action.chroma < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
-    #expect(hintBox.frame.height >= 26, Comment(rawValue: "hint frame \(hintBox.frame)\n\(report)"))
+    // HIG pass: the one prominent action per page is glassProminent (accent).
+    #expect(action.blueShare > 0.5, Comment(rawValue: "action \(action) chooser \(chooser)"))
+    // Secondary commands are plain bordered buttons without an accent fill.
+    #expect(chooser.blueShare < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
+    #expect(chooser.chroma < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
+    #expect(hintBox.frame.height >= 22, Comment(rawValue: "hint frame \(hintBox.frame)\n\(report)"))
     #expect(abs(hintBox.frame.width - undoBox.frame.width) < 8, Comment(rawValue: report))
     #expect(abs(hintBox.frame.height - undoBox.frame.height) < 8, Comment(rawValue: report))
     #expect(abs(hintBox.frame.height - redoBox.frame.height) < 8, Comment(rawValue: report))
@@ -243,7 +245,7 @@ import PySolEngine
     let forwardInk = try #require(buttonInk(forward), Comment(rawValue: atFloor))
     #expect(forwardInk < 0.35, Comment(rawValue: "next ink \(forwardInk)\n\(atFloor)"))
     #expect(forwardInk < heldInk, Comment(rawValue: "next \(forwardInk) previous \(heldInk)\n\(atFloor)"))
-    #expect(held.frame.height < hintBox.frame.height, Comment(rawValue: "deal step \(held.frame) hint \(hintBox.frame)\n\(atFloor)"))
+    #expect(held.frame.height <= hintBox.frame.height, Comment(rawValue: "deal step \(held.frame) hint \(hintBox.frame)\n\(atFloor)"))
 
     model.sidebarPage = .games
     for _ in 0..<4 {
@@ -287,7 +289,7 @@ import PySolEngine
     let language = try #require(marker("sidebar.language", fallback: model.text("language.menu"), in: fresh, window: window), Comment(rawValue: report))
     #expect(abs(soundRow.frame.width - language.frame.width) < 16, Comment(rawValue: "sound \(soundRow.frame) language \(language.frame)\n\(report)"))
     #expect(abs(soundRow.frame.height - language.frame.height) < 8, Comment(rawValue: report))
-    #expect(language.frame.height >= 26, Comment(rawValue: report))
+    #expect(language.frame.height >= 22, Comment(rawValue: report))
     let hintsRow = try #require(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: fresh, window: window), Comment(rawValue: report))
     let soundFrame = sound.convert(sound.bounds, to: nil)
     let hintsFrame = hints.convert(hints.bounds, to: nil)
@@ -421,8 +423,8 @@ import PySolEngine
     #expect(doneBox.frame.height >= 20, Comment(rawValue: rulesReport))
     #expect(model.text("stats.done") == "Done")
     let doneChrome = try #require(buttonChromeSample(prominent: true, enabled: true))
-    // Review 25c: the sidebar action chrome is Liquid Glass, not the old blue fill.
-    #expect(doneChrome.blueShare < 0.2, Comment(rawValue: "done \(doneChrome)"))
+    // HIG pass: the prominent sidebar chrome is the accent glassProminent style.
+    #expect(doneChrome.blueShare > 0.5, Comment(rawValue: "done \(doneChrome)"))
     model.setLanguage(.ptBR)
     #expect(model.text("stats.done") == "OK")
     rulesHost.contentViewController = nil

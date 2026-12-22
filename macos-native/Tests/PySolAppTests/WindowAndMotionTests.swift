@@ -68,6 +68,48 @@ import PySolEngine
 }
 
 @MainActor
+@Test func gameWindowIsRecognizedWithSuffixedIdentifiers() throws {
+    #expect(GameWindows.isGameIdentifier("game"))
+    #expect(GameWindows.isGameIdentifier("game-AppWindow-1"))
+    #expect(GameWindows.isGameIdentifier("game-2"))
+    #expect(GameWindows.isGameIdentifier("gamepad") == false)
+    #expect(GameWindows.isGameIdentifier("about") == false)
+    #expect(GameWindows.isGameIdentifier(nil) == false)
+
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.identifier = NSUserInterfaceItemIdentifier("game-AppWindow-1")
+    #expect(GameWindows.isGame(window))
+
+    // Claimed once, then renamed by SwiftUI to something unrelated: still the game window.
+    let claimed = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    claimed.isReleasedWhenClosed = false
+    GameWindows.claim(claimed)
+    claimed.identifier = NSUserInterfaceItemIdentifier("SwiftUI.Window-3")
+    #expect(GameWindows.isGame(claimed))
+
+    let other = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+        styleMask: [.titled, .closable],
+        backing: .buffered,
+        defer: false
+    )
+    other.isReleasedWhenClosed = false
+    other.identifier = NSUserInterfaceItemIdentifier("about")
+    #expect(GameWindows.isGame(other) == false)
+}
+
+@MainActor
 @Test func windowTabbingIsBlocked() throws {
     #expect(GameWindowPolicy.allowsWindowTabbing == false)
     GameWindows.disallowTabbing()

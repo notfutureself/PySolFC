@@ -1048,23 +1048,28 @@ struct FeltBackground: View {
     }
 }
 
+/// A native picker, so the menu (sidebar popup or menu bar submenu) marks the active choice
+/// with the system checkmark. A custom label with a checkmark image lost that mark.
 struct CardsetPicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false
 
-    var body: some View {
-        Menu {
-            Button {
-                model.selectCardset(AppearanceID.builtinCardset)
-            } label: {
-                AppearanceMark(title: model.text("settings.builtinCards"), on: model.profile.cardsetID == AppearanceID.builtinCardset)
-            }
-            if model.hasClassicDeck {
-                Button {
-                    model.selectCardset(AppearanceID.classicCardset)
-                } label: {
-                    AppearanceMark(title: model.text("settings.classicCards"), on: model.profile.cardsetID == AppearanceID.classicCardset)
+    private var selection: Binding<String> {
+        Binding(
+            get: { model.profile.cardsetID },
+            set: { id in
+                MainActor.assumeIsolated {
+                    model.selectCardset(id)
                 }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker(model.text("toolbar.cardset"), selection: selection) {
+            Text(model.text("settings.builtinCards")).tag(AppearanceID.builtinCardset)
+            if model.hasClassicDeck {
+                Text(model.text("settings.classicCards")).tag(AppearanceID.classicCardset)
             }
             let discovered = model.library.cardsets.filter {
                 $0.id != AppearanceID.builtinCardset && $0.id != AppearanceID.classicCardset
@@ -1072,18 +1077,11 @@ struct CardsetPicker: View {
             if !discovered.isEmpty {
                 Divider()
                 ForEach(discovered) { cardset in
-                    Button {
-                        model.selectCardset(cardset.id)
-                    } label: {
-                        AppearanceMark(title: cardset.name, on: model.profile.cardsetID == cardset.id)
-                    }
+                    Text(cardset.name).tag(cardset.id)
                 }
             }
-        } label: {
-            SidebarMenuLabel(title: model.text("toolbar.cardset"), inSidebar: inSidebar)
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.cardset"))
-        .help(model.text("toolbar.cardset"))
     }
 }
 
@@ -1091,33 +1089,37 @@ struct TablePicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false
 
+    private var selection: Binding<String> {
+        Binding(
+            get: { model.profile.tableID },
+            set: { id in
+                MainActor.assumeIsolated {
+                    if let theme = FeltTheme.allCases.first(where: { AppearanceID.felt($0.rawValue) == id }) {
+                        model.selectFelt(theme)
+                    } else if let tile = model.library.tiles.first(where: { AppearanceID.tile($0.id) == id }) {
+                        model.selectTile(tile)
+                    }
+                }
+            }
+        )
+    }
+
     var body: some View {
-        Menu {
+        Picker(model.text("toolbar.table"), selection: selection) {
             Section(model.text("settings.feltThemes")) {
                 ForEach(FeltTheme.allCases) { theme in
-                    Button {
-                        model.selectFelt(theme)
-                    } label: {
-                        AppearanceMark(title: model.feltTitle(theme), on: model.profile.tableID == AppearanceID.felt(theme.rawValue))
-                    }
+                    Text(model.feltTitle(theme)).tag(AppearanceID.felt(theme.rawValue))
                 }
             }
             if !model.library.tiles.isEmpty {
                 Section(model.text("settings.tiles")) {
                     ForEach(model.library.tiles) { tile in
-                        Button {
-                            model.selectTile(tile)
-                        } label: {
-                            AppearanceMark(title: tile.name, on: model.profile.tableID == AppearanceID.tile(tile.id))
-                        }
+                        Text(tile.name).tag(AppearanceID.tile(tile.id))
                     }
                 }
             }
-        } label: {
-            SidebarMenuLabel(title: model.text("toolbar.table"), inSidebar: inSidebar)
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.table"))
-        .help(model.text("toolbar.table"))
     }
 }
 
@@ -1134,12 +1136,17 @@ struct SoundPicker: View {
                 marker: "sidebar.sound"
             ) { model.setSoundEnabled($0) }
         } else {
-            Button {
-                model.setSoundEnabled(!model.profile.soundEnabled)
-            } label: {
-                SettingsLabel(title: model.text(model.profile.soundEnabled ? "settings.soundOn" : "settings.soundOff"))
-            }
-            .help(model.text("toolbar.sound"))
+            Toggle(
+                model.text("toolbar.sound"),
+                isOn: Binding(
+                    get: { model.profile.soundEnabled },
+                    set: { value in
+                        MainActor.assumeIsolated {
+                            model.setSoundEnabled(value)
+                        }
+                    }
+                )
+            )
         }
     }
 }
@@ -1148,20 +1155,24 @@ struct SoundSetPicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false
 
-    var body: some View {
-        Menu {
-            ForEach(CardSoundSet.allCases, id: \.self) { set in
-                Button {
+    private var selection: Binding<CardSoundSet> {
+        Binding(
+            get: { model.profile.soundSet },
+            set: { set in
+                MainActor.assumeIsolated {
                     model.setSoundSet(set)
-                } label: {
-                    AppearanceMark(title: model.soundSetTitle(set), on: model.profile.soundSet == set)
                 }
             }
-        } label: {
-            SidebarMenuLabel(title: model.text("settings.soundSet"), inSidebar: inSidebar)
+        )
+    }
+
+    var body: some View {
+        Picker(model.text("settings.soundSet"), selection: selection) {
+            ForEach(CardSoundSet.allCases, id: \.self) { set in
+                Text(model.soundSetTitle(set)).tag(set)
+            }
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.soundSet"))
-        .help(model.text("settings.soundSetHelp"))
     }
 }
 
@@ -1178,12 +1189,17 @@ struct HintModePicker: View {
                 marker: "sidebar.automaticHints"
             ) { model.setAutomaticHints($0) }
         } else {
-            Button {
-                model.setAutomaticHints(!model.profile.automaticHints)
-            } label: {
-                SettingsLabel(title: model.text(model.profile.automaticHints ? "settings.automaticHintsOn" : "settings.automaticHintsOff"))
-            }
-            .help(model.text("settings.automaticHintsHelp"))
+            Toggle(
+                model.text("settings.automaticHints"),
+                isOn: Binding(
+                    get: { model.profile.automaticHints },
+                    set: { value in
+                        MainActor.assumeIsolated {
+                            model.setAutomaticHints(value)
+                        }
+                    }
+                )
+            )
         }
     }
 }
@@ -1192,20 +1208,24 @@ struct MotionPicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false
 
-    var body: some View {
-        Menu {
-            ForEach(CardMotionStyle.allCases, id: \.self) { style in
-                Button {
+    private var selection: Binding<CardMotionStyle> {
+        Binding(
+            get: { model.profile.cardMotion },
+            set: { style in
+                MainActor.assumeIsolated {
                     model.setCardMotion(style)
-                } label: {
-                    AppearanceMark(title: model.motionTitle(style), on: model.profile.cardMotion == style)
                 }
             }
-        } label: {
-            SidebarMenuLabel(title: model.text("settings.motion"), inSidebar: inSidebar)
+        )
+    }
+
+    var body: some View {
+        Picker(model.text("settings.motion"), selection: selection) {
+            ForEach(CardMotionStyle.allCases, id: \.self) { style in
+                Text(model.motionTitle(style)).tag(style)
+            }
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.motion"))
-        .help(model.text("settings.motionHelp"))
     }
 }
 
@@ -1213,17 +1233,22 @@ struct LanguagePicker: View {
     @Bindable var model: AppModel
     var inSidebar: Bool = false
 
-    var body: some View {
-        Menu {
-            ForEach(AppLanguage.allCases, id: \.self) { language in
-                Button {
+    private var selection: Binding<AppLanguage> {
+        Binding(
+            get: { model.profile.language },
+            set: { language in
+                MainActor.assumeIsolated {
                     model.setLanguage(language)
-                } label: {
-                    AppearanceMark(title: model.languageTitle(language), on: language == model.profile.language)
                 }
             }
-        } label: {
-            SidebarMenuLabel(title: model.text("language.menu"), inSidebar: inSidebar)
+        )
+    }
+
+    var body: some View {
+        Picker(model.text("language.menu"), selection: selection) {
+            ForEach(AppLanguage.allCases, id: \.self) { language in
+                Text(model.languageTitle(language)).tag(language)
+            }
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.language"))
     }
@@ -1257,7 +1282,7 @@ struct SettingsSwitchRow: View {
             )
             .toggleStyle(.switch)
             .labelsHidden()
-            .controlSize(.large)
+            .controlSize(.regular)
             .disabled(!enabled)
             .accessibilityLabel(title)
         }
@@ -1270,29 +1295,8 @@ struct SettingsSwitchRow: View {
     }
 }
 
-/// A chooser keeps its menu. In the sidebar the title sits in the same capsule as the other buttons.
-/// The fill is drawn behind the menu, because a borderless menu does not paint a background on its label.
-private struct SidebarMenuLabel: View {
-    var title: String
-    var inSidebar: Bool
-
-    var body: some View {
-        if inSidebar {
-            HStack(spacing: 6) {
-                Text(title)
-                    .lineLimit(2)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            }
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .frame(maxWidth: .infinity, minHeight: 20)
-        } else {
-            SettingsLabel(title: title)
-        }
-    }
-}
-
+/// A chooser keeps its native menu picker. In the sidebar it spans the column at the regular size.
+/// No glass is drawn behind it: the sidebar is already Liquid Glass, and glass on glass muddies both.
 private struct SidebarMenuChrome: ViewModifier {
     var inSidebar: Bool
     var marker: String
@@ -1301,13 +1305,10 @@ private struct SidebarMenuChrome: ViewModifier {
     func body(content: Content) -> some View {
         if inSidebar {
             content
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                // Review 25c: Liquid Glass capsule instead of the flat control fill and hairline.
-                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+                .pickerStyle(.menu)
+                .controlSize(.regular)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FrameMarker(name: marker))
         } else {
             content
@@ -1399,19 +1400,6 @@ private struct CardPresence: ViewModifier {
     }
 }
 
-private struct AppearanceMark: View {
-    var title: String
-    var on: Bool
-
-    var body: some View {
-        if on {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
-        }
-    }
-}
-
 private struct WinOverlay: View {
     var model: AppModel
 
@@ -1426,7 +1414,7 @@ private struct WinOverlay: View {
                 Text(model.winDetail())
                     .font(.title3.monospacedDigit())
                     .foregroundStyle(WinCardChrome.detailColor)
-                Button(model.text("toolbar.newDeal")) { model.newDeal() }
+                Button(model.text("toolbar.newDeal")) { model.newDealFromWinCard() }
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                     .keyboardShortcut(.defaultAction)

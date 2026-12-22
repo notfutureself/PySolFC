@@ -25,6 +25,10 @@ enum GameMenuSections {
 /// One sidebar or menu action. The shortcut lives here so the menu and the tests share it.
 enum MenuAction: String, CaseIterable {
     case newDeal
+    case newSolvableDeal
+    case previousDeal
+    case nextDeal
+    case checkDeal
     case restartDeal
     case surprise
     case back
@@ -69,6 +73,14 @@ enum MenuCatalog {
         switch action {
         case .newDeal:
             return MenuShortcut(key: "n", modifiers: .command)
+        case .newSolvableDeal:
+            return MenuShortcut(key: "n", modifiers: [.command, .option])
+        case .previousDeal:
+            return MenuShortcut(key: "[", modifiers: [.command, .option])
+        case .nextDeal:
+            return MenuShortcut(key: "]", modifiers: [.command, .option])
+        case .checkDeal:
+            return MenuShortcut(key: "c", modifiers: [.command, .option])
         case .restartDeal:
             return MenuShortcut(key: "r", modifiers: .command)
         case .surprise:

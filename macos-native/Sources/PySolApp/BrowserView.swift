@@ -36,7 +36,7 @@ struct GameBrowser: View {
                     Text(model.text("sidebar.settings")).tag(SidebarPage.settings)
                 }
                 .pickerStyle(.segmented)
-                .controlSize(.large)
+                .controlSize(.regular)
                 .labelsHidden()
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
@@ -170,7 +170,7 @@ private struct SidebarCommands: View {
                 Text(model.text("browser.favorites")).tag(true)
             }
             .pickerStyle(.segmented)
-            .controlSize(.large)
+            .controlSize(.regular)
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("sidebar.favorites.filter")
@@ -197,29 +197,31 @@ private struct SidebarGroupHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(nsColor: .labelColor))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
     }
 }
 
-/// The large rounded sidebar button. Actions use the blue prominent style.
-/// Choosers use the same size and shape without the blue fill.
+/// Sidebar buttons at the regular control size, so the text outside the buttons stays readable.
+/// Each page has at most one prominent action (Surprise Me on Games, New Deal on Actions).
+/// Every other command is a lighter bordered button that still reads as a raised control.
 extension View {
     @ViewBuilder
     func sidebarButtonChrome(prominent: Bool) -> some View {
         if prominent {
-            // Review 25c: Liquid Glass, so the sidebar shows through instead of a flat blue capsule.
             self
-                .buttonStyle(.glass)
+                .buttonStyle(.glassProminent)
                 .buttonBorderShape(.capsule)
-                .controlSize(.large)
+                .controlSize(.regular)
                 .frame(maxWidth: .infinity)
         } else {
             self
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                .controlSize(.large)
+                .controlSize(.regular)
                 .frame(maxWidth: .infinity)
         }
     }
@@ -262,7 +264,7 @@ private struct CurrentGamePage: View {
                 Text(model.text("solver.section")).tag(CurrentSection.solver)
             }
             .pickerStyle(.segmented)
-            .controlSize(.large)
+            .controlSize(.regular)
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("sidebar.current.sections")
@@ -277,7 +279,7 @@ private struct CurrentGamePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 SidebarGroupHeading(title: model.text("sidebar.dealGroup"))
-                TextCommand(title: model.text("toolbar.newDeal"), marker: "sidebar.newDeal") {
+                TextCommand(title: model.text("toolbar.newDeal"), prominent: true, marker: "sidebar.newDeal") {
                     model.newDeal()
                 }
                 if model.solvableDealsAvailable {
@@ -455,15 +457,41 @@ private struct SolverPane: View {
         }
     }
 
+    /// The miner lives in its own sheet. The pane keeps one button and a short status line.
     private var solvableSearchControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(model.text("solvable.search"))
-                .font(.headline)
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .background(FrameMarker(name: "sidebar.solvable.search"))
-            Text(StringCatalog.format("solvable.count", model.catalogLanguage, model.mergedSolvableDeals.count))
-                .font(.caption)
+        VStack(alignment: .leading, spacing: 6) {
+            TextCommand(title: model.text("solvable.find"), marker: "sidebar.solvable.search") {
+                model.showSolvableSearch = true
+            }
+            Text(solvableInlineStatus)
+                .font(.callout)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .background(FrameMarker(name: "sidebar.solvable.status"))
+        }
+    }
+
+    private var solvableInlineStatus: String {
+        if let status = model.solvableSearchStatusText() {
+            return status
+        }
+        return StringCatalog.format("solvable.count", model.catalogLanguage, model.mergedSolvableDeals.count)
+    }
+}
+
+/// Find solvable deals, in its own sheet instead of inline in the narrow sidebar.
+struct SolvableSearchSheet: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.text("solvable.search"))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color(nsColor: .labelColor))
+            Text(StringCatalog.format("solvable.count", model.catalogLanguage, model.mergedSolvableDeals.count))
+                .font(.body)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .background(FrameMarker(name: "sheet.solvable.count"))
             HStack(spacing: 6) {
                 Text(model.text("solvable.minutes"))
                     .foregroundStyle(Color(nsColor: .labelColor))
@@ -473,29 +501,41 @@ private struct SolverPane: View {
                         .frame(minWidth: 20, alignment: .trailing)
                 }
                 .disabled(model.solvableSearchRunning)
-                .background(FrameMarker(name: "sidebar.solvable.minutes"))
+                .background(FrameMarker(name: "sheet.solvable.minutes"))
             }
             if model.solvableSearchRunning {
-                TextCommand(title: model.text("solvable.stop"), marker: "sidebar.solvable.stop") {
-                    model.stopSolvableSearch()
-                }
+                Button(model.text("solvable.stop")) { model.stopSolvableSearch() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .background(FrameMarker(name: "sheet.solvable.stop"))
             } else {
-                TextCommand(title: model.text("solvable.start"), marker: "sidebar.solvable.start") {
-                    model.startSolvableSearch()
-                }
+                Button(model.text("solvable.start")) { model.startSolvableSearch() }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.regular)
+                    .disabled(!SolvableDealGames.includes(model.game.metadata.id))
+                    .background(FrameMarker(name: "sheet.solvable.start"))
             }
             if let status = model.solvableSearchStatusText() {
                 Text(status)
                     .font(.callout)
                     .foregroundStyle(Color(nsColor: .labelColor))
                     .fixedSize(horizontal: false, vertical: true)
-                    .background(FrameMarker(name: "sidebar.solvable.status"))
+                    .background(FrameMarker(name: "sheet.solvable.status"))
             }
             Text(model.text("solvable.local"))
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer(minLength: 0)
+                Button(model.text("stats.done")) { model.showSolvableSearch = false }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .keyboardShortcut(.cancelAction)
+            }
         }
+        .padding(20)
+        .frame(width: 380)
     }
 }
 
@@ -610,11 +650,12 @@ private struct DealStepControl: NSViewRepresentable {
     }
 }
 
-/// A current-game command. It uses the same large blue button as Surprise Me.
+/// A current-game command. Secondary by default; New Deal is the one prominent action.
 /// A command that cannot be used stays on screen and draws disabled.
 private struct TextCommand: View {
     var title: String
     var enabled: Bool = true
+    var prominent: Bool = false
     var marker: String?
     var action: @MainActor () -> Void
 
@@ -625,7 +666,7 @@ private struct TextCommand: View {
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
-        .sidebarButtonChrome(prominent: true)
+        .sidebarButtonChrome(prominent: prominent)
         .disabled(!enabled)
         .help(title)
         .accessibilityLabel(title)

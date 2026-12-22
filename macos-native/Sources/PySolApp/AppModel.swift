@@ -196,6 +196,8 @@ final class AppModel {
     var favoritesOnly = false
     var showStats = false
     var showAbout = false
+    /// The Find Solvable Deals sheet.
+    var showSolvableSearch = false
     var aboutTab: AboutTab = .credits
     var showRules = false
     var rulesTarget = "klondike"
@@ -238,7 +240,8 @@ final class AppModel {
     /// Winning moves for the position that was searched. Not offered as a rewind in this round.
     var solverRoute: [MoveAction] = []
     var solverRunning = false
-    /// Off until the player turns it on. Available only while a stored solution still matches this position.
+    /// The player's choice, off until the player turns it on. It stays on when a move leaves the
+    /// stored route; only the route is dropped, and a new one is searched for.
     var solverAsHint = false
     /// Bundled lists shipped with the app, keyed by game id.
     var bundledSolvableDeals: [String: SolvableDealList] = [:]
@@ -738,6 +741,16 @@ final class AppModel {
         visibleGames.filter { $0.category == category }
     }
 
+    /// The Won card's New Deal. A win reached by Auto-Complete keeps the replay flag up until the
+    /// last replay step ends, so a click in that moment used to do nothing. The game is already
+    /// won, so the replay is finished and the new deal goes ahead.
+    func newDealFromWinCard() {
+        if game.state.won, isReplaying {
+            cancelReplay()
+        }
+        newDeal()
+    }
+
     func newDeal() {
         guard !isReplaying else { return }
         guard solverAllows(.newDeal) else { return }
@@ -947,16 +960,22 @@ final class AppModel {
         }
     }
 
+    /// Shown once a solution for this position is stored, and kept on screen while the player
+    /// has it on, even while the solver is looking for a route for a new position.
     var solverAsHintAvailable: Bool {
-        !solverRunning && !game.state.won && hintRoute.indices.contains(hintRouteIndex)
+        guard !game.state.won else { return false }
+        if solverAsHint { return true }
+        return !solverRunning && hintRoute.indices.contains(hintRouteIndex)
     }
 
     func setSolverAsHint(_ enabled: Bool) {
-        guard solverAsHintAvailable else {
+        guard enabled else {
             solverAsHint = false
             return
         }
-        solverAsHint = enabled
+        guard solverAsHintAvailable else { return }
+        solverAsHint = true
+        scheduleAutomaticSolver()
     }
 
     /// Next stored solution move, labeled the same way a generic hint is labeled.
@@ -2291,7 +2310,7 @@ final class AppModel {
         statusTask = nil
     }
 
-    private func cancelReplay() {
+    fileprivate func cancelReplay() {
         replayTask?.cancel()
         replayTask = nil
         isReplaying = false

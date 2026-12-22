@@ -71,6 +71,9 @@ struct ContentView: View {
             .sheet(isPresented: $model.showAbout) {
                 AboutSheet(model: model)
             }
+            .sheet(isPresented: $model.showSolvableSearch) {
+                SolvableSearchSheet(model: model)
+            }
             .confirmationDialog(
                 model.text("solver.interrupt.title"),
                 isPresented: $model.confirmSolverCancel,
@@ -130,9 +133,20 @@ struct GameCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button(model.text("toolbar.newDeal")) { GameWindowActions.newDealOrShow(model: model) }
                 .modifier(MenuKey(action: .newDeal))
+            if model.solvableDealsAvailable {
+                Button(model.text("solvable.newDeal")) { model.newSolvableDeal() }
+                    .modifier(MenuKey(action: .newSolvableDeal))
+                    .disabled(model.isReplaying)
+            }
             Button(model.text("toolbar.restartDeal")) { model.restartDeal() }
                 .modifier(MenuKey(action: .restartDeal))
                 .disabled(model.isReplaying)
+            Button(model.text("deal.previous")) { model.stepDeal(by: -1) }
+                .modifier(MenuKey(action: .previousDeal))
+                .disabled(!model.canStepToPreviousDeal)
+            Button(model.text("deal.next")) { model.stepDeal(by: 1) }
+                .modifier(MenuKey(action: .nextDeal))
+                .disabled(!model.canStepToNextDeal)
             Divider()
             Button(model.text("toolbar.surprise")) { model.surpriseMe() }
                 .modifier(MenuKey(action: .surprise))
@@ -172,9 +186,6 @@ struct GameCommands: Commands {
             Button(model.text("toolbar.autoComplete")) { model.autoComplete() }
                 .modifier(MenuKey(action: .autoComplete))
                 .disabled(model.isReplaying || model.game.state.won)
-            Button(model.text("menu.stopSolver")) { model.stopSolver() }
-                .modifier(MenuKey(action: .stopSolver))
-                .disabled(!model.solverRunning)
             Button(model.text("menu.dealFromStock")) { model.dealStock() }
                 .modifier(MenuKey(action: .dealStock))
                 .disabled(!model.canDealStock)
@@ -183,20 +194,60 @@ struct GameCommands: Commands {
                 .modifier(MenuKey(action: .dealNumber))
                 .disabled(model.isReplaying)
             Divider()
+            Menu(model.text("solver.section")) {
+                Button(model.text("solver.check")) { model.startManualSolver() }
+                    .modifier(MenuKey(action: .checkDeal))
+                    .disabled(model.isReplaying || model.solverRunning)
+                Button(model.text("menu.stopSolver")) { model.stopSolver() }
+                    .modifier(MenuKey(action: .stopSolver))
+                    .disabled(!model.solverRunning)
+                Divider()
+                Toggle(
+                    model.text("solver.asHint"),
+                    isOn: Binding(
+                        get: { model.solverAsHint },
+                        set: { value in
+                            MainActor.assumeIsolated {
+                                model.setSolverAsHint(value)
+                            }
+                        }
+                    )
+                )
+                .disabled(!model.solverAsHintAvailable)
+                Toggle(
+                    model.text("solver.automaticMenu"),
+                    isOn: Binding(
+                        get: { model.automaticSolverSwitchOn },
+                        set: { value in
+                            MainActor.assumeIsolated {
+                                model.setAutomaticSolver(value)
+                            }
+                        }
+                    )
+                )
+                .disabled(!model.automaticSolverAvailable)
+                if SolvableDealGames.includes(model.game.metadata.id) {
+                    Divider()
+                    Button(model.text("solvable.find")) { model.presentSolvableSearch() }
+                }
+            }
+            Divider()
             Button(model.text("toolbar.rules")) { model.presentRules() }
                 .modifier(MenuKey(action: .rules))
             Button(model.text("toolbar.statistics")) { model.showStats = true }
                 .modifier(MenuKey(action: .statistics))
             Divider()
-            Button {
-                model.favoritesOnly.toggle()
-            } label: {
-                if model.favoritesOnly {
-                    Label(model.text("browser.favorites"), systemImage: "checkmark")
-                } else {
-                    Text(model.text("browser.favorites"))
-                }
-            }
+            Toggle(
+                model.text("browser.favorites"),
+                isOn: Binding(
+                    get: { model.favoritesOnly },
+                    set: { value in
+                        MainActor.assumeIsolated {
+                            model.favoritesOnly = value
+                        }
+                    }
+                )
+            )
             .modifier(MenuKey(action: .favorites))
             Button(model.profile.isFavorite(model.game.metadata.id) ? model.text("menu.removeFavorite") : model.text("menu.addFavorite")) {
                 model.toggleFavorite(model.game.metadata.id)

@@ -105,3 +105,23 @@ import Testing
     try store.saveProfile(chosen)
     #expect(try store.loadProfile() == chosen)
 }
+
+@Test func multiCardHintsNameTheFirstCardOfTheGroup() throws {
+    // Yukon-style column: the 6 of clubs sits under the 9 of hearts, and two cards move onto the 7 of diamonds.
+    let source = Pile(id: 0, kind: .tableau, cards: [
+        Card(id: 1, suit: .spades, rank: .king, faceUp: true),
+        Card(id: 2, suit: .clubs, rank: .six, faceUp: true),
+        Card(id: 3, suit: .hearts, rank: .nine, faceUp: true)
+    ], label: "Column 1")
+    let target = Pile(id: 1, kind: .tableau, cards: [
+        Card(id: 4, suit: .diamonds, rank: .seven, faceUp: true)
+    ], label: "Column 2")
+    let empty = Pile(id: 2, kind: .tableau, cards: [], label: "Column 3")
+    let state = GameState(piles: [source, target, empty])
+    let onto = Move(action: .transfer(from: 0, to: 1, count: 2), label: "Move 2 cards")
+    #expect(MovePhrases.describe(onto, state: state, language: .en) == "Move 6 of Clubs (2 cards) onto 7 of Diamonds")
+    #expect(MovePhrases.describe(onto, state: state, language: .ptBR) == "Mover 6 de Paus (2 cartas) sobre 7 de Ouros")
+    let toEmpty = Move(action: .transfer(from: 0, to: 2, count: 2), label: "Move 2 cards")
+    #expect(MovePhrases.describe(toEmpty, state: state, language: .en) == "Move 6 of Clubs (2 cards) to Column 3")
+    #expect(MovePhrases.describe(toEmpty, state: state, language: .ptBR) == "Mover 6 de Paus (2 cartas) para Coluna 3")
+}
