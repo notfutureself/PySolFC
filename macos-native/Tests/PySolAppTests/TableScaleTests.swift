@@ -160,26 +160,6 @@ import PySolEngine
     #expect(TableMotion.flightHold + 0.001 >= TableMotion.flightDuration)
 }
 
-@MainActor
-@Test func enabledToolbarIconUsesTheLabelColor() throws {
-    #expect(ToolbarIconInk.color(enabled: true) == .labelColor)
-    #expect(ToolbarIconInk.color(enabled: false) == .disabledControlTextColor)
-    let appearance = NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()
-    let enabledColor = ToolbarIconInk.resolvedColor(enabled: true, appearance: appearance)
-    let disabledColor = ToolbarIconInk.resolvedColor(enabled: false, appearance: appearance)
-    #expect(brightness(enabledColor) < 0.2)
-    #expect(brightness(enabledColor) < brightness(disabledColor))
-
-    let enabled = ToolbarIconInk.symbol(named: "lightbulb", enabled: true, dark: false)
-    let disabled = ToolbarIconInk.symbol(named: "lightbulb", enabled: false, dark: false)
-    #expect(enabled.isTemplate == false)
-    #expect(disabled.isTemplate == false)
-    let enabledInk = try #require(inkBrightness(enabled))
-    let disabledInk = try #require(inkBrightness(disabled))
-    #expect(enabledInk < 0.35)
-    #expect(enabledInk < disabledInk)
-}
-
 @Test func closingSidebarAndResizeKeepTheProposedWidth() {
     let growing = TableColumnSpan(visibleWidth: 1130, columnWidth: 1130)
     #expect(growing.layoutWidth(proposed: 1130) == 1130)
@@ -278,28 +258,6 @@ private func sample(_ image: CGImage, x: Int, y: Int) -> (Int, Int, Int, Int) {
 
 private func distance(_ lhs: (Int, Int, Int, Int), _ rhs: (Int, Int, Int, Int)) -> Int {
     abs(lhs.0 - rhs.0) + abs(lhs.1 - rhs.1) + abs(lhs.2 - rhs.2)
-}
-
-private func brightness(_ color: NSColor) -> CGFloat {
-    let rgb = color.usingColorSpace(.sRGB) ?? color
-    return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
-}
-
-/// Average brightness of the opaque ink. Clear pixels are the background, not the glyph.
-private func inkBrightness(_ image: NSImage) -> CGFloat? {
-    guard let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first else { return nil }
-    var sum = 0.0
-    var count = 0.0
-    for y in 0..<rep.pixelsHigh {
-        for x in 0..<rep.pixelsWide {
-            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            if color.alphaComponent < 0.45 { continue }
-            sum += brightness(color)
-            count += 1
-        }
-    }
-    guard count > 4 else { return nil }
-    return sum / count
 }
 
 private func cascadeStep(in geometry: TableGeometry, pile: Int) throws -> CGFloat {

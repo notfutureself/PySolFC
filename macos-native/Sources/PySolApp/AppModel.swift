@@ -422,7 +422,7 @@ final class AppModel {
         guard measuredSidebarHidden != hidden else { return }
         measuredSidebarHidden = hidden
         if let gameWindow {
-            SidebarTitlebarButton.sync(window: gameWindow, model: self)
+            FullscreenSidebarTitlebar.sync(window: gameWindow)
         }
     }
 

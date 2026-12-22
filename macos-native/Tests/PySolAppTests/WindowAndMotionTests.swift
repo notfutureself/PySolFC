@@ -5,58 +5,6 @@ import Testing
 import PySolEngine
 @testable import PySolApp
 
-@Test func toolbarSeamFollowsAnOpenSidebarAndLeavesAClosedOneAlone() {
-    #expect(ToolbarSeam.sidebarEdge(columns: [
-        CGRect(x: 0, y: 0, width: 250, height: 700),
-        CGRect(x: 251, y: 0, width: 949, height: 700)
-    ]) == 250)
-    #expect(ToolbarSeam.sidebarEdge(columns: [
-        CGRect(x: 0, y: 0, width: 220, height: 700),
-        CGRect(x: 221, y: 0, width: 979, height: 700)
-    ]) == 220)
-    #expect(ToolbarSeam.sidebarEdge(columns: [
-        CGRect(x: 0, y: 0, width: 320, height: 700),
-        CGRect(x: 321, y: 0, width: 879, height: 700)
-    ]) == 320)
-    #expect(ToolbarSeam.sidebarEdge(columns: [
-        CGRect(x: 0, y: 0, width: 1200, height: 700)
-    ]) == nil)
-    #expect(ToolbarSeam.sidebarEdge(columns: [
-        CGRect(x: 0, y: 0, width: 8, height: 700),
-        CGRect(x: 8, y: 0, width: 1192, height: 700)
-    ]) == nil)
-
-    #expect(ToolbarSeam.detailBackground(minX: 248, width: 952, edge: 250) == ToolbarSeam.Correction(minX: 250, width: 950))
-    #expect(ToolbarSeam.detailBackground(minX: 218, width: 982, edge: 220) == ToolbarSeam.Correction(minX: 220, width: 980))
-    #expect(ToolbarSeam.detailBackground(minX: 318, width: 882, edge: 320) == ToolbarSeam.Correction(minX: 320, width: 880))
-    #expect(ToolbarSeam.detailBackground(minX: 250, width: 950, edge: 250) == nil)
-    #expect(ToolbarSeam.detailBackground(minX: 0, width: 250, edge: 250) == nil)
-
-    #expect(ToolbarSeam.divider(minX: 245, width: 5, edge: 250) == ToolbarSeam.Correction(minX: 250, width: 5))
-    #expect(ToolbarSeam.divider(minX: 215, width: 5, edge: 220) == ToolbarSeam.Correction(minX: 220, width: 5))
-    #expect(ToolbarSeam.divider(minX: 315, width: 5, edge: 320) == ToolbarSeam.Correction(minX: 320, width: 5))
-    #expect(ToolbarSeam.divider(minX: 250, width: 5, edge: 250) == nil)
-
-}
-
-@MainActor
-@Test func titlebarChromeLetsContentContinueUnderTheTrafficLights() {
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-        backing: .buffered,
-        defer: false
-    )
-    window.isReleasedWhenClosed = false
-    window.titlebarAppearsTransparent = false
-    window.titlebarSeparatorStyle = .automatic
-    TitlebarChrome.apply(to: window)
-    #expect(window.titlebarAppearsTransparent)
-    #expect(window.titlebarSeparatorStyle == .none)
-    #expect(window.styleMask.contains(.fullSizeContentView))
-    window.close()
-}
-
 @Test func closingTheLastWindowDoesNotQuitAndCommandNDealsOnlyWhileItIsOpen() {
     #expect(GameWindowPolicy.quitsWhenLastWindowCloses == false)
     #expect(GameWindowPolicy.allowsWindowTabbing == false)
@@ -137,80 +85,6 @@ import PySolEngine
     #expect(menu.items.map(\.title) == ["New Deal"])
 
 }
-
-@MainActor
-@Test func sidebarSymbolIsAVectorAtTheTrafficLightSize() throws {
-    let symbol = SidebarTitlebarButton.symbol(pointSize: 32)
-    #expect(symbol.representations.contains { $0 is NSBitmapImageRep } == false)
-    let draw = SidebarTitlebarButton.symbolDraw()
-    // `sidebar.leading` draws its strokes larger than the symbol point size and inside a
-    // bigger typographic image. The point size is the one whose ink fills the 17×15 box.
-    #expect(draw.pointSize > 12)
-    #expect(draw.pointSize < 20)
-    #expect(draw.imageSize.width > draw.ink.width)
-    #expect(draw.imageSize.height > draw.ink.height)
-    #expect(draw.ink.width >= 14)
-    #expect(draw.ink.width <= 18)
-    #expect(draw.ink.height >= 12)
-    #expect(draw.ink.height <= 16)
-
-    let scale: CGFloat = 3
-    let bounds = NSRect(origin: .zero, size: SidebarTitlebarButton.buttonSize)
-    let pixelsWide = Int((bounds.width * scale).rounded(.up))
-    let pixelsHigh = Int((bounds.height * scale).rounded(.up))
-    let rep = try #require(NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: pixelsWide,
-        pixelsHigh: pixelsHigh,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    ))
-    rep.size = bounds.size
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
-        SidebarTitlebarButton.drawSymbol(in: bounds)
-    }
-    NSGraphicsContext.restoreGraphicsState()
-
-    var minX = pixelsWide
-    var minY = pixelsHigh
-    var maxX = -1
-    var maxY = -1
-    var partial = 0
-    for y in 0..<pixelsHigh {
-        for x in 0..<pixelsWide {
-            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            let alpha = color.alphaComponent
-            if alpha > 0.08, alpha < 0.92 { partial += 1 }
-            guard alpha > 0.25 else { continue }
-            let luminance = color.redComponent + color.greenComponent + color.blueComponent
-            guard luminance < 1.6 else { continue }
-            minX = min(minX, x)
-            maxX = max(maxX, x)
-            minY = min(minY, y)
-            maxY = max(maxY, y)
-        }
-    }
-    #expect(maxX >= minX)
-    let ink = CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
-    #expect(ink.width >= 14)
-    #expect(ink.height >= 12)
-    let midX = (CGFloat(minX) + CGFloat(maxX)) / 2 / scale
-    let midY = (CGFloat(minY) + CGFloat(maxY)) / 2 / scale
-    #expect(abs(midX - bounds.midX) < 2)
-    #expect(abs(midY - bounds.midY) < 2)
-    // A vector drawn at this scale antialiases. A bitmap cropped at scale 2 and enlarged does not
-    // leave this many partial pixels across a 17-point glyph.
-    #expect(partial > 40)
-}
-
-
 
 @Test func coveredPileKeepsTheCardUntilTheHoldEndsInFadeAndOverlap() {
     let now = Date(timeIntervalSinceReferenceDate: 10_000)

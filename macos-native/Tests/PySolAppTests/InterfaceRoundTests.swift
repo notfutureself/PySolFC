@@ -620,8 +620,7 @@ private func expectChrome(
     report: String
 ) throws {
     try expectSidebarButton(model, window: window, report: report)
-    ToolbarSeam.align(window: window)
-    SidebarTitlebarButton.sync(window: window, model: model)
+    FullscreenSidebarTitlebar.sync(window: window)
     // Review 25g: the title bar is the system one that carries the official sidebar toggle,
     // so it keeps the system background and separator instead of the earlier transparent style.
     // Review 25g: the official sidebar toggle lives in the system toolbar, which stays visible.
@@ -659,12 +658,6 @@ private func expectSidebarButton(_ model: AppModel, window: NSWindow, report: St
     #expect(visibleItems.allSatisfy { gameLabels.contains($0.label) == false }, Comment(rawValue: report))
     let toggle = try #require(systemSidebarToggle(in: window), Comment(rawValue: "system sidebar toggle missing\n\(report)"))
     #expect(toggle.isHidden == false, Comment(rawValue: report))
-    if let accessory = findIdentifiedButton(SidebarTitlebarButton.identifier, in: window) {
-        #expect(accessory.isHidden, Comment(rawValue: report))
-    }
-    if let floating = SidebarFloatingButton.installed(in: window) {
-        #expect(floating.isHidden, Comment(rawValue: report))
-    }
     let frame = toggle.convert(toggle.bounds, to: nil)
     #expect(frame.width >= 18, Comment(rawValue: "toggle \(frame)\n\(report)"))
     #expect(frame.height >= 18, Comment(rawValue: "toggle \(frame)\n\(report)"))
@@ -685,38 +678,6 @@ func systemSidebarToggle(in window: NSWindow) -> NSView? {
 @MainActor
 private func sidebarOpen(_ window: NSWindow) -> Bool {
     TableColumnSpan.sidebarIsHidden(in: window) == false
-}
-
-/// Dark pixels the sidebar button actually paints. The button cell used to keep a large image and draw a dot.
-@MainActor
-private func drawnGlyphSpan(_ button: NSButton) -> CGSize {
-    let scale = button.window?.backingScaleFactor ?? 2
-    let bounds = button.bounds
-    guard bounds.width > 1, bounds.height > 1,
-          let rep = button.bitmapImageRepForCachingDisplay(in: bounds) else { return .zero }
-    button.cacheDisplay(in: bounds, to: rep)
-    let pixelsWide = rep.pixelsWide
-    let pixelsHigh = rep.pixelsHigh
-    var minX = pixelsWide
-    var minY = pixelsHigh
-    var maxX = 0
-    var maxY = 0
-    var any = false
-    for y in 0..<pixelsHigh {
-        for x in 0..<pixelsWide {
-            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            let coverage = color.alphaComponent
-            let luminance = color.redComponent + color.greenComponent + color.blueComponent
-            guard coverage > 0.25, luminance < 1.6 else { continue }
-            any = true
-            minX = min(minX, x)
-            maxX = max(maxX, x)
-            minY = min(minY, y)
-            maxY = max(maxY, y)
-        }
-    }
-    guard any else { return .zero }
-    return CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
 }
 
 /// The native toolbar title is the game name and the subtitle under it holds the four stats.
@@ -892,29 +853,6 @@ private func controlLabel(_ view: NSView) -> String {
         return label
     }
     return ""
-}
-
-@MainActor
-private func findIdentifiedButton(_ identifier: String, in window: NSWindow) -> NSButton? {
-    var found: NSButton?
-    func walk(_ view: NSView) {
-        if let button = view as? NSButton, button.identifier?.rawValue == identifier {
-            let frame = button.convert(button.bounds, to: nil)
-            if frame.width > 8, frame.height > 8 {
-                found = button
-            }
-        }
-        for subview in view.subviews { walk(subview) }
-    }
-    if let content = window.contentView {
-        walk(content)
-        var ancestor = content.superview
-        while let view = ancestor {
-            walk(view)
-            ancestor = view.superview
-        }
-    }
-    return found
 }
 
 @MainActor

@@ -45,7 +45,6 @@ struct TableScreen: View {
                     ColumnSpanProbe(
                         onChange: { model.noteColumnSpan($0) },
                         onWindow: { model.noteGameWindow($0) },
-                        onFrame: { _ in },
                         onSidebarHidden: { model.noteSidebarHidden($0) }
                     )
                 }
@@ -80,14 +79,12 @@ struct TableScreen: View {
 private struct ColumnSpanProbe: NSViewRepresentable {
     var onChange: (TableColumnSpan) -> Void
     var onWindow: (NSWindow?) -> Void
-    var onFrame: (NSWindow) -> Void
     var onSidebarHidden: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> ColumnSpanView {
         let view = ColumnSpanView()
         view.onChange = onChange
         view.onWindow = onWindow
-        view.onFrame = onFrame
         view.onSidebarHidden = onSidebarHidden
         return view
     }
@@ -95,14 +92,10 @@ private struct ColumnSpanProbe: NSViewRepresentable {
     func updateNSView(_ nsView: ColumnSpanView, context: Context) {
         nsView.onChange = onChange
         nsView.onWindow = onWindow
-        nsView.onFrame = onFrame
         nsView.onSidebarHidden = onSidebarHidden
         nsView.onWindow(nsView.window)
         if let hidden = TableColumnSpan.sidebarIsHidden(from: nsView) {
             nsView.onSidebarHidden(hidden)
-        }
-        if let window = nsView.window {
-            nsView.onFrame(window)
         }
     }
 }
@@ -110,7 +103,6 @@ private struct ColumnSpanProbe: NSViewRepresentable {
 final class ColumnSpanView: NSView {
     var onChange: (TableColumnSpan) -> Void = { _ in }
     var onWindow: (NSWindow?) -> Void = { _ in }
-    var onFrame: (NSWindow) -> Void = { _ in }
     var onSidebarHidden: (Bool) -> Void = { _ in }
     private var displayLink: CADisplayLink?
     private var last: TableColumnSpan?
@@ -129,7 +121,6 @@ final class ColumnSpanView: NSView {
         onWindow(window)
         stopDisplayLink()
         guard let window else { return }
-        onFrame(window)
         // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
         let link = window.displayLink(target: self, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
@@ -149,13 +140,8 @@ final class ColumnSpanView: NSView {
         if let window {
             FullscreenSidebarTitlebar.sync(window: window)
         }
-        // Measure before the title-bar button is synced, so its label matches the column
-        // that is actually on screen.
         if let hidden = TableColumnSpan.sidebarIsHidden(from: self) {
             onSidebarHidden(hidden)
-        }
-        if let window {
-            onFrame(window)
         }
         guard let span = TableColumnSpan.measure(from: self) else { return }
         if let last, last.nearlyEquals(span) { return }
@@ -251,237 +237,6 @@ extension TableColumnSpan {
         return sidebar.isHidden || sidebar.frame.width < 40
     }
 }
-
-/// Enabled toolbar icons use the label color, which is black on a light toolbar.
-/// A template symbol is faint gray until the pointer enters, and that hover color then sticks.
-/// Gray is reserved for a control that cannot be used right now. The hover plate is the toolbar's own.
-struct ToolbarIconLabel: View {
-    var title: String
-    var systemImage: String
-    var enabled: Bool = true
-
-    var body: some View {
-        // The system image keeps the toolbar item's size and the hover plate, but it is the
-        // symbol the toolbar paints faint gray. Drawing the bitmap on top left that gray glyph
-        // visible behind it, larger and shifted, so each enabled icon looked doubled.
-        // The system image stays in the layout and is not drawn.
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: systemImage)
-                .opacity(0)
-        }
-        .overlay {
-            // Keep the bitmap view in the tree, not drawn, so the enabled-state check
-            // can still read whether this control can be used.
-            ToolbarSymbol(name: systemImage, enabled: enabled)
-                .opacity(0)
-        }
-        .overlay {
-            // Draw the same system symbol SwiftUI uses for the toolbar, so size and
-            // centering match the untouched icons. The bitmap path drew it smaller and low.
-            Image(systemName: systemImage)
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(enabled ? Color(nsColor: .labelColor) : Color(nsColor: .disabledControlTextColor))
-        }
-    }
-}
-
-@MainActor
-enum ToolbarIconInk {
-    /// Matches the toolbar glyph. The bitmap is this size in points, so the item does not grow.
-    static let symbolPointSize: CGFloat = 16
-
-    static func color(enabled: Bool) -> NSColor {
-        enabled ? .labelColor : .disabledControlTextColor
-    }
-
-    /// Label and disabled colors baked to plain sRGB. The catalog colors are black or white with an
-    /// alpha, so reading the components and forcing them opaque made a disabled icon black too.
-    /// Enabled ink is the solid label color. Disabled ink is that color over the window, which is gray
-    /// on a light toolbar. A vibrant toolbar cannot retint a bitmap.
-    static func resolvedColor(enabled: Bool, appearance: NSAppearance) -> NSColor {
-        let ink = sample(color(enabled: enabled), appearance: appearance)
-        if enabled {
-            return NSColor(srgbRed: ink.red, green: ink.green, blue: ink.blue, alpha: 1)
-        }
-        let paper = sample(.windowBackgroundColor, appearance: appearance)
-        let alpha = ink.alpha
-        return NSColor(
-            srgbRed: ink.red * alpha + paper.red * (1 - alpha),
-            green: ink.green * alpha + paper.green * (1 - alpha),
-            blue: ink.blue * alpha + paper.blue * (1 - alpha),
-            alpha: 1
-        )
-    }
-
-    private static func sample(_ color: NSColor, appearance: NSAppearance) -> (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: 1,
-            pixelsHigh: 1,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ), let context = NSGraphicsContext(bitmapImageRep: rep) else {
-            return (0, 0, 0, 1)
-        }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        appearance.performAsCurrentDrawingAppearance {
-            color.setFill()
-            NSRect(x: 0, y: 0, width: 1, height: 1).fill()
-        }
-        context.flushGraphics()
-        NSGraphicsContext.restoreGraphicsState()
-        guard let pixel = rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB) else {
-            return (0, 0, 0, 1)
-        }
-        return (pixel.redComponent, pixel.greenComponent, pixel.blueComponent, pixel.alphaComponent)
-    }
-
-    /// A non-template bitmap. Hover can no longer swap the symbol for a resolved tint and leave it there.
-    static func symbol(named name: String, enabled: Bool, dark: Bool) -> NSImage {
-        symbol(named: name, pointSize: symbolPointSize, weight: .regular, enabled: enabled, dark: dark)
-    }
-
-    static func symbol(named name: String, pointSize: CGFloat, weight: NSFont.Weight, enabled: Bool, dark: Bool) -> NSImage {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) ?? NSAppearance.currentDrawing()
-        let color = resolvedColor(enabled: enabled, appearance: appearance)
-        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-        let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
-        let painted = (base?.copy() as? NSImage) ?? NSImage(size: NSSize(width: pointSize, height: pointSize))
-        painted.isTemplate = true
-        return recolor(painted, color: color)
-    }
-
-    /// The symbol is a mask. Its alpha is coverage; the RGB is the baked label or disabled color.
-    private static func recolor(_ symbol: NSImage, color: NSColor) -> NSImage {
-        let ink = color.usingColorSpace(.sRGB) ?? color
-        let size = symbol.size
-        guard size.width > 0.5, size.height > 0.5 else {
-            symbol.isTemplate = false
-            return symbol
-        }
-        let result = NSImage(size: size)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        for scale in [CGFloat(2), CGFloat(3)] {
-            let pixelsWide = max(1, Int((size.width * scale).rounded(.up)))
-            let pixelsHigh = max(1, Int((size.height * scale).rounded(.up)))
-            let bytesPerRow = pixelsWide * 4
-            guard let context = CGContext(
-                data: nil,
-                width: pixelsWide,
-                height: pixelsHigh,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { continue }
-            let graphics = NSGraphicsContext(cgContext: context, flipped: false)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = graphics
-            graphics.imageInterpolation = .high
-            symbol.draw(in: NSRect(origin: .zero, size: size))
-            NSGraphicsContext.restoreGraphicsState()
-            guard let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { continue }
-            let red = UInt8((min(1, max(0, ink.redComponent)) * 255).rounded())
-            let green = UInt8((min(1, max(0, ink.greenComponent)) * 255).rounded())
-            let blue = UInt8((min(1, max(0, ink.blueComponent)) * 255).rounded())
-            for index in stride(from: 0, to: pixelsWide * pixelsHigh * 4, by: 4) {
-                let coverage = bytes[index + 3]
-                bytes[index] = UInt8((Int(red) * Int(coverage)) / 255)
-                bytes[index + 1] = UInt8((Int(green) * Int(coverage)) / 255)
-                bytes[index + 2] = UInt8((Int(blue) * Int(coverage)) / 255)
-            }
-            guard let cgImage = context.makeImage() else { continue }
-            let rep = NSBitmapImageRep(cgImage: cgImage)
-            rep.size = size
-            result.addRepresentation(rep)
-        }
-        result.isTemplate = false
-        return result
-    }
-}
-
-private struct ToolbarSymbol: NSViewRepresentable {
-    var name: String
-    var enabled: Bool
-
-    func makeNSView(context: Context) -> ToolbarSymbolView {
-        let view = ToolbarSymbolView()
-        view.name = name
-        view.enabled = enabled
-        return view
-    }
-
-    func updateNSView(_ view: ToolbarSymbolView, context: Context) {
-        view.setSymbol(name: name, enabled: enabled)
-    }
-}
-
-/// Draws one toolbar glyph. Clicks pass through to the toolbar button, whose hover plate stays.
-final class ToolbarSymbolView: NSView {
-    var name = ""
-    var enabled = true
-    private var cached: NSImage?
-    private var cacheKey = ""
-
-    override var isOpaque: Bool { false }
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        setAccessibilityElement(false)
-        needsDisplay = true
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        cacheKey = ""
-        needsDisplay = true
-    }
-
-    func setSymbol(name: String, enabled: Bool) {
-        guard name != self.name || enabled != self.enabled else { return }
-        self.name = name
-        self.enabled = enabled
-        cacheKey = ""
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let key = "\(name)|\(enabled)|\(dark)"
-        let image: NSImage
-        if key == cacheKey, let cached {
-            image = cached
-        } else {
-            image = ToolbarIconInk.symbol(named: name, enabled: enabled, dark: dark)
-            cached = image
-            cacheKey = key
-        }
-        let size = image.size
-        guard size.width > 0.5, size.height > 0.5 else { return }
-        let rect = NSRect(
-            x: bounds.midX - size.width / 2,
-            y: bounds.midY - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-}
-
 
 /// Even gaps, including the ends, so moves, time, and score stay apart when the toolbar has room.
 /// Obstacles, such as the game name, split that space. Labels stay in the pieces that remain.
