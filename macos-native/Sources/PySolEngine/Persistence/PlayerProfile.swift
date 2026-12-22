@@ -49,7 +49,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet: CardSoundSet = .casino,
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
-        cardMotion: CardMotionStyle = .fade
+        cardMotion: CardMotionStyle = .overlap
     ) {
         self.stats = stats
         self.favorites = favorites
@@ -90,7 +90,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
-        cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .fade
+        cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .overlap
     }
 
     public func encode(to encoder: Encoder) throws {

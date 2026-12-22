@@ -49,8 +49,8 @@ private func expectClickHitsTheCard(
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     model.installGame(try #require(GameCatalog.make(id: "klondike", dealNumber: 1)))
-    #expect(model.profile.cardMotion == .fade)
-    if motion != .fade {
+    #expect(model.profile.cardMotion == .overlap)
+    if motion != .overlap {
         model.setCardMotion(motion)
     }
     let window = try await hostHit(model, sidebar: sidebar)

@@ -188,9 +188,10 @@ final class AppModel {
     var profile: PlayerProfile
     var library: AssetLibrary
     var theme: FeltTheme
-    private let art = CardArt()
+    let art = CardArt()
+    let metalBridge = MetalTableBridge()
     private let sounds = SoundBoard()
-    private let classicDeckURL: URL?
+    let classicDeckURL: URL?
 
     var searchText = ""
     var favoritesOnly = false
@@ -2121,6 +2122,9 @@ final class AppModel {
     /// Drops flight raises whose timer has elapsed. Cards pinned by a drag stay up until the drag ends.
     func sweepRaises(at now: Date = Date()) {
         guard raisedUntil.contains(where: { $0.value <= now }) else { return }
+        for (id, until) in raisedUntil where until <= now {
+            settleOffsets.removeValue(forKey: id)
+        }
         raisedUntil = raisedUntil.filter { $0.value > now }
         if raisedUntil.isEmpty {
             raiseTask?.cancel()

@@ -16,7 +16,9 @@ import Testing
         #expect(r.librarySource == .runtimeSource || r.librarySource == .bundledMetallib)
         #expect(MetalTableSupport.isAvailable)
         #expect(MemoryLayout<FeltUniforms>.stride == 96)
-        #expect(MemoryLayout<SlotInstance>.stride == 32)
+        #expect(MemoryLayout<SlotInstance>.stride == 48)
+        #expect(MemoryLayout<CardInstance>.stride == 80)
+        #expect(MemoryLayout<TableTransform>.stride == 16)
     }
 
     @Test func bundledMetallibIsPreferredWhenPresent() throws {

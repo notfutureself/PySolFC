@@ -75,7 +75,7 @@ import PySolEngine
             try await Task.sleep(for: .milliseconds(160))
             window.layoutIfNeeded()
             window.displayIfNeeded()
-            let image = try #require(cachePhase12(window) ?? windowListPhase12(window))
+            let image = try #require(windowListPhase12(window) ?? cachePhase12(window))
             let markers = cardMarkersPhase12(in: window)
             let linger = try #require(markers.first { $0.name == "card.linger.\(covered.cardID)" })
             let paper = samplePaperPhase12(image, window: window, marker: linger, dx: 36, dy: 28)

@@ -170,7 +170,7 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     #expect(model.profile.automaticHints)
-    #expect(model.profile.cardMotion == .fade)
+    #expect(model.profile.cardMotion == .overlap)
 
     var found: (from: Int, to: Int, count: Int)?
     for _ in 0..<40 {
@@ -201,14 +201,14 @@ import PySolEngine
 
     let saved = try GameStore(directory: directory).loadProfile()
     #expect(saved.automaticHints == false)
-    #expect(saved.cardMotion == .fade)
-    model.setCardMotion(.overlap)
+    #expect(saved.cardMotion == .overlap)
+    model.setCardMotion(.fade)
     let written = try GameStore(directory: directory).loadProfile()
     #expect(written.automaticHints == false)
-    #expect(written.cardMotion == .overlap)
+    #expect(written.cardMotion == .fade)
     let reloaded = AppModel(storeDirectory: directory)
     #expect(reloaded.profile.automaticHints == false)
-    #expect(reloaded.profile.cardMotion == .overlap)
+    #expect(reloaded.profile.cardMotion == .fade)
     reloaded.setLanguage(.en)
     #expect(reloaded.text("settings.motionOverlap") == "Dry overlap")
     #expect(reloaded.text("settings.automaticHintsOff") == "Automatic hints off")

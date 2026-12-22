@@ -10,7 +10,7 @@ struct TableScreen: View {
         ZStack {
             // The title bar is transparent, so the felt continues under the traffic lights
             // and the sidebar button. There is no separate title-bar fill over the table.
-            MetalFeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
+            MetalFeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile, bridge: model.metalBridge)
                 .ignoresSafeArea(edges: .top)
             // The same translucent material as the sidebar, across the top of the table under the
             // native toolbar title and subtitle, so both stay legible over the dark felt.
@@ -30,7 +30,7 @@ struct TableScreen: View {
                 let area = CGSize(width: width, height: proposed.height)
                 ScrollView([.horizontal, .vertical]) {
                     // Identity follows the ruleset so a switch never diffs the previous game's slots.
-                    TableCanvas(model: model, area: area)
+                    TableCanvas(model: model, area: area, metalBridge: model.metalBridge, topSafeAreaInset: proxy.safeAreaInsets.top)
                         .id(model.game.metadata.id)
                 }
                 .scrollContentBackground(.hidden)
@@ -352,6 +352,8 @@ enum WinCardChrome {
 private struct TableCanvas: View {
     var model: AppModel
     var area: CGSize
+    var metalBridge: MetalTableBridge
+    var topSafeAreaInset: CGFloat
 
     var body: some View {
         // One snapshot: slot indices and the pile array come from the same game value.
@@ -376,69 +378,350 @@ private struct TableCanvas: View {
             width: max(geometry.size.width, usable.width),
             height: max(geometry.size.height, usable.height)
         )
+        let useMetal = MetalTableSupport.isAvailable
+        if useMetal {
+            let scene = buildMetalScene(
+                geometry: geometry,
+                piles: piles,
+                held: held,
+                absent: absent,
+                home: home,
+                revealed: revealed,
+                lingering: lingering,
+                gathering: gathering,
+                dealing: dealing,
+                dealingIDs: dealingIDs,
+                metrics: metrics
+            )
+            let atlasSource = MetalTableBridge.AtlasSource(
+                cardsetID: model.profile.cardsetID,
+                cardset: model.activeCardset,
+                classicDeckURL: model.classicDeckURL,
+                art: model.art,
+                theme: model.theme
+            )
+            metalBridge.update(scene: scene, atlasSource: atlasSource, topSafeAreaInset: topSafeAreaInset)
+        }
         return ZStack(alignment: .topLeading) {
             Color.white.opacity(0.001)
                 .frame(width: board.width, height: board.height)
             ForEach(geometry.slots) { slot in
                 if piles.indices.contains(slot.pile), DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) {
-                    slotView(slot, metrics: metrics)
+                    if useMetal {
+                        metalSlotSymbolView(slot, metrics: metrics)
+                    } else {
+                        slotView(slot, metrics: metrics)
+                    }
                 }
             }
-            ForEach(lingering) { frame in
-                if let card = coveredCard(frame) {
-                    placedCard(card, frame: frame, home: home, metrics: metrics, role: .linger)
+            if useMetal {
+                ForEach(lingering) { frame in
+                    if let card = coveredCard(frame) {
+                        metalCardMarker(card, frame: frame, metrics: metrics, role: .linger)
+                    }
                 }
-            }
-            if let cover = model.stockDealCover,
-               !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
-               !lingering.contains(where: { $0.cardID == cover.cardID }),
-               !dealingIDs.contains(cover.cardID),
-               let card = coveredCard(cover) {
-                placedCard(card, frame: cover, home: home, metrics: metrics, role: .linger)
-            }
-            ForEach(geometry.cards) { frame in
-                if !model.gatheringCardIDs.contains(frame.cardID),
-                   !dealingIDs.contains(frame.cardID),
-                   let card = model.card(at: frame) {
-                    // While a card is held, this copy stays clear so the card under it shows.
-                    placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
+                if let cover = model.stockDealCover,
+                   !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+                   !lingering.contains(where: { $0.cardID == cover.cardID }),
+                   !dealingIDs.contains(cover.cardID),
+                   let card = coveredCard(cover) {
+                    metalCardMarker(card, frame: cover, metrics: metrics, role: .linger)
                 }
-            }
-            ForEach(gathering) { frame in
-                if let card = model.card(id: frame.cardID) {
-                    placedCard(card, frame: frame, home: gathering, metrics: metrics, role: .gather)
+                ForEach(geometry.cards) { frame in
+                    if !model.gatheringCardIDs.contains(frame.cardID),
+                       !dealingIDs.contains(frame.cardID),
+                       !held.contains(frame.cardID),
+                       let card = model.card(at: frame) {
+                        metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
+                    }
                 }
-            }
-            ForEach(dealing) { item in
-                stockDealCard(item, metrics: metrics)
-            }
-            ForEach(revealed) { frame in
-                if let card = model.card(at: frame) {
-                    placedCard(card, frame: frame, home: home, metrics: metrics, role: .resting)
+                ForEach(dealing) { item in
+                    Color.clear
+                        .frame(width: metrics.width, height: metrics.height)
+                        .background { FrameMarker(name: "card.deal.\(item.cardID)") }
+                        .position(x: item.rect.midX, y: item.rect.midY)
+                        .allowsHitTesting(false)
                 }
-            }
-            ForEach(geometry.cards) { frame in
-                if held.contains(frame.cardID), let card = model.card(at: frame) {
-                    placedCard(card, frame: frame, home: home, metrics: metrics, role: .hand)
+                ForEach(revealed) { frame in
+                    if let card = model.card(at: frame) {
+                        metalCardMarker(card, frame: frame, metrics: metrics, role: .resting)
+                    }
+                }
+            } else {
+                ForEach(lingering) { frame in
+                    if let card = coveredCard(frame) {
+                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .linger)
+                    }
+                }
+                if let cover = model.stockDealCover,
+                   !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+                   !lingering.contains(where: { $0.cardID == cover.cardID }),
+                   !dealingIDs.contains(cover.cardID),
+                   let card = coveredCard(cover) {
+                    placedCard(card, frame: cover, home: home, metrics: metrics, role: .linger)
+                }
+                ForEach(geometry.cards) { frame in
+                    if !model.gatheringCardIDs.contains(frame.cardID),
+                       !dealingIDs.contains(frame.cardID),
+                       let card = model.card(at: frame) {
+                        // While a card is held, this copy stays clear so the card under it shows.
+                        placedCard(card, frame: frame, home: home, metrics: metrics, role: held.contains(frame.cardID) ? .keeper : .resting)
+                    }
+                }
+                ForEach(gathering) { frame in
+                    if let card = model.card(id: frame.cardID) {
+                        placedCard(card, frame: frame, home: gathering, metrics: metrics, role: .gather)
+                    }
+                }
+                ForEach(dealing) { item in
+                    stockDealCard(item, metrics: metrics)
+                }
+                ForEach(revealed) { frame in
+                    if let card = model.card(at: frame) {
+                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .resting)
+                    }
+                }
+                ForEach(geometry.cards) { frame in
+                    if held.contains(frame.cardID), let card = model.card(at: frame) {
+                        placedCard(card, frame: frame, home: home, metrics: metrics, role: .hand)
+                    }
                 }
             }
             ForEach(geometry.slots) { slot in
                 if let badge = model.badge(for: slot) {
                     Text(badge)
                         .font(.system(size: max(9, 11 * metrics.scale), weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(useMetal ? Color.clear : Color.white)
                         .padding(.horizontal, 5 * metrics.scale)
                         .padding(.vertical, 1 * metrics.scale)
-                        .background(.black.opacity(0.5), in: Capsule())
+                        .background(useMetal ? Color.clear : Color.black.opacity(0.5), in: Capsule())
                         .position(x: slot.rect.midX, y: slot.rect.maxY + 8 * metrics.scale)
                         .allowsHitTesting(false)
                 }
             }
         }
         .frame(width: board.width, height: board.height, alignment: .topLeading)
-        .background { TableCanvasAnchorBox(model: model) }
+        .background { TableCanvasAnchorBox(model: model, metalBridge: metalBridge) }
         // The sidebar already eases. Animating the fitted size again would leave the cards behind it.
         .animation(nil, value: metrics.scale)
+    }
+
+    private func buildMetalScene(
+        geometry: TableGeometry,
+        piles: [Pile],
+        held: Set<Int>,
+        absent: Set<Int>,
+        home: [CardFrame],
+        revealed: [CardFrame],
+        lingering: [CardFrame],
+        gathering: [CardFrame],
+        dealing: [StockDealCard],
+        dealingIDs: Set<Int>,
+        metrics: CardMetrics
+    ) -> MetalTableScene {
+        var slots: [SlotInstance] = []
+        slots.reserveCapacity(geometry.slots.count)
+        for slot in geometry.slots {
+            guard piles.indices.contains(slot.pile),
+                  DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+            let ring = slotRing(slot)
+            let height = min(slot.rect.height, metrics.height)
+            slots.append(SlotInstance(
+                center: SIMD2(Float(slot.rect.midX), Float(slot.rect.minY + metrics.height / 2)),
+                size: SIMD2(Float(slot.rect.width), Float(height)),
+                cornerRadius: Float(metrics.corner),
+                lineWidth: Float((ring == nil ? 1.2 : 2.5) * metrics.scale),
+                fillAlpha: 0.16,
+                strokeAlpha: 0.38,
+                ringColor: ring.map { FeltUniforms.srgbComponents($0) } ?? .zero
+            ))
+        }
+
+        var slotGlyphs: [TableDecorator] = []
+        for slot in geometry.slots {
+            guard piles.indices.contains(slot.pile),
+                  DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+            let symbol = model.placeholder(for: slot)
+            guard !symbol.isEmpty else { continue }
+            slotGlyphs.append(TableDecorator(
+                style: .slotSymbol,
+                text: symbol,
+                center: SIMD2(Float(slot.rect.midX), Float(slot.rect.minY + metrics.height / 2)),
+                scale: Float(metrics.scale)
+            ))
+        }
+        var pileBadges: [TableDecorator] = []
+        for slot in geometry.slots {
+            guard let badge = model.badge(for: slot) else { continue }
+            pileBadges.append(TableDecorator(
+                style: .pileBadge,
+                text: badge,
+                center: SIMD2(Float(slot.rect.midX), Float(slot.rect.maxY + 8 * metrics.scale)),
+                scale: Float(metrics.scale)
+            ))
+        }
+
+        let isClassic = model.profile.cardsetID == AppearanceID.classicCardset && model.hasClassicDeck
+        let usesPaperBorder = isClassic
+            || model.profile.cardsetID == AppearanceID.builtinCardset
+            || model.activeCardset == nil
+        let borderAlpha: Float = usesPaperBorder ? 0.28 : 0
+        let cardScale = Float(metrics.scale)
+        let cardSize = SIMD2<Float>(Float(metrics.width), Float(metrics.height))
+        let cornerRadius = Float(metrics.corner)
+        let ringWidthBase = Float(max(2, 3 * metrics.scale))
+
+        var entries: [(z: Double, order: Int, instance: CardInstance)] = []
+        entries.reserveCapacity(geometry.cards.count + lingering.count + gathering.count + dealing.count + revealed.count)
+        var order = 0
+
+        func makeCardInstance(
+            _ card: Card,
+            frame: CardFrame,
+            homeFrames: [CardFrame],
+            role: CardRole
+        ) -> CardInstance {
+            let lifted = role == .hand
+            let offset = (role == .keeper || role == .linger) ? .zero : model.presentationOffset(for: frame)
+            let covered = isClassic && card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: homeFrames, metrics: metrics)
+            let ring: Color? = {
+                if model.isSelected(pile: frame.pile, index: frame.index) { return TableHighlight.selectionColor }
+                if model.isDestination(pile: frame.pile, index: frame.index) { return TableHighlight.destinationColor }
+                if model.isHinted(pile: frame.pile, index: frame.index) { return TableHighlight.hintColor }
+                return nil
+            }()
+            return CardInstance(
+                center: SIMD2(Float(frame.rect.midX + offset.width), Float(frame.rect.midY + offset.height)),
+                size: cardSize,
+                elevation: lifted ? 1 : 0,
+                rotationZ: lifted ? Float(2.0 * .pi / 180.0) : 0,
+                scaleX: lifted ? 1.04 : 1,
+                scaleY: lifted ? 1.04 : 1,
+                cornerRadius: cornerRadius,
+                sliceIndex: card.faceUp ? CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank) : CardSliceLayout.backSlice,
+                overlaySlice: covered ? CardSliceLayout.coveredSuitSlice(suit: card.suit) : CardInstance.noOverlay,
+                ringWidth: ring == nil ? 0 : ringWidthBase,
+                highlightColor: ring.map { FeltUniforms.srgbComponents($0) } ?? .zero,
+                opacity: 1,
+                borderAlpha: borderAlpha,
+                cardScale: cardScale,
+                flags: 0
+            )
+        }
+
+        for frame in lingering {
+            if let card = coveredCard(frame) {
+                entries.append((frame.z, order, makeCardInstance(card, frame: frame, homeFrames: home, role: .linger)))
+                order += 1
+            }
+        }
+        if let cover = model.stockDealCover,
+           !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+           !lingering.contains(where: { $0.cardID == cover.cardID }),
+           !dealingIDs.contains(cover.cardID),
+           let card = coveredCard(cover) {
+            entries.append((cover.z, order, makeCardInstance(card, frame: cover, homeFrames: home, role: .linger)))
+            order += 1
+        }
+        for frame in geometry.cards {
+            if !model.gatheringCardIDs.contains(frame.cardID),
+               !dealingIDs.contains(frame.cardID),
+               !held.contains(frame.cardID),
+               let card = model.card(at: frame) {
+                entries.append((model.stackOrder(for: frame), order, makeCardInstance(card, frame: frame, homeFrames: home, role: .resting)))
+                order += 1
+            }
+        }
+        for frame in gathering {
+            if let card = model.card(id: frame.cardID) {
+                entries.append((CardStacking.flight + frame.z, order, makeCardInstance(card, frame: frame, homeFrames: gathering, role: .gather)))
+                order += 1
+            }
+        }
+        for item in dealing {
+            let visual = item.visualCard
+            let inst = CardInstance(
+                center: SIMD2(Float(item.rect.midX), Float(item.rect.midY)),
+                size: cardSize,
+                elevation: 0.35,
+                rotationZ: 0,
+                scaleX: Float(max(item.flipScale, 0.02)),
+                scaleY: 1,
+                cornerRadius: cornerRadius,
+                sliceIndex: visual.faceUp ? CardSliceLayout.faceSlice(suit: visual.suit, rank: visual.rank) : CardSliceLayout.backSlice,
+                overlaySlice: CardInstance.noOverlay,
+                ringWidth: 0,
+                highlightColor: .zero,
+                opacity: 1,
+                borderAlpha: borderAlpha,
+                cardScale: cardScale,
+                flags: 0
+            )
+            entries.append((CardStacking.flight + item.z, order, inst))
+            order += 1
+        }
+        for frame in revealed {
+            if let card = model.card(at: frame) {
+                entries.append((model.stackOrder(for: frame), order, makeCardInstance(card, frame: frame, homeFrames: home, role: .resting)))
+                order += 1
+            }
+        }
+        for frame in geometry.cards {
+            if held.contains(frame.cardID), let card = model.card(at: frame) {
+                entries.append((model.stackOrder(for: frame), order, makeCardInstance(card, frame: frame, homeFrames: home, role: .hand)))
+                order += 1
+            }
+        }
+
+        entries.sort { lhs, rhs in
+            if lhs.z != rhs.z { return lhs.z < rhs.z }
+            return lhs.order < rhs.order
+        }
+        // Dragged (held) and flying cards sort above CardStacking.flight; they are drawn last,
+        // after the pile count badges.
+        let instances = entries.map { entry -> CardInstance in
+            var instance = entry.instance
+            if entry.z >= CardStacking.flight {
+                instance.flags |= CardInstance.flagMoving
+            }
+            return instance
+        }
+        return MetalTableScene(slots: slots, slotGlyphs: slotGlyphs, cards: instances, pileBadges: pileBadges)
+    }
+
+    /// Invisible accessibility copy of the empty-slot glyph. The glyph itself is drawn inside
+    /// the Metal pass, under every card, so a dragged card never shows a slot symbol through it.
+    @ViewBuilder
+    private func metalSlotSymbolView(_ slot: SlotFrame, metrics: CardMetrics) -> some View {
+        let symbol = model.placeholder(for: slot)
+        if !symbol.isEmpty {
+            Text(symbol)
+                .font(.system(size: (symbol.count > 1 ? 18 : 26) * metrics.scale, weight: .semibold, design: .serif))
+                .foregroundStyle(Color.clear)
+                .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
+                .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
+                .allowsHitTesting(false)
+                .animation(nil, value: metrics.scale)
+        }
+    }
+
+    /// Invisible layout marker and accessibility proxy for a Metal-rendered card.
+    @ViewBuilder
+    private func metalCardMarker(_ card: Card, frame: CardFrame, metrics: CardMetrics, role: CardRole) -> some View {
+        let offset = role == .linger ? .zero : model.presentationOffset(for: frame)
+        Color.clear
+            .frame(width: metrics.width, height: metrics.height)
+            .background {
+                if role == .resting {
+                    FrameMarker(name: "card.\(frame.pile).\(frame.index)")
+                } else if role == .linger {
+                    FrameMarker(name: "card.linger.\(frame.cardID)")
+                }
+            }
+            .position(x: frame.rect.midX, y: frame.rect.midY)
+            .offset(offset)
+            .allowsHitTesting(false)
+            .accessibilityLabel(card.faceUp ? card.named(model.catalogLanguage) : StringCatalog.text("card.faceDown", model.catalogLanguage))
     }
 
     private var resolvedArea: CGSize {

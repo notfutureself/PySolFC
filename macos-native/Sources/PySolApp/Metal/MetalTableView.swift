@@ -4,16 +4,56 @@ import PySolEngine
 import QuartzCore
 import SwiftUI
 
-/// SwiftUI wrapper that puts the Metal felt behind the table, in place of `FeltBackground`.
-/// Falls back to the SwiftUI `FeltBackground` when Metal or the shaders are unavailable.
+/// Connects the SwiftUI TableCanvas (which owns layout, pointer anchor, and scene assembly)
+/// with the MetalTableNSView sitting behind the ScrollView.
+@MainActor
+final class MetalTableBridge {
+    struct AtlasSource {
+        var cardsetID: String
+        var cardset: CardsetInfo?
+        var classicDeckURL: URL?
+        var art: CardArt
+        var theme: FeltTheme
+    }
+
+    private(set) var scene = MetalTableScene()
+    private(set) var atlasSource: AtlasSource?
+    private(set) var topSafeAreaInset: CGFloat = 0
+    weak var canvasAnchor: TableCanvasAnchor? {
+        didSet { requestRedraw() }
+    }
+    weak var metalView: MetalTableNSView?
+
+    func update(scene: MetalTableScene, atlasSource: AtlasSource, topSafeAreaInset: CGFloat) {
+        let atlasChanged = self.atlasSource?.cardsetID != atlasSource.cardsetID
+            || self.atlasSource?.theme != atlasSource.theme
+            || self.atlasSource?.cardset?.id != atlasSource.cardset?.id
+        let insetChanged = abs(self.topSafeAreaInset - topSafeAreaInset) > 0.25
+        let sceneChanged = self.scene != scene
+        self.scene = scene
+        self.atlasSource = atlasSource
+        self.topSafeAreaInset = topSafeAreaInset
+        if sceneChanged || atlasChanged || insetChanged {
+            metalView?.requestFrame()
+        }
+    }
+
+    func requestRedraw() {
+        metalView?.requestFrame()
+    }
+}
+
+/// SwiftUI wrapper that puts the Metal felt behind the table, in place of FeltBackground.
+/// Falls back to the SwiftUI FeltBackground when Metal or the shaders are unavailable.
 struct MetalFeltBackground: View {
     var theme: FeltTheme
     var tile: NSImage?
     var scale: TileScale
+    var bridge: MetalTableBridge? = nil
 
     var body: some View {
         if MetalTableSupport.isAvailable {
-            MetalFeltRepresentable(theme: theme, tile: tile, scale: scale)
+            MetalFeltRepresentable(theme: theme, tile: tile, scale: scale, bridge: bridge)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -25,12 +65,12 @@ struct MetalFeltBackground: View {
 
 @MainActor
 enum MetalTableSupport {
-    /// Created once. `nil` when there is no Metal device or the shaders cannot be loaded.
+    /// Created once. nil when there is no Metal device or the shaders cannot be loaded.
     static let renderer: MetalTableRenderer? = {
         do {
             return try MetalTableRenderer()
         } catch {
-            NSLog("PySolNative: Metal felt unavailable, using SwiftUI felt. \(error)")
+            NSLog("PySolNative: Metal table unavailable, using SwiftUI fallback. \(error)")
             return nil
         }
     }()
@@ -42,14 +82,19 @@ private struct MetalFeltRepresentable: NSViewRepresentable {
     var theme: FeltTheme
     var tile: NSImage?
     var scale: TileScale
+    var bridge: MetalTableBridge?
 
     func makeNSView(context: Context) -> MetalTableNSView {
         let view = MetalTableNSView(frame: .zero)
+        view.bridge = bridge
+        bridge?.metalView = view
         view.update(theme: theme, tile: tile, scale: scale)
         return view
     }
 
     func updateNSView(_ view: MetalTableNSView, context: Context) {
+        view.bridge = bridge
+        bridge?.metalView = view
         view.update(theme: theme, tile: tile, scale: scale)
     }
 
@@ -58,14 +103,15 @@ private struct MetalFeltRepresentable: NSViewRepresentable {
     }
 }
 
-/// NSView backed by a `CAMetalLayer`, driven by a `CAMetalDisplayLink` that pauses when idle.
+/// NSView backed by a CAMetalLayer, driven by a CAMetalDisplayLink that pauses when idle.
 ///
-/// Resize recipe: sync `contentsScale` with the window backing scale, sync `drawableSize` on
-/// every size change, and present inside the Core Animation transaction (`presentsWithTransaction`)
+/// Resize recipe: sync contentsScale with the window backing scale, sync drawableSize on
+/// every size change, and present inside the Core Animation transaction (presentsWithTransaction)
 /// while the window is in live resize or the view size is changing (sidebar animation), so the
 /// Metal frame lands in the same frame as the window edge. Normal drawing is asynchronous.
 @MainActor
 final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate {
+    weak var bridge: MetalTableBridge?
     private(set) var metalLayer: CAMetalLayer?
     private var displayLink: CAMetalDisplayLink?
     private(set) var scheduler = MetalFrameScheduler()
@@ -111,8 +157,50 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         return layer
     }
 
-    /// The felt never takes clicks; the table pointer and SwiftUI above it handle input.
+    /// The Metal surface never takes clicks; TablePointerRouter and SwiftUI above it handle input.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// Only invoked during AppKit software snapshots (e.g. NSView.cacheDisplay in tests).
+    /// Renders the real Metal pipeline offscreen into the snapshot context so snapshot tests
+    /// verify the exact Metal pixels. Never called during live CAMetalDisplayLink presentation.
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current, !ctx.isDrawingToScreen else { return }
+        guard let renderer = MetalTableSupport.renderer, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = max(window?.backingScaleFactor ?? metalLayer?.contentsScale ?? 2, 1)
+        let pixelW = max(1, Int((bounds.width * scale).rounded()))
+        let pixelH = max(1, Int((bounds.height * scale).rounded()))
+        let tileTex = renderer.texture(for: tile)
+        let uniforms = FeltUniforms.make(
+            theme: theme,
+            tile: tile,
+            tileTexture: tileTex,
+            scale: tileScale,
+            viewportPoints: bounds.size,
+            pixelsPerPoint: scale
+        )
+        let (canvasOrigin, clipPixels) = resolvedCanvasGeometry(scale: scale, pixelWidth: pixelW, pixelHeight: pixelH)
+        let atlas = resolveCardAtlas(renderer: renderer, scale: scale)
+        let scene = bridge?.scene ?? MetalTableScene()
+        guard let image = renderer.renderCGImage(
+            uniforms: uniforms,
+            tile: tileTex,
+            slots: scene.slots,
+            slotGlyphs: scene.slotGlyphs,
+            cards: scene.cards,
+            pileBadges: scene.pileBadges,
+            cardAtlas: atlas,
+            canvasOrigin: canvasOrigin,
+            contentClipPixels: clipPixels,
+            pixelWidth: pixelW,
+            pixelHeight: pixelH
+        ) else { return }
+        let cg = ctx.cgContext
+        cg.saveGState()
+        cg.translateBy(x: 0, y: bounds.height)
+        cg.scaleBy(x: 1, y: -1)
+        cg.draw(image, in: bounds)
+        cg.restoreGState()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -175,9 +263,6 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         if changed {
-            // Deferred: drawing synchronously inside AppKit layout trips Swift exclusivity
-            // checks on macOS 27 (crash in _NSViewLayout). The next run-loop turn draws the
-            // new size inside a Core Animation transaction instead.
             scheduleResizeDraw()
         }
     }
@@ -198,7 +283,6 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
 
     private func noteSizeChange() {
         lastBoundsSize = bounds.size
-        // Size changes outside live resize (sidebar sliding, split adjustments) animate too.
         if !inLiveResize {
             transactionUntil = max(transactionUntil, CACurrentMediaTime() + 0.4)
         }
@@ -285,8 +369,6 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
 
     private func renderSynchronously(transactional: Bool) {
         guard let metalLayer, window != nil else { return }
-        // A CAMetalLayer driven by CAMetalDisplayLink must not hand out drawables through
-        // nextDrawable(). Detach the link for this one synchronous frame, then attach it again.
         let hadLink = displayLink != nil
         if hadLink {
             displayLink?.invalidate()
@@ -301,33 +383,97 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         }
     }
 
-    private func draw(drawable: any CAMetalDrawable, transactional: Bool) {
+    private func resolvedCanvasGeometry(scale: CGFloat, pixelWidth: Int, pixelHeight: Int) -> (SIMD2<Float>, MTLScissorRect?) {
+        var origin = SIMD2<Float>(0, Float(bridge?.topSafeAreaInset ?? 0))
+        var clipPixels: MTLScissorRect? = nil
+
+        if let anchor = bridge?.canvasAnchor, anchor.window != nil, anchor.window === window {
+            let pt = anchor.convert(NSPoint.zero, to: self)
+            origin = SIMD2(Float(pt.x), Float(pt.y))
+            if let clipView = anchor.enclosingScrollView?.contentView {
+                let rectInSelf = convert(clipView.bounds, from: clipView).intersection(bounds)
+                if rectInSelf.width > 1, rectInSelf.height > 1 {
+                    let x = Int((rectInSelf.minX * scale).rounded(.down))
+                    let y = Int((rectInSelf.minY * scale).rounded(.down))
+                    let maxX = Int((rectInSelf.maxX * scale).rounded(.up))
+                    let maxY = Int((rectInSelf.maxY * scale).rounded(.up))
+                    clipPixels = MTLScissorRect(
+                        x: max(0, x),
+                        y: max(0, y),
+                        width: max(1, min(pixelWidth, maxX) - max(0, x)),
+                        height: max(1, min(pixelHeight, maxY) - max(0, y))
+                    )
+                }
+            }
+        } else if let topInset = bridge?.topSafeAreaInset, topInset > 0.5 {
+            let y = min(pixelHeight - 1, max(0, Int((topInset * scale).rounded(.down))))
+            clipPixels = MTLScissorRect(x: 0, y: y, width: pixelWidth, height: max(1, pixelHeight - y))
+        }
+        return (origin, clipPixels)
+    }
+
+    private func resolveCardAtlas(renderer: MetalTableRenderer, scale: CGFloat) -> CardTextureAtlas? {
+        guard let src = bridge?.atlasSource else { return nil }
+        return renderer.cardAtlas(
+            cardsetID: src.cardsetID,
+            cardset: src.cardset,
+            classicDeckURL: src.classicDeckURL,
+            art: src.art,
+            theme: src.theme,
+            backingScale: scale
+        )
+    }
+
+    private func draw(drawable: CAMetalDrawable, transactional: Bool) {
         guard let renderer = MetalTableSupport.renderer, let metalLayer else { return }
-        let scale = metalLayer.contentsScale
+        if metalLayer.presentsWithTransaction != transactional {
+            metalLayer.presentsWithTransaction = transactional
+        }
+        guard let commandBuffer = renderer.commandQueue.makeCommandBuffer() else { return }
+        let scale = max(metalLayer.contentsScale, 1)
+        let viewportPoints = CGSize(
+            width: CGFloat(drawable.texture.width) / scale,
+            height: CGFloat(drawable.texture.height) / scale
+        )
         let tileTexture = renderer.texture(for: tile)
         let uniforms = FeltUniforms.make(
             theme: theme,
-            tile: tileTexture == nil ? nil : tile,
+            tile: tile,
             tileTexture: tileTexture,
             scale: tileScale,
-            viewportPoints: bounds.size,
+            viewportPoints: viewportPoints,
             pixelsPerPoint: scale
         )
-        guard let buffer = renderer.commandQueue.makeCommandBuffer() else { return }
-        renderer.encode(into: drawable.texture, commandBuffer: buffer, uniforms: uniforms, tile: tileTexture, viewportPoints: bounds.size)
+        let (canvasOrigin, clipPixels) = resolvedCanvasGeometry(
+            scale: scale,
+            pixelWidth: drawable.texture.width,
+            pixelHeight: drawable.texture.height
+        )
+        let atlas = resolveCardAtlas(renderer: renderer, scale: scale)
+        let scene = bridge?.scene ?? MetalTableScene()
+        renderer.encode(
+            into: drawable.texture,
+            commandBuffer: commandBuffer,
+            uniforms: uniforms,
+            tile: tileTexture,
+            slots: scene.slots,
+            slotGlyphs: scene.slotGlyphs,
+            cards: scene.cards,
+            pileBadges: scene.pileBadges,
+            cardAtlas: atlas,
+            viewportPoints: viewportPoints,
+            canvasOrigin: canvasOrigin,
+            contentClipPixels: clipPixels
+        )
         if transactional {
-            metalLayer.presentsWithTransaction = true
-            buffer.commit()
-            buffer.waitUntilScheduled()
+            commandBuffer.commit()
+            commandBuffer.waitUntilScheduled()
             drawable.present()
-            if !inLiveResize {
-                metalLayer.presentsWithTransaction = false
-            }
         } else {
-            metalLayer.presentsWithTransaction = false
-            buffer.commit()
-            drawable.present()
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
         }
         renderedFrames += 1
     }
 }
+

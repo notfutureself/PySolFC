@@ -7,9 +7,9 @@ import simd
 
 /// Where the shader library came from. Tests check both paths.
 enum MetalLibrarySource: Equatable, Sendable {
-    /// `default.metallib` compiled by `scripts/build-app.sh` into the app bundle.
+    /// default.metallib compiled by scripts/build-app.sh into the app bundle.
     case bundledMetallib
-    /// Runtime compile of the shader source, used by `swift run` and `swift test`.
+    /// Runtime compile of the shader source, used by swift run and swift test.
     case runtimeSource
 }
 
@@ -27,8 +27,8 @@ enum MetalTableError: Error, CustomStringConvertible {
     }
 }
 
-/// Loads the table shaders: the bundled `default.metallib` first, then a runtime compile of
-/// the `.metal` source that SwiftPM copies next to the binary (SwiftPM does not compile Metal).
+/// Loads the table shaders: the bundled default.metallib first, then a runtime compile of
+/// the .metal source that SwiftPM copies next to the binary (SwiftPM does not compile Metal).
 enum MetalLibraryLoader {
     static let sourceFileName = "CardTableShaders.metal"
 
@@ -37,11 +37,11 @@ enum MetalLibraryLoader {
         for bundle in candidates {
             if bundle.url(forResource: "default", withExtension: "metallib") != nil,
                let library = try? device.makeDefaultLibrary(bundle: bundle),
-               library.functionNames.contains("feltFragment") {
+               library.functionNames.contains("cardFragment") {
                 return (library, .bundledMetallib)
             }
         }
-        if let library = device.makeDefaultLibrary(), library.functionNames.contains("feltFragment") {
+        if let library = device.makeDefaultLibrary(), library.functionNames.contains("cardFragment") {
             return (library, .bundledMetallib)
         }
         guard let sourceURL = shaderSourceURL(in: candidates) else {
@@ -58,11 +58,7 @@ enum MetalLibraryLoader {
 
     static func defaultBundles() -> [Bundle] {
         var bundles: [Bundle] = [Bundle.main]
-        // Bundle.module stops the process when its resource bundle is missing, so only use it
-        // when the bundle is actually present (next to the binary for swift run / swift test,
-        // or copied into Contents/Resources by build-app.sh).
         if let module = resourceBundle() { bundles.append(module) }
-        // SwiftPM resource bundles sit beside the executable or in Contents/Resources.
         let roots = [Bundle.main.resourceURL, Bundle.main.bundleURL, Bundle.main.executableURL?.deletingLastPathComponent()].compactMap { $0 }
         for root in roots {
             let items = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
@@ -86,18 +82,21 @@ enum MetalLibraryLoader {
     static func shaderSourceURL(in bundles: [Bundle]) -> URL? {
         for bundle in bundles {
             if let url = bundle.url(forResource: "CardTableShaders", withExtension: "metal") { return url }
-            if let url = bundle.url(forResource: "CardTableShaders", withExtension: "metal", subdirectory: "Shaders") { return url }
         }
-        // Development fallback: the source tree next to this file.
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let dev = here.appendingPathComponent("Shaders/\(sourceFileName)")
         return FileManager.default.fileExists(atPath: dev.path) ? dev : nil
     }
 }
 
-/// Draws the table background (felt + optional table image) and, when asked, SDF empty slots
-/// in a single render pass. Phase 1 draws only the felt on screen; the slot pipeline is ready
-/// for Phase 2, when the cards move to Metal too.
+/// Draws the entire table in a single Metal render pass:
+/// 1) procedural felt background (or table image),
+/// 2) SDF empty pile slots with optional highlight rings,
+/// 3) empty-slot glyphs (foundation suit, stock recycle arrow, free-cell dot),
+/// 4) stationary playing cards in one instanced draw call using a mipmapped texture2d_array
+///    and analytical Gaussian rounded-rectangle soft shadows,
+/// 5) pile count badges on stationary piles,
+/// 6) dragged and flying cards with their shadows, above every stationary decorator.
 @MainActor
 final class MetalTableRenderer {
     let device: MTLDevice
@@ -105,9 +104,14 @@ final class MetalTableRenderer {
     let commandQueue: MTLCommandQueue
     let feltPipeline: MTLRenderPipelineState
     let slotPipeline: MTLRenderPipelineState
+    let cardPipeline: MTLRenderPipelineState
+    let decoratorPipeline: MTLRenderPipelineState
+    let decoratorAtlas: TableDecoratorAtlas
     private let clampSampler: MTLSamplerState
     private let repeatSampler: MTLSamplerState
+    private let cardSampler: MTLSamplerState
     private var tileCache: [ObjectIdentifier: (NSImage, MTLTexture)] = [:]
+    private var cachedAtlas: CardTextureAtlas?
     /// 1x1 transparent placeholder bound when there is no table image.
     private let emptyTexture: MTLTexture
 
@@ -142,6 +146,9 @@ final class MetalTableRenderer {
         }
         feltPipeline = try pipeline(vertex: "feltVertex", fragment: "feltFragment", blend: false)
         slotPipeline = try pipeline(vertex: "slotVertex", fragment: "slotFragment", blend: true)
+        cardPipeline = try pipeline(vertex: "cardVertex", fragment: "cardFragment", blend: true)
+        decoratorPipeline = try pipeline(vertex: "decoratorVertex", fragment: "decoratorFragment", blend: true)
+        decoratorAtlas = TableDecoratorAtlas(device: device)
 
         let clamp = MTLSamplerDescriptor()
         clamp.minFilter = .linear
@@ -151,6 +158,7 @@ final class MetalTableRenderer {
         clamp.tAddressMode = .clampToEdge
         guard let cs = device.makeSamplerState(descriptor: clamp) else { throw MetalTableError.noDevice }
         clampSampler = cs
+
         let rep = MTLSamplerDescriptor()
         rep.minFilter = .linear
         rep.magFilter = .linear
@@ -160,12 +168,57 @@ final class MetalTableRenderer {
         guard let rs = device.makeSamplerState(descriptor: rep) else { throw MetalTableError.noDevice }
         repeatSampler = rs
 
+        let cardSamp = MTLSamplerDescriptor()
+        cardSamp.minFilter = .linear
+        cardSamp.magFilter = .linear
+        cardSamp.mipFilter = .linear
+        cardSamp.maxAnisotropy = 8
+        cardSamp.sAddressMode = .clampToEdge
+        cardSamp.tAddressMode = .clampToEdge
+        guard let cardS = device.makeSamplerState(descriptor: cardSamp) else { throw MetalTableError.noDevice }
+        cardSampler = cardS
+
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm_srgb, width: 1, height: 1, mipmapped: false)
         td.usage = .shaderRead
         guard let empty = device.makeTexture(descriptor: td) else { throw MetalTableError.noDevice }
         var zero: [UInt8] = [0, 0, 0, 0]
         empty.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 4)
         emptyTexture = empty
+    }
+
+    /// Returns the cached card texture2d_array for the active cardset, rebuilding only when the
+    /// cardset, themed card back, or Retina backing scale changes.
+    func cardAtlas(
+        cardsetID: String,
+        cardset: CardsetInfo?,
+        classicDeckURL: URL?,
+        art: CardArt,
+        theme: FeltTheme,
+        backingScale: CGFloat
+    ) -> CardTextureAtlas? {
+        let key = CardTextureAtlas.cacheKey(
+            cardsetID: cardsetID,
+            cardset: cardset,
+            theme: theme,
+            backingScale: backingScale
+        )
+        if let cachedAtlas, cachedAtlas.key == key {
+            return cachedAtlas
+        }
+        let built = CardTextureAtlas.build(
+            device: device,
+            commandQueue: commandQueue,
+            cardsetID: cardsetID,
+            cardset: cardset,
+            classicDeckURL: classicDeckURL,
+            art: art,
+            theme: theme,
+            backingScale: backingScale
+        )
+        if let built {
+            cachedAtlas = built
+        }
+        return built
     }
 
     /// GPU texture for a table image, cached per NSImage instance.
@@ -175,8 +228,6 @@ final class MetalTableRenderer {
         if let cached = tileCache[key], cached.0 === image { return cached.1 }
         var rect = CGRect(origin: .zero, size: image.size)
         guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
-        // Redraw into 8-bit sRGB RGBA. Images made by drawing (lockFocus) can be 16-bit float,
-        // which MTKTextureLoader refuses to decode, and this also normalizes color spaces.
         let width = cg.width, height = cg.height
         guard width > 0, height > 0,
               let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -200,14 +251,28 @@ final class MetalTableRenderer {
         return loaded
     }
 
-    /// Encodes the background into `target`. `slots` is empty in Phase 1 on screen.
-    func encode(into target: MTLTexture, commandBuffer: MTLCommandBuffer, uniforms: FeltUniforms, tile: MTLTexture?, slots: [SlotInstance] = [], viewportPoints: CGSize) {
+    /// Encodes felt, empty slots, and all visible cards in a single render pass.
+    func encode(
+        into target: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        uniforms: FeltUniforms,
+        tile: MTLTexture?,
+        slots: [SlotInstance] = [],
+        slotGlyphs: [TableDecorator] = [],
+        cards: [CardInstance] = [],
+        pileBadges: [TableDecorator] = [],
+        cardAtlas: CardTextureAtlas? = nil,
+        viewportPoints: CGSize,
+        canvasOrigin: SIMD2<Float> = .zero,
+        contentClipPixels: MTLScissorRect? = nil
+    ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         // The felt covers every pixel, so the previous contents are never read.
         pass.colorAttachments[0].loadAction = .dontCare
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+
         var u = uniforms
         encoder.setRenderPipelineState(feltPipeline)
         encoder.setFragmentBytes(&u, length: MemoryLayout<FeltUniforms>.stride, index: 0)
@@ -215,27 +280,135 @@ final class MetalTableRenderer {
         encoder.setFragmentSamplerState(u.tileMode == FeltTileMode.tile.rawValue ? repeatSampler : clampSampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
-        if !slots.isEmpty {
-            var list = slots
-            var viewport = SIMD2<Float>(Float(viewportPoints.width), Float(viewportPoints.height))
-            encoder.setRenderPipelineState(slotPipeline)
-            encoder.setVertexBytes(&list, length: MemoryLayout<SlotInstance>.stride * list.count, index: 0)
-            encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: list.count)
+        if let clip = clampedScissor(contentClipPixels, width: target.width, height: target.height) {
+            encoder.setScissorRect(clip)
         }
+
+        var xform = TableTransform(
+            viewportSize: SIMD2(Float(viewportPoints.width), Float(viewportPoints.height)),
+            canvasOrigin: canvasOrigin
+        )
+
+        if !slots.isEmpty {
+            let slotBytes = MemoryLayout<SlotInstance>.stride * slots.count
+            encoder.setRenderPipelineState(slotPipeline)
+            if slotBytes <= 4096 {
+                var list = slots
+                encoder.setVertexBytes(&list, length: slotBytes, index: 0)
+            } else if let buf = device.makeBuffer(bytes: slots, length: slotBytes, options: .storageModeShared) {
+                encoder.setVertexBuffer(buf, offset: 0, index: 0)
+            }
+            encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: slots.count)
+        }
+
+        let backingScale = Int(max(u.pixelsPerPoint, 1).rounded())
+
+        // Empty-slot glyphs sit on the felt and slots, under every card.
+        drawDecorators(slotGlyphs, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
+
+        // Stationary cards first, then badges, then dragged/flying cards. Cards are sorted by
+        // stacking order, and moving cards carry flagMoving, but split defensively so a moving
+        // card is never drawn before a badge.
+        let stationary = cards.filter { ($0.flags & CardInstance.flagMoving) == 0 }
+        let moving = cards.filter { ($0.flags & CardInstance.flagMoving) != 0 }
+        drawCards(stationary, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+        drawDecorators(pileBadges, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
+        drawCards(moving, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+
         encoder.endEncoding()
     }
 
-    /// Offscreen render used by tests. Returns BGRA8 bytes, sRGB-encoded.
-    func renderOffscreen(uniforms: FeltUniforms, tile: MTLTexture?, slots: [SlotInstance] = [], pixelWidth: Int, pixelHeight: Int) -> [UInt8]? {
+    private func drawCards(
+        _ cards: [CardInstance],
+        encoder: MTLRenderCommandEncoder,
+        xform: inout TableTransform,
+        cardAtlas: CardTextureAtlas?
+    ) {
+        guard !cards.isEmpty, let cardAtlas else { return }
+        let cardBytes = MemoryLayout<CardInstance>.stride * cards.count
+        encoder.setRenderPipelineState(cardPipeline)
+        if cardBytes <= 4096 {
+            var list = cards
+            encoder.setVertexBytes(&list, length: cardBytes, index: 0)
+        } else if let buf = device.makeBuffer(bytes: cards, length: cardBytes, options: .storageModeShared) {
+            encoder.setVertexBuffer(buf, offset: 0, index: 0)
+        }
+        encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+        encoder.setFragmentTexture(cardAtlas.texture, index: 0)
+        encoder.setFragmentSamplerState(cardSampler, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: cards.count)
+    }
+
+    private func drawDecorators(
+        _ decorators: [TableDecorator],
+        encoder: MTLRenderCommandEncoder,
+        xform: inout TableTransform,
+        backingScale: Int,
+        canvasOrigin: SIMD2<Float>
+    ) {
+        guard let packed = decoratorAtlas.pack(decorators, backingScale: backingScale, canvasOrigin: canvasOrigin) else { return }
+        let bytes = MemoryLayout<DecoratorInstance>.stride * packed.instances.count
+        encoder.setRenderPipelineState(decoratorPipeline)
+        if bytes <= 4096 {
+            var list = packed.instances
+            encoder.setVertexBytes(&list, length: bytes, index: 0)
+        } else if let buf = device.makeBuffer(bytes: packed.instances, length: bytes, options: .storageModeShared) {
+            encoder.setVertexBuffer(buf, offset: 0, index: 0)
+        }
+        encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+        encoder.setFragmentTexture(packed.texture, index: 0)
+        encoder.setFragmentSamplerState(clampSampler, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: packed.instances.count)
+    }
+
+    private func clampedScissor(_ rect: MTLScissorRect?, width: Int, height: Int) -> MTLScissorRect? {
+        guard let rect, width > 0, height > 0 else { return nil }
+        let x = min(max(rect.x, 0), width - 1)
+        let y = min(max(rect.y, 0), height - 1)
+        let w = min(max(rect.width, 0), width - x)
+        let h = min(max(rect.height, 0), height - y)
+        guard w > 0, h > 0 else { return nil }
+        return MTLScissorRect(x: x, y: y, width: w, height: h)
+    }
+
+    /// Offscreen render used by tests and software snapshots. Returns BGRA8 bytes, sRGB-encoded.
+    func renderOffscreen(
+        uniforms: FeltUniforms,
+        tile: MTLTexture?,
+        slots: [SlotInstance] = [],
+        slotGlyphs: [TableDecorator] = [],
+        cards: [CardInstance] = [],
+        pileBadges: [TableDecorator] = [],
+        cardAtlas: CardTextureAtlas? = nil,
+        canvasOrigin: SIMD2<Float> = .zero,
+        contentClipPixels: MTLScissorRect? = nil,
+        pixelWidth: Int,
+        pixelHeight: Int
+    ) -> [UInt8]? {
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat, width: pixelWidth, height: pixelHeight, mipmapped: false)
         td.usage = [.renderTarget, .shaderRead]
         td.storageMode = .shared
         guard let target = device.makeTexture(descriptor: td),
               let buffer = commandQueue.makeCommandBuffer() else { return nil }
-        let points = CGSize(width: CGFloat(pixelWidth) / CGFloat(max(uniforms.pixelsPerPoint, 1)),
-                            height: CGFloat(pixelHeight) / CGFloat(max(uniforms.pixelsPerPoint, 1)))
-        encode(into: target, commandBuffer: buffer, uniforms: uniforms, tile: tile, slots: slots, viewportPoints: points)
+        let points = CGSize(
+            width: CGFloat(pixelWidth) / CGFloat(max(uniforms.pixelsPerPoint, 1)),
+            height: CGFloat(pixelHeight) / CGFloat(max(uniforms.pixelsPerPoint, 1))
+        )
+        encode(
+            into: target,
+            commandBuffer: buffer,
+            uniforms: uniforms,
+            tile: tile,
+            slots: slots,
+            slotGlyphs: slotGlyphs,
+            cards: cards,
+            pileBadges: pileBadges,
+            cardAtlas: cardAtlas,
+            viewportPoints: points,
+            canvasOrigin: canvasOrigin,
+            contentClipPixels: contentClipPixels
+        )
         buffer.commit()
         buffer.waitUntilCompleted()
         var bytes = [UInt8](repeating: 0, count: pixelWidth * pixelHeight * 4)
@@ -244,12 +417,60 @@ final class MetalTableRenderer {
         }
         return bytes
     }
+
+    /// Renders an offscreen Metal frame into a CGImage for AppKit cacheDisplay snapshots.
+    func renderCGImage(
+        uniforms: FeltUniforms,
+        tile: MTLTexture?,
+        slots: [SlotInstance],
+        slotGlyphs: [TableDecorator] = [],
+        cards: [CardInstance],
+        pileBadges: [TableDecorator] = [],
+        cardAtlas: CardTextureAtlas?,
+        canvasOrigin: SIMD2<Float>,
+        contentClipPixels: MTLScissorRect?,
+        pixelWidth: Int,
+        pixelHeight: Int
+    ) -> CGImage? {
+        guard pixelWidth > 0, pixelHeight > 0,
+              let bytes = renderOffscreen(
+                  uniforms: uniforms,
+                  tile: tile,
+                  slots: slots,
+                  slotGlyphs: slotGlyphs,
+                  cards: cards,
+                  pileBadges: pileBadges,
+                  cardAtlas: cardAtlas,
+                  canvasOrigin: canvasOrigin,
+                  contentClipPixels: contentClipPixels,
+                  pixelWidth: pixelWidth,
+                  pixelHeight: pixelHeight
+              ),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(bytes) as CFData) else {
+            return nil
+        }
+        let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        return CGImage(
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: pixelWidth * 4,
+            space: space,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
+    }
 }
 
 // MARK: - Uniform mapping
 
 extension FeltUniforms {
-    /// Builds the felt uniforms from the same inputs `FeltBackground` receives.
+    /// Builds the felt uniforms from the same inputs FeltBackground receives.
     static func make(theme: FeltTheme, tile: NSImage?, tileTexture: MTLTexture?, scale: TileScale, viewportPoints: CGSize, pixelsPerPoint: CGFloat) -> FeltUniforms {
         var u = FeltUniforms()
         u.viewportSize = SIMD2(Float(viewportPoints.width), Float(viewportPoints.height))
@@ -270,7 +491,7 @@ extension FeltUniforms {
         return u
     }
 
-    /// sRGB-encoded components, as SwiftUI stores `Color(red:green:blue:)`.
+    /// sRGB-encoded components, as SwiftUI stores Color(red:green:blue:).
     static func srgbComponents(_ color: Color) -> SIMD4<Float> {
         let ns = NSColor(color)
         let c = ns.usingColorSpace(.sRGB) ?? ns

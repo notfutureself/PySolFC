@@ -6,7 +6,15 @@ import SwiftUI
 /// the table, such as the win banner, still receives the click.
 final class TableCanvasAnchor: NSView {
     weak var model: AppModel?
+    weak var metalBridge: MetalTableBridge? {
+        didSet {
+            if window != nil {
+                metalBridge?.canvasAnchor = self
+            }
+        }
+    }
     private var reportQueued = false
+    private var scrollObserver: NSObjectProtocol?
 
     override var isFlipped: Bool { true }
 
@@ -14,10 +22,16 @@ final class TableCanvasAnchor: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        removeScrollObserver()
         if window == nil {
             TablePointerRouter.detach(self)
+            if metalBridge?.canvasAnchor === self {
+                metalBridge?.canvasAnchor = nil
+            }
         } else {
             TablePointerRouter.attach(self)
+            metalBridge?.canvasAnchor = self
+            installScrollObserver()
             scheduleReport()
         }
     }
@@ -25,6 +39,29 @@ final class TableCanvasAnchor: NSView {
     override func layout() {
         super.layout()
         scheduleReport()
+        metalBridge?.requestRedraw()
+    }
+
+    private func installScrollObserver() {
+        guard let clipView = enclosingScrollView?.contentView else { return }
+        clipView.postsBoundsChangedNotifications = true
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clipView,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.metalBridge?.requestRedraw()
+                self?.scheduleReport()
+            }
+        }
+    }
+
+    private func removeScrollObserver() {
+        if let scrollObserver {
+            NotificationCenter.default.removeObserver(scrollObserver)
+            self.scrollObserver = nil
+        }
     }
 
     /// The visible part of the canvas. Scroll position is included, so a card's canvas rect
@@ -52,16 +89,19 @@ final class TableCanvasAnchor: NSView {
 
 struct TableCanvasAnchorBox: NSViewRepresentable {
     var model: AppModel
+    var metalBridge: MetalTableBridge? = nil
 
     func makeNSView(context: Context) -> TableCanvasAnchor {
         let view = TableCanvasAnchor()
         view.identifier = NSUserInterfaceItemIdentifier("table.canvas")
         view.model = model
+        view.metalBridge = metalBridge
         return view
     }
 
     func updateNSView(_ view: TableCanvasAnchor, context: Context) {
         view.model = model
+        view.metalBridge = metalBridge
         view.identifier = NSUserInterfaceItemIdentifier("table.canvas")
     }
 }

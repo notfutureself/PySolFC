@@ -38,7 +38,7 @@ import PySolEngine
     try await Task.sleep(for: .milliseconds(180))
     window.layoutIfNeeded()
     window.displayIfNeeded()
-    let image = try #require(cacheImage(window) ?? windowListImage(window))
+    let image = try #require(windowListImage(window) ?? cacheImage(window))
     let markers = cardMarkers(in: window)
     let flying = try #require(markers.first { $0.name == "card.\(flown.pile).\(flown.index)" })
     let kingMarker = try #require(markers.first { $0.name == "card.\(king.pile).\(king.index)" })
