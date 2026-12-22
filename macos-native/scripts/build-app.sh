@@ -11,7 +11,7 @@ cd "$root"
 # linked as an old SDK gets the old window controls. The linker flags record the SDK that
 # actually compiled the code, while the minimum macOS stays 14.0.
 linked_sdk="$(xcrun --sdk macosx --show-sdk-version)"
-link_flags=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$linked_sdk")
+link_flags=(-Xlinker -platform_version -Xlinker macos -Xlinker 27.0 -Xlinker "$linked_sdk")
 
 swift build -c release --arch arm64 --disable-sandbox "${link_flags[@]}"
 
@@ -59,7 +59,7 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.board-games</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>27.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

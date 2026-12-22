@@ -14,21 +14,7 @@ struct GameBrowser: View {
     @FocusState private var dealFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            LiveStats(model: model, titleMarker: "sidebar.gameTitle")
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-            Picker(model.text("sidebar.games"), selection: $model.sidebarPage) {
-                Text(model.text("sidebar.games")).tag(SidebarPage.games)
-                Text(model.text("sidebar.current")).tag(SidebarPage.current)
-                Text(model.text("sidebar.settings")).tag(SidebarPage.settings)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
-            .background(FrameMarker(name: "sidebar.tabs"))
+        Group {
             switch model.sidebarPage {
             case .games:
                 GamesPage(model: model, searchFocused: $searchFocused)
@@ -36,6 +22,25 @@ struct GameBrowser: View {
                 CurrentGamePage(model: model, dealFocused: $dealFocused)
             case .settings:
                 SettingsPage(model: model)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                LiveStats(model: model, titleMarker: "sidebar.gameTitle")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
+                Picker(model.text("sidebar.games"), selection: $model.sidebarPage) {
+                    Text(model.text("sidebar.games")).tag(SidebarPage.games)
+                    Text(model.text("sidebar.current")).tag(SidebarPage.current)
+                    Text(model.text("sidebar.settings")).tag(SidebarPage.settings)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .labelsHidden()
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+                .background(FrameMarker(name: "sidebar.tabs"))
             }
         }
         .onChange(of: model.searchFocusID) { _, _ in
@@ -105,35 +110,37 @@ private struct GamesPage: View {
     var searchFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        VStack(spacing: 0) {
-            SidebarCommands(model: model)
-            TextField(model.text("browser.search"), text: $model.searchText)
-                .textFieldStyle(.roundedBorder)
-                .focused(searchFocused)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
-                .background(FrameMarker(name: "sidebar.search"))
-            // The list stays in place when the query matches nothing, so the field above can still be cleared.
-            List {
-                if model.visibleGames.isEmpty {
-                    ContentUnavailableView(
-                        model.favoritesOnly ? model.text("browser.noFavorites") : model.text("browser.noMatches"),
-                        systemImage: model.favoritesOnly ? "star" : "magnifyingglass",
-                        description: Text(model.favoritesOnly ? model.text("browser.noFavoritesDetail") : model.text("browser.noMatchesDetail"))
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 180)
-                    .listRowSeparator(.hidden)
-                } else {
-                    ForEach(model.visibleCategories, id: \.self) { category in
-                        Section(model.categoryTitle(category)) {
-                            ForEach(model.games(in: category)) { meta in
-                                GameRow(model: model, meta: meta)
-                            }
+        // The list stays in place when the query matches nothing, so the field above can still be cleared.
+        List {
+            if model.visibleGames.isEmpty {
+                ContentUnavailableView(
+                    model.favoritesOnly ? model.text("browser.noFavorites") : model.text("browser.noMatches"),
+                    systemImage: model.favoritesOnly ? "star" : "magnifyingglass",
+                    description: Text(model.favoritesOnly ? model.text("browser.noFavoritesDetail") : model.text("browser.noMatchesDetail"))
+                )
+                .frame(maxWidth: .infinity, minHeight: 180)
+                .listRowSeparator(.hidden)
+            } else {
+                ForEach(model.visibleCategories, id: \.self) { category in
+                    Section(model.categoryTitle(category)) {
+                        ForEach(model.games(in: category)) { meta in
+                            GameRow(model: model, meta: meta)
                         }
                     }
                 }
             }
-            .listStyle(.sidebar)
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                SidebarCommands(model: model)
+                TextField(model.text("browser.search"), text: $model.searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused(searchFocused)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+                    .background(FrameMarker(name: "sidebar.search"))
+            }
         }
     }
 }
@@ -163,6 +170,7 @@ private struct SidebarCommands: View {
                 Text(model.text("browser.favorites")).tag(true)
             }
             .pickerStyle(.segmented)
+            .controlSize(.large)
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("sidebar.favorites.filter")
@@ -201,13 +209,16 @@ extension View {
     @ViewBuilder
     func sidebarButtonChrome(prominent: Bool) -> some View {
         if prominent {
-            // The sidebar column washes out the system prominent bezel, so the fill is drawn here.
+            // Review 25c: Liquid Glass, so the sidebar shows through instead of a flat blue capsule.
             self
-                .buttonStyle(SidebarActionButtonStyle())
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
                 .frame(maxWidth: .infinity)
         } else {
             self
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .frame(maxWidth: .infinity)
         }
@@ -237,12 +248,21 @@ private struct CurrentGamePage: View {
     var dealFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            switch model.currentSection {
+            case .actions:
+                actionList
+            case .solver:
+                SolverPane(model: model)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             Picker(model.text("solver.actions"), selection: $model.currentSection) {
                 Text(model.text("solver.actions")).tag(CurrentSection.actions)
                 Text(model.text("solver.section")).tag(CurrentSection.solver)
             }
             .pickerStyle(.segmented)
+            .controlSize(.large)
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("sidebar.current.sections")
@@ -250,12 +270,6 @@ private struct CurrentGamePage: View {
             .padding(.horizontal, 10)
             .padding(.top, 4)
             .padding(.bottom, 6)
-            switch model.currentSection {
-            case .actions:
-                actionList
-            case .solver:
-                SolverPane(model: model)
-            }
         }
     }
 
@@ -685,7 +699,9 @@ struct RulesPopover: View {
             HStack {
                 Spacer(minLength: 0)
                 Button(model.text("stats.done")) { model.showRules = false }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                     .accessibilityIdentifier("rules.done.button")
                     .accessibilityLabel(model.text("stats.done"))
                     .background(FrameMarker(name: "rules.done"))
@@ -732,7 +748,9 @@ struct StatsSheet: View {
                 HStack {
                     Spacer(minLength: 0)
                     Button(model.text("stats.done")) { model.showStats = false }
-                        .buttonStyle(ProminentDoneButtonStyle())
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("stats.done.button")
                         .accessibilityLabel(model.text("stats.done"))

@@ -15,7 +15,6 @@ struct PySolNativeApp: App {
             ContentView(model: AppRuntime.model)
         }
         .defaultSize(width: 1200, height: 800)
-        .windowToolbarStyle(.unifiedCompact)
         .commands { GameCommands(model: AppRuntime.model) }
     }
 }
@@ -33,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let menu = NSApp.mainMenu {
             GameWindows.removeTabCommands(from: menu)
         }
+        SystemMenuLanguage.start { AppRuntime.model.catalogLanguage }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -111,8 +111,7 @@ struct GameSplitView: View {
                 .navigationTitle("")
                 .modifier(HiddenToolbarTitle())
         }
-        .navigationSplitViewStyle(.balanced)
-        .toolbar(removing: .sidebarToggle)
+        // Review 25g: the official sidebar toggle is the one NavigationSplitView puts in the toolbar.
     }
 }
 

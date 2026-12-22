@@ -33,9 +33,7 @@ struct TableScreen: View {
                     ColumnSpanProbe(
                         onChange: { model.noteColumnSpan($0) },
                         onWindow: { model.noteGameWindow($0) },
-                        onFrame: { window in
-                            SidebarTitlebarButton.sync(window: window, model: model)
-                        },
+                        onFrame: { _ in },
                         onSidebarHidden: { model.noteSidebarHidden($0) }
                     )
                 }
@@ -88,7 +86,7 @@ private struct FloatingStats: View {
         )
         .padding(10)
         .frame(width: FloatingStatsPlacement.block.width, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .background(FrameMarker(name: "float.block"))
         .padding(FloatingStatsPlacement.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(corner))
@@ -172,7 +170,6 @@ final class ColumnSpanView: NSView {
         onWindow(window)
         stopDisplayLink()
         guard let window else { return }
-        ToolbarSeam.align(window: window)
         onFrame(window)
         // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
         let link = window.displayLink(target: self, selector: #selector(tick(_:)))
@@ -191,8 +188,7 @@ final class ColumnSpanView: NSView {
     /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
     private func sample() {
         if let window {
-            ToolbarSeam.align(window: window)
-        }
+            }
         // Measure before the title-bar button is synced, so its label matches the column
         // that is actually on screen.
         if let hidden = TableColumnSpan.sidebarIsHidden(from: self) {
@@ -1310,14 +1306,8 @@ private struct SidebarMenuChrome: ViewModifier {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 32)
-                .background {
-                    Capsule(style: .continuous)
-                        .fill(Color(nsColor: .controlBackgroundColor))
-                }
-                .overlay {
-                    Capsule(style: .continuous)
-                        .strokeBorder(Color.black.opacity(0.14), lineWidth: 1)
-                }
+                // Review 25c: Liquid Glass capsule instead of the flat control fill and hairline.
+                .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
                 .background(FrameMarker(name: marker))
         } else {
             content
@@ -1338,6 +1328,9 @@ enum TableStatusChrome {
     static let textGreen: CGFloat = 0.08
     static let textBlue: CGFloat = 0.10
     static let cornerRadius: CGFloat = 18
+    /// Review 25f: a light tint on the regular glass, so the hint plate is less transparent than
+    /// the other glass plates and the dark text stays easy to read over the cards and the felt.
+    static let plateTint = Color.white.opacity(0.5)
     static let maxTextWidth: CGFloat = 460
     static let alignment: Alignment = .center
 
@@ -1363,15 +1356,9 @@ struct TableStatusMessage: View {
             .frame(maxWidth: TableStatusChrome.maxTextWidth)
             .padding(.horizontal, 22)
             .padding(.vertical, 16)
-            .background {
-                RoundedRectangle(cornerRadius: TableStatusChrome.cornerRadius, style: .continuous)
-                    .fill(TableStatusChrome.fill.opacity(TableStatusChrome.fillOpacity))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: TableStatusChrome.cornerRadius, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.16), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.34), radius: 18, y: 6)
+            // Review 25c: Liquid Glass plate; the text keeps its dark ink.
+            // Review 25d: regular glass without the light tint. Clear glass let the card faces show through and hurt the text.
+            .glassEffect(.regular.tint(TableStatusChrome.plateTint), in: RoundedRectangle(cornerRadius: TableStatusChrome.cornerRadius, style: .continuous))
             .environment(\.colorScheme, .light)
             .background(FrameMarker(name: "table.status"))
     }
@@ -1440,17 +1427,15 @@ private struct WinOverlay: View {
                     .font(.title3.monospacedDigit())
                     .foregroundStyle(WinCardChrome.detailColor)
                 Button(model.text("toolbar.newDeal")) { model.newDeal() }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
                     .keyboardShortcut(.defaultAction)
                     .padding(.top, 4)
             }
             .padding(28)
-            .background(WinCardChrome.fillColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
-            }
+            // Review 25c: Liquid Glass card.
+            .glassEffect(.regular.tint(WinCardChrome.fillColor.opacity(0.35)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .environment(\.colorScheme, .light)
-            .shadow(color: .black.opacity(0.28), radius: 20, y: 8)
         }
     }
 }

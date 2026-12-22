@@ -156,7 +156,7 @@ private func plantedRussianAce() throws -> PlayableGame {
 }
 
 @MainActor
-private func clickSidebarButton(_ button: NSButton, in window: NSWindow) {
+private func clickSidebarButton(_ button: NSView, in window: NSWindow) {
     let local = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
     let location = button.convert(local, to: nil)
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -176,8 +176,9 @@ private func clickSidebarButton(_ button: NSButton, in window: NSWindow) {
 }
 
 @MainActor
-private func findSidebarButton(in window: NSWindow) -> NSButton? {
-    SidebarTitlebarButton.installedButton(in: window)
+private func findSidebarButton(in window: NSWindow) -> NSView? {
+    // Review 25g: the sidebar button is the system toggle in the window toolbar.
+    systemSidebarToggle(in: window)
 }
 
 @MainActor

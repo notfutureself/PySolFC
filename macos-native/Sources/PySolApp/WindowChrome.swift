@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ObjectiveC
 import QuartzCore
 
@@ -294,8 +295,9 @@ enum SidebarTitlebarButton {
     private static var cachedDraw: SymbolDraw?
     static let identifier = "sidebar.toggle"
     static let symbolName = "sidebar.leading"
-    /// Hit target beside the traffic lights. The glyph is drawn inside it, not scaled by the button cell.
-    nonisolated static let buttonSize = NSSize(width: 32, height: 24)
+    /// Round button beside the traffic lights, the size of the floating button used when the
+    /// sidebar is hidden. The glyph is drawn inside it, not scaled by the button cell.
+    nonisolated static let buttonSize = NSSize(width: 28, height: 28)
     /// Visible symbol after the system image's padding is ignored. Traffic lights are about 14 points.
     static let glyphBox = NSSize(width: 17, height: 15)
     /// Left accessory: AppKit places it beside the close, miniaturize, and zoom buttons.
@@ -427,52 +429,29 @@ enum SidebarTitlebarButton {
         )
     }
 
+    /// Review 25g: the sidebar button is the system toggle that NavigationSplitView places in the
+    /// window toolbar, beside the traffic lights. The toolbar stays visible, and neither the old
+    /// titlebar accessory nor the floating button on the table is installed. The title bar keeps
+    /// the system look, so the toggle sits in the same glass bar the system draws for it.
     static func sync(window: NSWindow, model: AppModel) {
-        if syncing {
-            // A measurement during this pass can change the title after the label was set.
-            refreshLabel(window: window, model: model)
+        if window.toolbar == nil {
             return
         }
-        syncing = true
-        defer {
-            syncing = false
-            refreshLabel(window: window, model: model)
-        }
-        if window.toolbar?.isVisible == true {
-            window.toolbar?.isVisible = false
+        if window.toolbar?.isVisible == false {
+            window.toolbar?.isVisible = true
         }
         let title = model.text("app.title")
         if window.title != title {
             window.title = title
         }
-        if window.titleVisibility != .hidden {
-            window.titleVisibility = .hidden
+        // Custom buttons from an earlier launch of this window are not part of the official design.
+        if let accessory = installedAccessory(on: window),
+           let index = window.titlebarAccessoryViewControllers.firstIndex(where: { $0 === accessory }) {
+            window.removeTitlebarAccessoryViewController(at: index)
         }
-        if !window.styleMask.contains(.fullSizeContentView) {
-            window.styleMask.insert(.fullSizeContentView)
+        if let floating = SidebarFloatingButton.installed(in: window), floating.isHidden == false {
+            floating.isHidden = true
         }
-        // Hiding the toolbar left the title bar reporting a background it no longer paints,
-        // and AppKit still drew the separator under that empty strip. A transparent title bar
-        // is the public style for content that continues under the traffic lights.
-        TitlebarChrome.apply(to: window)
-        retireSystemToggle(window)
-        removeGameWindowButton(window)
-        let accessory = installedAccessory(on: window) ?? installAccessory(on: window)
-        if window.titlebarAccessoryViewControllers.contains(where: { $0 === accessory }) == false {
-            window.addTitlebarAccessoryViewController(accessory)
-        }
-        if let host = accessory.view.window, host !== window {
-            TitlebarChrome.apply(to: host)
-        }
-        guard let button = button(in: accessory.view) else { return }
-        let host = objc_getAssociatedObject(button, &hostKey) as? SidebarToggleHost
-        host?.model = model
-        host?.gameWindow = window
-        host?.sync(button)
-        button.isEnabled = true
-        button.isHidden = false
-        button.alphaValue = 1
-        accessory.view.needsLayout = true
     }
 
     /// SwiftUI keeps its own sidebar toggle in the toolbar after `.toolbar(removing:)`.
@@ -581,7 +560,9 @@ private final class SidebarAccessoryController: NSTitlebarAccessoryViewControlle
     }
 }
 
-/// Centers the sidebar button in the title-bar height AppKit assigns to the accessory.
+/// Puts the top of the sidebar button on the top of the traffic lights, so the larger round
+/// button grows downward and the title-bar band does not have to grow to fit it. In fullscreen
+/// the accessory lives in the traffic-light strip, and the same alignment is used there.
 private final class SidebarAccessoryView: NSView {
     weak var button: NSButton?
 
@@ -595,12 +576,52 @@ private final class SidebarAccessoryView: NSView {
         centerButton()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        centerButton()
+    }
+
+    /// The round button grows below the 28 point accessory. Let it draw past the accessory and
+    /// its containers, up to the window that holds the title bar (the fullscreen strip there).
+    private func allowDrawingBelow() {
+        var view: NSView? = self
+        while let current = view, String(describing: type(of: current)) != "NSThemeFrame" {
+            if current.clipsToBounds { current.clipsToBounds = false }
+            view = current.superview
+        }
+        if let root = window?.contentView?.superview, root.clipsToBounds { root.clipsToBounds = false }
+    }
+
     private func centerButton() {
+        allowDrawingBelow()
         guard let button else { return }
-        let size = SidebarTitlebarButton.buttonSize
+        var size = SidebarTitlebarButton.buttonSize
+        var y = ((bounds.height - size.height) / 2).rounded(.toNearestOrAwayFromZero)
+        if let window, let light = window.standardWindowButton(.closeButton) ?? window.standardWindowButton(.zoomButton),
+           let lightSuperview = light.superview {
+            // Rect conversion, not point conversion: a point ignores a flipped titlebar view.
+            let lightInWindow = lightSuperview.convert(light.frame, to: nil)
+            let lightTop = lightInWindow.maxY
+            let localTop = convert(NSPoint(x: 0, y: lightTop), from: nil).y
+            // The fullscreen strip is its own 32 point window, which clips at its edges. A 28 point
+            // button hung from the top of the traffic lights reaches about 5 points below that edge,
+            // so there the round button shrinks to the room under the top of the traffic lights.
+            if window.frame.height < 60 {
+                let room = isFlipped ? bounds.height - localTop : localTop
+                if room < size.height {
+                    let fitted = max(18, (room - 1).rounded(.down))
+                    size = NSSize(width: fitted, height: fitted)
+                }
+            }
+            // The plate is drawn 1 point inside the button, so the button sits 1 point higher
+            // and the visible circle starts on the top of the traffic lights.
+            let lift = SidebarRoundPlate.inset
+            y = isFlipped ? localTop - lift : localTop - size.height + lift
+            y = y.rounded(.toNearestOrAwayFromZero)
+        }
         let next = NSRect(
             x: 0,
-            y: ((bounds.height - size.height) / 2).rounded(.toNearestOrAwayFromZero),
+            y: y,
             width: size.width,
             height: size.height
         )
@@ -628,6 +649,8 @@ private final class SidebarToggleButton: NSButton {
         refusesFirstResponder = true
         glyphView.autoresizingMask = [.width, .height]
         glyphView.frame = bounds
+        // The button cell never calls the button's draw method, so the round plate and its
+        // glyph are drawn by the glyph subview, the same view that drew the bare glyph before.
         addSubview(glyphView)
     }
 
@@ -642,11 +665,37 @@ private final class SidebarToggleButton: NSButton {
 
     override var wantsUpdateLayer: Bool { false }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard isHighlighted else { return }
-        NSColor.labelColor.withAlphaComponent(0.14).setFill()
-        let plate = bounds.insetBy(dx: 2, dy: 3)
-        NSBezierPath(roundedRect: plate, xRadius: 5, yRadius: 5).fill()
+    override func draw(_ dirtyRect: NSRect) {}
+}
+
+/// The round light plate shared by the sidebar button beside the traffic lights and the
+/// floating button shown when the sidebar is hidden, so both look like the same control.
+enum SidebarRoundPlate {
+    /// Space between the button bounds and the visible circle.
+    static let inset: CGFloat = 1
+
+    static func draw(in bounds: NSRect, highlighted: Bool) {
+        let plate = bounds.insetBy(dx: inset, dy: inset)
+        let path = NSBezierPath(ovalIn: plate)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.shadowBlurRadius = 4
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.set()
+        (highlighted ? NSColor(white: 0.86, alpha: 1) : NSColor(white: 0.97, alpha: 0.96)).setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.black.withAlphaComponent(0.12).setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+    }
+
+    /// Dark ink regardless of the window appearance.
+    static func drawGlyph(in bounds: NSRect) {
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            SidebarTitlebarButton.drawSymbol(in: bounds)
+        }
     }
 }
 
@@ -671,9 +720,8 @@ private final class SidebarGlyphView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            SidebarTitlebarButton.drawSymbol(in: bounds)
-        }
+        SidebarRoundPlate.draw(in: bounds, highlighted: (superview as? NSButton)?.isHighlighted ?? false)
+        SidebarRoundPlate.drawGlyph(in: bounds)
     }
 }
 
@@ -869,5 +917,280 @@ enum GameWindows {
 
     private static func isGame(_ window: NSWindow) -> Bool {
         window.identifier?.rawValue == identifier && window.canBecomeKey
+    }
+}
+
+
+/// Review 25: while the sidebar is hidden in a window, the sidebar button beside the traffic
+/// lights is a bare dark glyph that almost disappears on the dark red felt. In that state the
+/// accessory glyph steps aside and a floating round button, with its own light plate, takes the
+/// same spot in the top band, above the first row of cards. With the sidebar open, and in
+/// fullscreen, the titlebar accessory button stays exactly as before.
+@MainActor
+enum SidebarFloatingButton {
+    static let identifier = "sidebar.floating"
+    /// Review 25d: the large sidebar buttons are 28 pt tall. The round glass button is 32 pt so
+    /// the circle reads as the same size family. The drawing is scaled to this frame.
+    static let diameter: CGFloat = 32
+    static let gapAfterTrafficLights: CGFloat = 10
+    /// Review 25f: spacing between the button and the corner it floats in, the same in a window
+    /// and in fullscreen, with the sidebar open or hidden. This is the spacing the windowed
+    /// button already had with the sidebar open (11 points from the top and from the table edge).
+    static let cornerSpacing: CGFloat = 11
+    private static var key: UInt8 = 0
+    private static var hostKey: UInt8 = 0
+
+    /// In a window the round button on the theme frame is the sidebar button in both sidebar
+    /// states. The titlebar accessory is only 28 points tall and clips anything below that, so a
+    /// 28 point round button top-aligned with the traffic lights lost its bottom there.
+    /// In fullscreen the accessory travels into the traffic-light strip and stays the button.
+    /// Review 25c: the floating button on the table is the only sidebar button, in a window
+    /// and in fullscreen, with the sidebar open or hidden.
+    nonisolated static func wantsFloating(sidebarHidden: Bool, fullscreen: Bool) -> Bool {
+        _ = sidebarHidden
+        _ = fullscreen
+        // Review 25c, 20:23: the sidebar button comes back as a Liquid Glass button on the table.
+        return true
+    }
+
+    static func installed(in window: NSWindow) -> NSButton? {
+        objc_getAssociatedObject(window, &key) as? NSButton
+    }
+
+    static func update(window: NSWindow, model: AppModel, accessoryButton: NSButton) {
+        let fullscreen = window.styleMask.contains(.fullScreen)
+        let show = wantsFloating(sidebarHidden: model.sidebarIsHidden, fullscreen: fullscreen)
+        guard let theme = window.contentView?.superview else { return }
+        guard show else {
+            if let floating = installed(in: window), floating.isHidden == false {
+                floating.isHidden = true
+            }
+            return
+        }
+        let floating = installed(in: window) ?? install(on: window, theme: theme)
+        if floating.superview !== theme {
+            floating.removeFromSuperview()
+            theme.addSubview(floating, positioned: .above, relativeTo: nil)
+        }
+        let host = objc_getAssociatedObject(floating, &hostKey) as? SidebarToggleHost
+        host?.model = model
+        host?.gameWindow = window
+        if let host {
+            host.sync(floating)
+        }
+        if let frame = placement(window: window, theme: theme, model: model), floating.frame != frame {
+            floating.frame = frame
+        }
+        if let glass = floating as? FloatingSidebarToggleButton {
+            glass.fitDrawing(to: floating.frame.width)
+        }
+        if floating.isHidden {
+            floating.isHidden = false
+        }
+        theme.addSubview(floating, positioned: .above, relativeTo: nil)
+        // The accessory button stays in place, enabled and drawn; the opaque floating plate
+        // sits over it, so the floating button is the one sidebar button on screen.
+        _ = accessoryButton
+    }
+
+    /// Left edge of the table in window coordinates: the sidebar's right edge while it is open,
+    /// otherwise the window's left edge.
+    private static func tableLeft(window: NSWindow, theme: NSView) -> CGFloat {
+        var edge: CGFloat?
+        func walk(_ view: NSView) {
+            if edge != nil { return }
+            if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 {
+                let sidebar = split.arrangedSubviews[0]
+                if !sidebar.isHidden, sidebar.frame.width >= 40 {
+                    // The detail column's frame starts at the split's left edge on this macOS,
+                    // so the table starts where the sidebar column ends.
+                    let inWindow = NSRect(x: sidebar.frame.maxX, y: sidebar.frame.minY, width: 0, height: 0)
+                    let inWindowConverted = split.convert(inWindow, to: nil)
+                    edge = theme.convert(NSPoint(x: inWindowConverted.minX, y: 0), from: nil).x
+                } else {
+                    edge = 0
+                }
+                return
+            }
+            for subview in view.subviews { walk(subview) }
+        }
+        walk(theme)
+        return max(0, edge ?? 0)
+    }
+
+    /// Top of the first row of cards or empty slots, in points down from the top of the table.
+    private static func firstRowTop(model: AppModel) -> CGFloat? {
+        let geometry = model.layout(in: model.tableArea)
+        let tops = geometry.cards.map { $0.rect.minY } + geometry.slots.map { $0.rect.minY }
+        guard let top = tops.min() else { return nil }
+        return top - model.visibleTable.minY
+    }
+
+    /// Top-left corner of the table, with the same breathing room above, below, and to the left.
+    /// The room below is measured down to the first row, so the button never covers it.
+    /// Review 25f: the button keeps the large diameter even when that band is short.
+    private static func placement(window: NSWindow, theme: NSView, model: AppModel) -> NSRect? {
+        guard let layoutTop = firstRowTop(model: model), layoutTop > 8 else { return nil }
+        // Review 25f: the sidebar button keeps the large size in every state, fullscreen included.
+        // When the strip above the first row is short, the button keeps its size and a card may
+        // pass under it, instead of shrinking below the large sidebar buttons.
+        let size = diameter
+        // Review 25f: at least 8 points of breathing room, even when the large button is taller
+        // than the strip above the first row and overlaps the stock's corner.
+        // Review 25f, 21:36: the same spacing from the corner in every state. It does not depend
+        // on the room above the first row, so the button is never squeezed toward a corner.
+        let pad = cornerSpacing
+        let left = tableLeft(window: window, theme: theme)
+        let top = theme.isFlipped ? theme.bounds.minY : theme.bounds.maxY
+        var y = theme.isFlipped ? top + pad : top - pad - size
+        let x = (left + pad).rounded()
+        // Sidebar hidden: the traffic lights sit over the table's top-left corner, and in fullscreen
+        // their strip comes down over it. Keep the button below that band.
+        if let bandBottom = trafficLightBandBottom(window: window, theme: theme) {
+            let lightsRight = trafficLightsRight(window: window, theme: theme)
+            if x < lightsRight + pad {
+                let limit = bandBottom - pad
+                if theme.isFlipped {
+                    y = max(y, limit)
+                } else {
+                    y = min(y, limit - size)
+                }
+            }
+        }
+        return NSRect(x: x, y: y.rounded(), width: size, height: size)
+    }
+
+    /// Bottom of the traffic-light band, in theme coordinates, or nil when nothing covers the corner.
+    private static func trafficLightBandBottom(window: NSWindow, theme: NSView) -> CGFloat? {
+        let fullscreen = window.styleMask.contains(.fullScreen)
+        if fullscreen {
+            // The traffic lights live in the fullscreen strip, a separate window about 32 points tall
+            // that comes down over the top of the table. Measure from the top of the table itself.
+            let strip: CGFloat = 36
+            return theme.isFlipped ? strip : theme.bounds.maxY - strip
+        }
+        guard let close = window.standardWindowButton(.closeButton), let superview = close.superview,
+              close.isHidden == false, close.frame.height > 2, close.window === window else { return nil }
+        let inWindow = superview.convert(close.frame, to: nil)
+        let inTheme = theme.convert(inWindow, from: nil)
+        return theme.isFlipped ? inTheme.maxY : inTheme.minY
+    }
+
+    private static func trafficLightsRight(window: NSWindow, theme: NSView) -> CGFloat {
+        var right: CGFloat = 0
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(kind), let superview = button.superview else { continue }
+            let inTheme = theme.convert(superview.convert(button.frame, to: nil), from: nil)
+            right = max(right, inTheme.maxX)
+        }
+        // In fullscreen the lights can be off screen until the strip is revealed. The strip's lights
+        // sit at the left, so reserve the usual width.
+        return max(right, 70)
+    }
+
+    private static func install(on window: NSWindow, theme: NSView) -> NSButton {
+        let button = FloatingSidebarToggleButton(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        button.identifier = NSUserInterfaceItemIdentifier(identifier)
+        let host = SidebarToggleHost()
+        host.gameWindow = window
+        button.target = host
+        button.action = #selector(SidebarToggleHost.toggle(_:))
+        objc_setAssociatedObject(button, &hostKey, host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        objc_setAssociatedObject(window, &key, button, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        theme.addSubview(button, positioned: .above, relativeTo: nil)
+        return button
+    }
+}
+
+/// Review 25c: the floating sidebar button uses the SwiftUI Liquid Glass button style,
+/// `.buttonStyle(.glass)` with a clear tint, as in Apple's Landmarks badges.
+/// The AppKit button stays as the host, so the identifier, tooltip, and accessibility label stay.
+private final class FloatingSidebarToggleButton: NSButton {
+    private var hosting: NSHostingView<SidebarGlassToggleLabel>?
+    private let label = SidebarGlassToggleModel()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let cell = SilentButtonCell(textCell: "")
+        cell.isBordered = false
+        cell.imagePosition = .imageOnly
+        cell.setButtonType(.momentaryChange)
+        self.cell = cell
+        isBordered = false
+        image = nil
+        imagePosition = .noImage
+        refusesFirstResponder = true
+        wantsLayer = true
+        layer?.masksToBounds = false
+        setAccessibilityRole(.button)
+        let host = NSHostingView(rootView: SidebarGlassToggleLabel(model: label))
+        host.frame = bounds
+        host.autoresizingMask = [.width, .height]
+        addSubview(host)
+        hosting = host
+    }
+
+    override func layout() {
+        super.layout()
+        hosting?.frame = bounds
+    }
+
+    /// Scales the SwiftUI glass circle so it fills the current button frame.
+    func fitDrawing(to width: CGFloat) {
+        let scale = width / SidebarGlassToggleModel.naturalDiameter
+        if abs(label.scale - scale) > 0.01 {
+            label.scale = scale
+        }
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The SwiftUI glass label is only the drawing. Clicks belong to this AppKit button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let superview else { return nil }
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+    override var wantsUpdateLayer: Bool { false }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("FloatingSidebarToggleButton is created in code")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {}
+}
+
+@MainActor
+final class SidebarGlassToggleModel: ObservableObject {
+    @Published var pressed = false
+    /// Drawn diameter of the large glass circle button, measured on macOS 27.3.
+    static let naturalDiameter: CGFloat = 28
+    @Published var scale: CGFloat = SidebarFloatingButton.diameter / naturalDiameter
+}
+
+/// Draws the glass circle and the sidebar symbol. Clicks go to the AppKit button underneath.
+struct SidebarGlassToggleLabel: View {
+    @ObservedObject var model: SidebarGlassToggleModel
+
+    var body: some View {
+        GlassEffectContainer {
+            Button {
+                model.pressed.toggle()
+            } label: {
+                Image(systemName: SidebarTitlebarButton.symbolName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .buttonStyle(.glass)
+            .tint(.clear)
+            .buttonBorderShape(.circle)
+            // Review 25d: large, the control size the sidebar buttons use.
+            .controlSize(.large)
+        }
+        // The glass circle keeps its own size, so scale the drawing to the button frame.
+        .scaleEffect(model.scale)
+        .allowsHitTesting(false)
     }
 }

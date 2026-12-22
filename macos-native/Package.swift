@@ -5,7 +5,7 @@ import PackageDescription
 let package = Package(
     name: "PySolNative",
     platforms: [
-        .macOS(.v14)
+        .macOS("27.0")
     ],
     products: [
         .library(name: "PySolEngine", targets: ["PySolEngine"]),

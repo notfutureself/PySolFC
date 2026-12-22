@@ -196,6 +196,7 @@ final class AppModel {
     var favoritesOnly = false
     var showStats = false
     var showAbout = false
+    var aboutTab: AboutTab = .credits
     var showRules = false
     var rulesTarget = "klondike"
     var dealField = "1"
@@ -709,6 +710,7 @@ final class AppModel {
 
     func setLanguage(_ language: AppLanguage) {
         profile.language = language
+        SystemMenuLanguage.languageDidChange()
         if let hintMove {
             statusNote = phrase(hintMove)
         }

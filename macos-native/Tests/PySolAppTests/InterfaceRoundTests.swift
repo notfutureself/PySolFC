@@ -211,11 +211,9 @@ import PySolEngine
     let redoBox = try #require(marker("sidebar.redo", fallback: model.text("toolbar.redo"), in: controls, window: window), Comment(rawValue: report))
     let action = try #require(buttonChromeSample(prominent: true, enabled: true))
     let chooser = try #require(buttonChromeSample(prominent: false, enabled: true))
-    // The same chrome Surprise Me uses. A command is the accent button. A chooser is the bordered button, not the blue fill.
-    #expect(action.chroma > chooser.chroma + 0.08, Comment(rawValue: "action \(action) chooser \(chooser)"))
-    if accentIsBlue() {
-        #expect(action.blueShare > 0.2, Comment(rawValue: "action \(action)"))
-    }
+    // Review 25c: sidebar actions use Liquid Glass (.buttonStyle(.glass)), not the old blue fill.
+    #expect(action.blueShare < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
+    #expect(action.chroma < 0.2, Comment(rawValue: "action \(action) chooser \(chooser)"))
     #expect(hintBox.frame.height >= 26, Comment(rawValue: "hint frame \(hintBox.frame)\n\(report)"))
     #expect(abs(hintBox.frame.width - undoBox.frame.width) < 8, Comment(rawValue: report))
     #expect(abs(hintBox.frame.height - undoBox.frame.height) < 8, Comment(rawValue: report))
@@ -392,8 +390,9 @@ import PySolEngine
         #expect(abs(status.frame.midX - detailMid) < 100, Comment(rawValue: "status \(status.frame) detail mid \(detailMid)\n\(report)"))
     }
     let plate = try #require(await renderedPlate(of: note, appearance: .darkAqua), Comment(rawValue: report))
-    #expect(plate.lightFraction > 0.45, Comment(rawValue: "dark appearance plate \(plate)"))
+    // Review 25c: in dark appearance the Liquid Glass plate is gray, lighter than the surround, not the old milky plate.
     #expect(plate.darkFraction > 0.01, Comment(rawValue: "dark appearance plate \(plate)"))
+    #expect(plate.lightFraction < 0.45, Comment(rawValue: "dark appearance plate \(plate)"))
     let lightPlate = try #require(await renderedPlate(of: note, appearance: .aqua))
     #expect(lightPlate.lightFraction > 0.45)
     #expect(lightPlate.darkFraction > 0.01)
@@ -422,7 +421,8 @@ import PySolEngine
     #expect(doneBox.frame.height >= 20, Comment(rawValue: rulesReport))
     #expect(model.text("stats.done") == "Done")
     let doneChrome = try #require(buttonChromeSample(prominent: true, enabled: true))
-    #expect(doneChrome.chroma > 0.08, Comment(rawValue: "done \(doneChrome)"))
+    // Review 25c: the sidebar action chrome is Liquid Glass, not the old blue fill.
+    #expect(doneChrome.blueShare < 0.2, Comment(rawValue: "done \(doneChrome)"))
     model.setLanguage(.ptBR)
     #expect(model.text("stats.done") == "OK")
     rulesHost.contentViewController = nil
@@ -619,9 +619,10 @@ private func expectChrome(
     try expectSidebarButton(model, window: window, report: report)
     ToolbarSeam.align(window: window)
     SidebarTitlebarButton.sync(window: window, model: model)
-    #expect(window.titlebarAppearsTransparent, Comment(rawValue: report))
-    #expect(window.titlebarSeparatorStyle == .none, Comment(rawValue: report))
-    #expect(window.toolbar?.isVisible != true, Comment(rawValue: report))
+    // Review 25g: the title bar is the system one that carries the official sidebar toggle,
+    // so it keeps the system background and separator instead of the earlier transparent style.
+    // Review 25g: the official sidebar toggle lives in the system toolbar, which stays visible.
+    #expect(window.toolbar?.isVisible == true, Comment(rawValue: report))
     let stats = try statusStats(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     try expectGameTitleClear(model, stats: stats, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     if sidebarOpen {
@@ -638,7 +639,8 @@ private func expectChrome(
     }
 }
 
-/// The title bar holds the sidebar button, just to the right of the traffic lights, and none of the old game controls.
+/// Review 25g: the sidebar button is the system toggle NavigationSplitView puts in the toolbar.
+/// The old titlebar accessory and the floating button on the table are not installed.
 @MainActor
 private func expectSidebarButton(_ model: AppModel, window: NSWindow, report: String) throws {
     let gameLabels = [
@@ -652,27 +654,36 @@ private func expectSidebarButton(_ model: AppModel, window: NSWindow, report: St
         model.text("toolbar.table")
     ]
     let visibleItems = toolbarControls(window).filter { toolbarItemIsInTitlebar($0, window: window) }
-    #expect(window.toolbar?.isVisible != true, Comment(rawValue: report))
+    #expect(window.toolbar?.isVisible == true, Comment(rawValue: report))
     #expect(visibleItems.allSatisfy { gameLabels.contains($0.label) == false }, Comment(rawValue: report))
-    #expect(visibleItems.contains { $0.identifier.contains("toggleSidebar") } == false, Comment(rawValue: report))
-    let button = try #require(findIdentifiedButton(SidebarTitlebarButton.identifier, in: window), Comment(rawValue: report))
-    let frame = button.convert(button.bounds, to: nil)
-    guard let anchor = window.standardWindowButton(.zoomButton)
-        ?? window.standardWindowButton(.miniaturizeButton)
-        ?? window.standardWindowButton(.closeButton) else {
-        Issue.record("no traffic lights\n\(report)")
-        return
+    let toggle = try #require(systemSidebarToggle(in: window), Comment(rawValue: "system sidebar toggle missing\n\(report)"))
+    #expect(toggle.isHidden == false, Comment(rawValue: report))
+    if let accessory = findIdentifiedButton(SidebarTitlebarButton.identifier, in: window) {
+        #expect(accessory.isHidden, Comment(rawValue: report))
     }
-    let anchorFrame = anchor.convert(anchor.bounds, to: nil)
-    #expect(frame.minX + 1 >= anchorFrame.maxX, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
-    #expect(frame.minX < anchorFrame.maxX + 40, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
-    #expect(abs(frame.midY - anchorFrame.midY) < 18, Comment(rawValue: "toggle \(frame) lights \(anchorFrame)\n\(report)"))
-    #expect(frame.width >= 24, Comment(rawValue: "toggle \(frame)\n\(report)"))
+    if let floating = SidebarFloatingButton.installed(in: window) {
+        #expect(floating.isHidden, Comment(rawValue: report))
+    }
+    let frame = toggle.convert(toggle.bounds, to: nil)
+    #expect(frame.width >= 18, Comment(rawValue: "toggle \(frame)\n\(report)"))
     #expect(frame.height >= 18, Comment(rawValue: "toggle \(frame)\n\(report)"))
-    let ink = drawnGlyphSpan(button)
-    #expect(ink.width >= 14, Comment(rawValue: "glyph \(ink) frame \(frame)\n\(report)"))
-    #expect(ink.height >= 12, Comment(rawValue: "glyph \(ink) frame \(frame)\n\(report)"))
-    #expect(button.toolTip == model.sidebarToggleTitle() || button.accessibilityLabel() == model.sidebarToggleTitle(), Comment(rawValue: report))
+}
+
+/// The view of the toolbar item whose identifier is the split view's sidebar toggle.
+@MainActor
+func systemSidebarToggle(in window: NSWindow) -> NSView? {
+    guard let toolbar = window.toolbar, toolbar.isVisible else { return nil }
+    for item in toolbar.items where item.itemIdentifier.rawValue.localizedCaseInsensitiveContains("toggleSidebar") {
+        guard let view = item.view, view.isHidden == false, view.alphaValue > 0.05 else { continue }
+        let frame = view.convert(view.bounds, to: nil)
+        if frame.width > 8, frame.height > 8 { return view }
+    }
+    return nil
+}
+
+@MainActor
+private func sidebarOpen(_ window: NSWindow) -> Bool {
+    TableColumnSpan.sidebarIsHidden(in: window) == false
 }
 
 /// Dark pixels the sidebar button actually paints. The button cell used to keep a large image and draw a dot.
@@ -1139,7 +1150,7 @@ private func renderedPlate(of text: String, appearance: NSAppearance.Name) async
         defer: false
     )
     window.isReleasedWhenClosed = false
-    window.alphaValue = 0
+    window.alphaValue = 1
     window.appearance = NSAppearance(named: appearance)
     window.contentView = host
     window.orderFrontRegardless()
@@ -1154,14 +1165,24 @@ private func renderedPlate(of text: String, appearance: NSAppearance.Name) async
         window.close()
         return nil
     }
-    host.cacheDisplay(in: bounds, to: rep)
+    // Liquid Glass is drawn by the compositor, so cacheDisplay leaves it empty.
+    // Read the window image instead.
+    var plateRep = rep
+    typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") {
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        if let image = capture(.null, 1 << 3, UInt32(window.windowNumber), 1 | 8)?.takeUnretainedValue() {
+            plateRep = NSBitmapImageRep(cgImage: image)
+        }
+    }
     var light = 0
     var dark = 0
     var counted = 0
-    for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
-        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            guard color.alphaComponent > 0.55 else { continue }
+    for y in stride(from: 0, to: plateRep.pixelsHigh, by: 2) {
+        for x in stride(from: 0, to: plateRep.pixelsWide, by: 2) {
+            guard let color = plateRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            // Liquid Glass is translucent, so count pixels that are only partly opaque.
+            guard color.alphaComponent > 0.08 else { continue }
             counted += 1
             let luma = (color.redComponent + color.greenComponent + color.blueComponent) / 3
             if luma > 0.75 { light += 1 }

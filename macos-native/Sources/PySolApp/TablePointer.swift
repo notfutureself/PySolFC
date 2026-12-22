@@ -143,6 +143,15 @@ enum TablePointerRouter {
 
     /// A button or a text field drawn over the table keeps the click. Scrollbars do too.
     private static func passesToControl(_ event: NSEvent) -> Bool {
+        // Review 25d: the floating sidebar button sits on the theme frame, above the content
+        // view, so a hit test that starts at the content view never finds it. With the sidebar
+        // hidden the button drops below the traffic lights into the table canvas, and this
+        // router swallowed the click. A press on that button belongs to the button.
+        if let window = event.window, let button = SidebarFloatingButton.installed(in: window),
+           button.isHidden == false, let superview = button.superview {
+            let inSuperview = superview.convert(event.locationInWindow, from: nil)
+            if button.frame.contains(inSuperview) { return true }
+        }
         var view = SidebarSearchFocus.hitView(for: event)
         while let current = view {
             if current is NSScroller { return true }

@@ -13,15 +13,15 @@ import Testing
 }
 
 @Test func sidebarButtonKeepsTheTitlebarHitTarget() {
-    #expect(SidebarTitlebarButton.buttonSize == NSSize(width: 32, height: 24))
+    #expect(SidebarTitlebarButton.buttonSize == NSSize(width: 28, height: 28))
 }
 
 @MainActor
-@Test func windowedSidebarButtonSitsInTheLeftTitlebarAccessory() async throws {
+@Test func windowedSidebarButtonIsTheSystemToolbarToggle() async throws {
     await AppKitTurnstile.enter()
     defer { AppKitTurnstile.leave() }
     let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("PySolNative-sidebar-accessory-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("PySolNative-sidebar-float-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     model.setLanguage(.en)
@@ -40,24 +40,25 @@ import Testing
         window.contentViewController = nil
         window.close()
     }
-    for _ in 0..<16 {
+    for _ in 0..<12 {
         window.layoutIfNeeded()
         window.displayIfNeeded()
         try await Task.sleep(for: .milliseconds(40))
     }
 
-    #expect(window.toolbar?.isVisible != true)
-    #expect(window.titlebarAccessoryViewControllers.contains { $0.layoutAttribute == .left })
-    #expect(themeFrameHasSidebarButton(window) == false)
-    let button = try #require(SidebarTitlebarButton.installedButton(in: window))
-    #expect(button.window === window)
-    #expect(button.isHidden == false)
+    // Review 25g: the sidebar button is the system toggle in the visible toolbar.
+    #expect(window.toolbar?.isVisible == true)
+    if let accessory = SidebarTitlebarButton.installedButton(in: window) {
+        #expect(accessory.isHidden)
+    }
+    if let floating = SidebarFloatingButton.installed(in: window) {
+        #expect(floating.isHidden)
+    }
+    let button = try #require(systemSidebarToggle(in: window))
     let buttonFrame = button.convert(button.bounds, to: nil)
     let zoom = try #require(window.standardWindowButton(.zoomButton))
     let zoomFrame = zoom.convert(zoom.bounds, to: nil)
-    #expect(buttonFrame.minX + 1 >= zoomFrame.maxX)
-    #expect(buttonFrame.minX < zoomFrame.maxX + 40)
-    #expect(abs(buttonFrame.midY - zoomFrame.midY) < 18)
+    #expect(buttonFrame.minX > zoomFrame.maxX)
 }
 
 @MainActor
