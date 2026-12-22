@@ -32,7 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let menu = NSApp.mainMenu {
             GameWindows.removeTabCommands(from: menu)
         }
-        SystemMenuLanguage.start { AppRuntime.model.catalogLanguage }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -108,11 +107,12 @@ struct GameSplitView: View {
             GameBrowser(model: model)
                 .navigationSplitViewColumnWidth(min: 248, ideal: 292, max: 360)
                 .navigationTitle("")
-                .modifier(HiddenToolbarTitle())
         } detail: {
+            // The native toolbar title and subtitle carry the game name and the live stats,
+            // on the leading side right after the sidebar toggle.
             TableScreen(model: model)
-                .navigationTitle("")
-                .modifier(HiddenToolbarTitle())
+                .navigationTitle(model.gameTitle(model.game.metadata))
+                .navigationSubtitle(model.toolbarStatsSubtitle)
         }
         // Review 25g: the official sidebar toggle is the one NavigationSplitView puts in the toolbar.
     }
@@ -262,8 +262,6 @@ struct GameCommands: Commands {
                     }
                 }
             }
-            Divider()
-            LanguagePicker(model: model)
             Divider()
             CardsetPicker(model: model)
             TablePicker(model: model)

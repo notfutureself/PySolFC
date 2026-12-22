@@ -145,13 +145,13 @@ import PySolEngine
     defer { AppKitTurnstile.leave() }
     let (model, directory) = try makeModel()
     defer { try? FileManager.default.removeItem(at: directory) }
+    // The language now follows the macOS per-app setting. Tests pin it with setLanguage.
     model.setLanguage(.ptBR)
-    let portuguese = try GameStore(directory: directory).loadProfile()
-    #expect(portuguese.language == .ptBR)
+    #expect(model.catalogLanguage == .ptBR)
     model.setLanguage(.en)
-    #expect(try GameStore(directory: directory).loadProfile().language == .en)
+    #expect(model.catalogLanguage == .en)
     model.setLanguage(.system)
-    #expect(try GameStore(directory: directory).loadProfile().language == .system)
+    #expect(model.languageOverride == nil)
 
     let cases: [(CGFloat, NavigationSplitViewVisibility, AppLanguage)] = [
         (1700, .all, .en),
@@ -286,10 +286,11 @@ import PySolEngine
     #expect(findButton(model.text("settings.automaticHintsOn"), in: window) == nil)
     let fresh = probeControls(in: window)
     let soundRow = try #require(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: fresh, window: window), Comment(rawValue: report))
-    let language = try #require(marker("sidebar.language", fallback: model.text("language.menu"), in: fresh, window: window), Comment(rawValue: report))
-    #expect(abs(soundRow.frame.width - language.frame.width) < 16, Comment(rawValue: "sound \(soundRow.frame) language \(language.frame)\n\(report)"))
-    #expect(abs(soundRow.frame.height - language.frame.height) < 8, Comment(rawValue: report))
-    #expect(language.frame.height >= 22, Comment(rawValue: report))
+    // The in-app language picker is gone; the language is chosen in System Settings.
+    #expect(marker("sidebar.language", fallback: model.text("language.menu"), in: fresh, window: window) == nil, Comment(rawValue: report))
+    let cardset = try #require(marker("sidebar.cardset", fallback: model.text("toolbar.cardset"), in: fresh, window: window), Comment(rawValue: report))
+    #expect(abs(soundRow.frame.width - cardset.frame.width) < 16, Comment(rawValue: "sound \(soundRow.frame) cardset \(cardset.frame)\n\(report)"))
+    #expect(cardset.frame.height >= 22, Comment(rawValue: report))
     let hintsRow = try #require(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: fresh, window: window), Comment(rawValue: report))
     let soundFrame = sound.convert(sound.bounds, to: nil)
     let hintsFrame = hints.convert(hints.bounds, to: nil)
@@ -625,8 +626,7 @@ private func expectChrome(
     // so it keeps the system background and separator instead of the earlier transparent style.
     // Review 25g: the official sidebar toggle lives in the system toolbar, which stays visible.
     #expect(window.toolbar?.isVisible == true, Comment(rawValue: report))
-    let stats = try statusStats(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
-    try expectGameTitleClear(model, stats: stats, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
+    try expectGameTitleClear(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
     if sidebarOpen {
         let languageLabels = [
             model.text("language.menu"),
@@ -636,9 +636,8 @@ private func expectChrome(
         ]
         let onScreen = controls.filter { onScreen($0, window: window) }
         #expect(onScreen.allSatisfy { languageLabels.contains($0.label) == false }, Comment(rawValue: report))
-    } else {
-        try expectFloatingBlock(model, controls: controls, window: window, report: report)
     }
+    expectNoFloatingBlock(controls: controls, report: report)
 }
 
 /// Review 25g: the sidebar button is the system toggle NavigationSplitView puts in the toolbar.
@@ -720,84 +719,69 @@ private func drawnGlyphSpan(_ button: NSButton) -> CGSize {
     return CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
 }
 
-@MainActor
-private func statusStats(
-    _ model: AppModel,
-    controls: [ProbeControl],
-    window: NSWindow,
-    sidebarOpen: Bool,
-    report: String
-) throws -> [ProbeControl] {
-    let prefix = sidebarOpen ? "stat" : "float"
-    let moves = try #require(marker("\(prefix).moves", fallback: model.movesLabel(model.game.state.moveCount), in: controls, window: window), Comment(rawValue: report))
-    let time = try #require(marker("\(prefix).time", fallback: model.timeText, in: controls, window: window), Comment(rawValue: report))
-    let pass = try #require(marker("\(prefix).pass", fallback: model.passLabel(model.game.state.round), in: controls, window: window), Comment(rawValue: report))
-    let score = try #require(marker("\(prefix).score", fallback: model.scoreLabel(model.game.state.score), in: controls, window: window), Comment(rawValue: report))
-    return [moves, time, pass, score]
-}
-
-/// The game name stays the full string and sits above the four stats, in the sidebar or in the floating block.
+/// The native toolbar title is the game name and the subtitle under it holds the four stats.
+/// Neither the old pills nor a PySol title remain.
 @MainActor
 private func expectGameTitleClear(
     _ model: AppModel,
-    stats: [ProbeControl]? = nil,
     controls: [ProbeControl],
     window: NSWindow,
     sidebarOpen: Bool,
     report: String
 ) throws {
+    _ = sidebarOpen
     let titleName = model.gameTitle(model.game.metadata)
-    let titleID = sidebarOpen ? "sidebar.gameTitle" : "float.gameTitle"
-    let resolved = try stats ?? statusStats(model, controls: controls, window: window, sidebarOpen: sidebarOpen, report: report)
-    let title = try #require(marker(titleID, fallback: titleName, in: controls, window: window), Comment(rawValue: report))
-    #expect(title.label == titleName || title.label.isEmpty, Comment(rawValue: report))
-    #expect(!title.label.contains("…"), Comment(rawValue: report))
-    for stat in resolved {
-        let overlap = title.frame.intersection(stat.frame)
-        let clear = overlap.isNull || overlap.width < 1 || overlap.height < 1
-        #expect(clear, Comment(rawValue: "title \(title.frame) stat \(stat.identifier) \(stat.frame)\n\(report)"))
-        #expect(title.frame.midY + 1 >= stat.frame.midY, Comment(rawValue: "title y \(title.frame.midY) stat \(stat.identifier) y \(stat.frame.midY)\n\(report)"))
+    #expect(window.title == titleName, Comment(rawValue: "window title \(window.title)\n\(report)"))
+    #expect(window.subtitle == model.toolbarStatsSubtitle, Comment(rawValue: "window subtitle \(window.subtitle)\n\(report)"))
+    #expect(window.titleVisibility == .visible, Comment(rawValue: report))
+    let title = try #require(toolbarText(titleName, in: window), Comment(rawValue: "title field\n\(report)"))
+    let subtitle = try #require(toolbarText(model.toolbarStatsSubtitle, in: window), Comment(rawValue: "subtitle field\n\(report)"))
+    #expect(title.midY > subtitle.midY, Comment(rawValue: "title \(title) subtitle \(subtitle)\n\(report)"))
+    #expect(abs(title.minX - subtitle.minX) < 4, Comment(rawValue: "title \(title) subtitle \(subtitle)\n\(report)"))
+    if let toggle = sidebarToggleFrame(window) {
+        #expect(title.minX >= toggle.maxX, Comment(rawValue: "title \(title) toggle \(toggle)\n\(report)"))
     }
+    let appTitle = model.text("app.title")
+    #expect(toolbarTexts(in: window).contains(appTitle) == false || appTitle == titleName, Comment(rawValue: report))
+    #expect(controls.contains { $0.identifier == "toolbar.gameTitle" || $0.identifier.hasPrefix("stat.") } == false, Comment(rawValue: report))
 }
 
-/// While the sidebar is hidden, the stats sit in the empty corner the placement picks.
 @MainActor
-private func expectFloatingBlock(
-    _ model: AppModel,
-    controls: [ProbeControl],
-    window: NSWindow,
-    report: String
-) throws {
-    let block = try #require(marker("float.block", fallback: "", in: controls, window: window), Comment(rawValue: report))
-    guard let content = window.contentView else { return }
-    let bounds = content.convert(content.bounds, to: nil)
-    let geometry = model.layout(in: model.tableArea)
-    let origin = model.visibleTable.width > 40 ? model.visibleTable.origin : .zero
-    let viewport = model.visibleTable.width > 40 ? model.visibleTable.size : model.tableArea
-    let cards = geometry.cards.map { $0.rect.offsetBy(dx: -origin.x, dy: -origin.y) }
-    let corner = FloatingStatsPlacement.corner(viewport: viewport, cardRects: cards)
-    let expected = FloatingStatsPlacement.frame(corner, viewport: viewport)
-    // The block is placed in the detail, whose top is the window content. Compare its corner.
-    switch corner {
-    case .bottomLeading:
-        #expect(block.frame.minX < bounds.minX + expected.maxX + 40, Comment(rawValue: "block \(block.frame) expected \(expected)\n\(report)"))
-        #expect(block.frame.maxY < bounds.minY + viewport.height * 0.55, Comment(rawValue: "block \(block.frame) viewport \(viewport)\n\(report)"))
-    case .bottomTrailing:
-        #expect(block.frame.maxX > bounds.maxX - 80, Comment(rawValue: report))
-        #expect(block.frame.maxY < bounds.minY + viewport.height * 0.55, Comment(rawValue: report))
-    case .topTrailing:
-        #expect(block.frame.maxX > bounds.maxX - 80, Comment(rawValue: report))
-        #expect(block.frame.minY > bounds.maxY - viewport.height * 0.45, Comment(rawValue: report))
-    case .topLeading:
-        #expect(block.frame.minX < bounds.minX + 80, Comment(rawValue: report))
-        #expect(block.frame.minY > bounds.maxY - viewport.height * 0.45, Comment(rawValue: report))
+private func toolbarText(_ text: String, in window: NSWindow) -> CGRect? {
+    toolbarTextFields(in: window).first { $0.0 == text && $0.1.width > 4 }?.1
+}
+
+@MainActor
+private func toolbarTexts(in window: NSWindow) -> [String] {
+    toolbarTextFields(in: window).filter { $0.1.width > 4 && $0.1.height > 4 }.map(\.0)
+}
+
+@MainActor
+private func toolbarTextFields(in window: NSWindow) -> [(String, CGRect)] {
+    var found: [(String, CGRect)] = []
+    func walk(_ view: NSView, inToolbar: Bool) {
+        let inside = inToolbar || String(describing: type(of: view)) == "NSToolbarView"
+        if inside, let field = view as? NSTextField, !field.stringValue.isEmpty, !field.isHidden {
+            found.append((field.stringValue, field.convert(field.bounds, to: nil)))
+        }
+        for sub in view.subviews { walk(sub, inToolbar: inside) }
     }
-    let cardMarkers = controls.filter { $0.identifier.hasPrefix("card.") && onScreen($0, window: window) }
-    for card in cardMarkers {
-        let overlap = block.frame.intersection(card.frame)
-        let clear = overlap.isNull || overlap.width < 2 || overlap.height < 2
-        #expect(clear, Comment(rawValue: "block \(block.frame) covers \(card.identifier) \(card.frame)\n\(report)"))
+    if let root = window.contentView?.superview { walk(root, inToolbar: false) }
+    return found
+}
+
+@MainActor
+private func sidebarToggleFrame(_ window: NSWindow) -> CGRect? {
+    for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+        if let view = item.view { return view.convert(view.bounds, to: nil) }
     }
+    return nil
+}
+
+/// The old floating stats block on the table is gone, with the sidebar open or hidden.
+@MainActor
+private func expectNoFloatingBlock(controls: [ProbeControl], report: String) {
+    #expect(controls.contains { $0.identifier.hasPrefix("float.") } == false, Comment(rawValue: report))
 }
 
 @MainActor
@@ -808,9 +792,9 @@ private func expectSidebar(_ model: AppModel, controls: [ProbeControl], window: 
     #expect(abs(surprise.frame.minX - favorites.frame.minX) < 8, Comment(rawValue: report))
     #expect(surprise.frame.midY > favorites.frame.midY, Comment(rawValue: "surprise \(surprise.frame) favorites \(favorites.frame)\n\(report)"))
     #expect(abs(surprise.frame.midX - favorites.frame.midX) < 8, Comment(rawValue: report))
-    let title = try #require(marker("sidebar.gameTitle", fallback: model.gameTitle(model.game.metadata), in: controls, window: window), Comment(rawValue: report))
+    // The game name and stats moved to the toolbar, so the sidebar starts at the tabs.
+    #expect(controls.contains { $0.identifier == "sidebar.gameTitle" } == false, Comment(rawValue: report))
     let tabs = try #require(marker("sidebar.tabs", fallback: model.text("sidebar.games"), in: controls, window: window), Comment(rawValue: report))
-    #expect(title.frame.midY > surprise.frame.midY, Comment(rawValue: "title \(title.frame) surprise \(surprise.frame)\n\(report)"))
     #expect(tabs.frame.midY > surprise.frame.midY, Comment(rawValue: "tabs \(tabs.frame) surprise \(surprise.frame)\n\(report)"))
 }
 
@@ -864,7 +848,7 @@ private func probeControls(in window: NSWindow) -> [ProbeControl] {
         let frame = view.convert(view.bounds, to: nil)
         let label = controlLabel(view)
         let identifier = view.identifier?.rawValue ?? ""
-        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("stats.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("card.") || identifier.hasPrefix("table.") || identifier.hasPrefix("rules.")
+        let marked = identifier.hasPrefix("stat.") || identifier.hasPrefix("stats.") || identifier.hasPrefix("sidebar.") || identifier.hasPrefix("float.") || identifier.hasPrefix("toolbar.") || identifier.hasPrefix("card.") || identifier.hasPrefix("table.") || identifier.hasPrefix("rules.")
         if marked || (!label.isEmpty && frame.width > 1 && frame.height > 1) {
             found.append(ProbeControl(
                 label: label,

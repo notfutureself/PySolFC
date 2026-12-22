@@ -440,10 +440,6 @@ enum SidebarTitlebarButton {
         if window.toolbar?.isVisible == false {
             window.toolbar?.isVisible = true
         }
-        let title = model.text("app.title")
-        if window.title != title {
-            window.title = title
-        }
         // Custom buttons from an earlier launch of this window are not part of the official design.
         if let accessory = installedAccessory(on: window),
            let index = window.titlebarAccessoryViewControllers.firstIndex(where: { $0 === accessory }) {
@@ -452,6 +448,7 @@ enum SidebarTitlebarButton {
         if let floating = SidebarFloatingButton.installed(in: window), floating.isHidden == false {
             floating.isHidden = true
         }
+        FullscreenSidebarTitlebar.sync(window: window)
     }
 
     /// SwiftUI keeps its own sidebar toggle in the toolbar after `.toolbar(removing:)`.
@@ -1212,5 +1209,76 @@ struct SidebarGlassToggleLabel: View {
         // The glass circle keeps its own size, so scale the drawing to the button frame.
         .scaleEffect(model.scale)
         .allowsHitTesting(false)
+    }
+}
+
+/// On macOS 26/27, NavigationSplitView's tracking separator leaves a sidebar-width, titlebar-height
+/// NSTitlebarBackgroundView inside NSSplitView that paints an opaque white rectangle behind the
+/// sidebar's Liquid Glass in fullscreen whenever the toolbar auto-hides. Hide those split-view
+/// titlebar background views while in fullscreen and restore them on exit; windowed mode is untouched.
+@MainActor
+enum FullscreenSidebarTitlebar {
+    private static var observersKey: UInt8 = 0
+    private static var activeKey: UInt8 = 0
+
+    static func attach(to window: NSWindow) {
+        if objc_getAssociatedObject(window, &observersKey) != nil {
+            sync(window: window)
+            return
+        }
+        let center = NotificationCenter.default
+        let specs: [(Notification.Name, Bool)] = [
+            (NSWindow.willEnterFullScreenNotification, true),
+            (NSWindow.didEnterFullScreenNotification, true),
+            (NSWindow.willExitFullScreenNotification, false),
+            (NSWindow.didExitFullScreenNotification, false)
+        ]
+        let tokens = specs.map { name, hide in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let window else { return }
+                    setActive(hide, on: window)
+                    apply(hidden: hide, in: window)
+                }
+            }
+        }
+        objc_setAssociatedObject(window, &observersKey, tokens, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let inFullScreen = window.styleMask.contains(.fullScreen)
+        setActive(inFullScreen, on: window)
+        if inFullScreen {
+            apply(hidden: true, in: window)
+        }
+    }
+
+    static func sync(window: NSWindow) {
+        let hide = isActive(on: window) || window.styleMask.contains(.fullScreen)
+        if hide {
+            apply(hidden: true, in: window)
+        }
+    }
+
+    static func apply(hidden: Bool, in window: NSWindow) {
+        guard let root = window.contentView else { return }
+        walk(root) { view in
+            guard String(describing: type(of: view)) == "NSTitlebarBackgroundView" else { return }
+            if view.isHidden != hidden {
+                view.isHidden = hidden
+            }
+        }
+    }
+
+    private static func setActive(_ active: Bool, on window: NSWindow) {
+        objc_setAssociatedObject(window, &activeKey, active ? NSNumber(value: true) : nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func isActive(on window: NSWindow) -> Bool {
+        (objc_getAssociatedObject(window, &activeKey) as? NSNumber)?.boolValue == true
+    }
+
+    private static func walk(_ view: NSView, _ visit: (NSView) -> Void) {
+        visit(view)
+        for subview in view.subviews {
+            walk(subview, visit)
+        }
     }
 }

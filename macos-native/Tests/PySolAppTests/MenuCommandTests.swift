@@ -162,16 +162,3 @@ import PySolEngine
     #expect(model.dealField == "1")
 }
 
-@Test func superFlowerGardenLeavesTheBottomLeadingCornerClear() throws {
-    let game = try #require(GameCatalog.make(id: "super-flower-garden", dealNumber: 1))
-    let viewport = CGSize(width: 1030, height: 800)
-    let geometry = TableGeometry.fitted(game: game, area: viewport)
-    let rects = geometry.cards.map(\.rect)
-    let corner = FloatingStatsPlacement.corner(viewport: viewport, cardRects: rects)
-    #expect(corner == FloatingStatsCorner.bottomLeading)
-    let block = FloatingStatsPlacement.frame(corner, viewport: viewport)
-    for card in rects {
-        #expect(card.intersects(block) == false)
-    }
-    #expect(geometry.cards.map(\.rect.minY).min() ?? 0 < block.minY)
-}

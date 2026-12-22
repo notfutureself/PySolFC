@@ -36,6 +36,11 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>pt-BR</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>PySol</string>
 	<key>CFBundleExecutable</key>
@@ -68,6 +73,13 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 printf 'APPL????' > "$app/Contents/PkgInfo"
+
+# Ship both localizations so macOS lists the app in System Settings > Language & Region >
+# Applications and localizes the standard menus (File, Edit, View, Window, Help) itself.
+for lang in en pt-BR; do
+    mkdir -p "$app/Contents/Resources/$lang.lproj"
+    printf '"CFBundleDisplayName" = "PySol";\n"CFBundleName" = "PySol";\n' > "$app/Contents/Resources/$lang.lproj/InfoPlist.strings"
+done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

@@ -14,22 +14,10 @@ struct GameBrowser: View {
     @FocusState private var dealFocused: Bool
 
     var body: some View {
-        Group {
-            switch model.sidebarPage {
-            case .games:
-                GamesPage(model: model, searchFocused: $searchFocused)
-            case .current:
-                CurrentGamePage(model: model, dealFocused: $dealFocused)
-            case .settings:
-                SettingsPage(model: model)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The header sits above the page in a stack, not over it as a safe-area inset, so a
+        // scrolled list can never pass behind the header text, including in the floating sidebar.
+        VStack(spacing: 0) {
             VStack(spacing: 0) {
-                LiveStats(model: model, titleMarker: "sidebar.gameTitle")
-                    .padding(.horizontal, 12)
-                    .padding(.top, 6)
-                    .padding(.bottom, 8)
                 Picker(model.text("sidebar.games"), selection: $model.sidebarPage) {
                     Text(model.text("sidebar.games")).tag(SidebarPage.games)
                     Text(model.text("sidebar.current")).tag(SidebarPage.current)
@@ -39,9 +27,22 @@ struct GameBrowser: View {
                 .controlSize(.regular)
                 .labelsHidden()
                 .padding(.horizontal, 10)
+                .padding(.top, 8)
                 .padding(.bottom, 8)
                 .background(FrameMarker(name: "sidebar.tabs"))
             }
+            Group {
+                switch model.sidebarPage {
+                case .games:
+                    GamesPage(model: model, searchFocused: $searchFocused)
+                case .current:
+                    CurrentGamePage(model: model, dealFocused: $dealFocused)
+                case .settings:
+                    SettingsPage(model: model)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
         .onChange(of: model.searchFocusID) { _, _ in
             Task { @MainActor in searchFocused = true }
@@ -49,39 +50,6 @@ struct GameBrowser: View {
         .onChange(of: model.dealFocusID) { _, _ in
             Task { @MainActor in dealFocused = true }
         }
-    }
-}
-
-/// Game name and the four live stats. The same block is drawn on the table while the sidebar is hidden.
-struct LiveStats: View {
-    var model: AppModel
-    var titleMarker: String
-    var movesMarker = "stat.moves"
-    var timeMarker = "stat.time"
-    var passMarker = "stat.pass"
-    var scoreMarker = "stat.score"
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(model.gameTitle(model.game.metadata))
-                .font(.headline)
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(FrameMarker(name: titleMarker))
-            labeled(model.movesLabel(model.game.state.moveCount), movesMarker)
-            labeled(model.timeText, timeMarker)
-            labeled(model.passLabel(model.game.state.round), passMarker)
-            labeled(model.scoreLabel(model.game.state.score), scoreMarker)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func labeled(_ text: String, _ marker: String) -> some View {
-        Text(text)
-            .font(.callout.monospacedDigit())
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .background(FrameMarker(name: marker))
     }
 }
 
@@ -111,6 +79,17 @@ private struct GamesPage: View {
 
     var body: some View {
         // The list stays in place when the query matches nothing, so the field above can still be cleared.
+        // Surprise Me, the favorites filter and the search field sit above the list, not over it.
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                SidebarCommands(model: model)
+                TextField(model.text("browser.search"), text: $model.searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused(searchFocused)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
+                    .background(FrameMarker(name: "sidebar.search"))
+            }
         List {
             if model.visibleGames.isEmpty {
                 ContentUnavailableView(
@@ -131,16 +110,7 @@ private struct GamesPage: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                SidebarCommands(model: model)
-                TextField(model.text("browser.search"), text: $model.searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .focused(searchFocused)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
-                    .background(FrameMarker(name: "sidebar.search"))
-            }
+            .clipped()
         }
     }
 }
@@ -250,15 +220,8 @@ private struct CurrentGamePage: View {
     var dealFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        Group {
-            switch model.currentSection {
-            case .actions:
-                actionList
-            case .solver:
-                SolverPane(model: model)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The Actions / Solver switch sits above the page, not over it.
+        VStack(spacing: 0) {
             Picker(model.text("solver.actions"), selection: $model.currentSection) {
                 Text(model.text("solver.actions")).tag(CurrentSection.actions)
                 Text(model.text("solver.section")).tag(CurrentSection.solver)
@@ -272,6 +235,16 @@ private struct CurrentGamePage: View {
             .padding(.horizontal, 10)
             .padding(.top, 4)
             .padding(.bottom, 6)
+            Group {
+                switch model.currentSection {
+                case .actions:
+                    actionList
+                case .solver:
+                    SolverPane(model: model)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
     }
 
@@ -545,8 +518,6 @@ private struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                LanguagePicker(model: model, inSidebar: true)
-                SidebarGroupBreak()
                 SidebarGroupHeading(title: model.text("settings.appearance"))
                 CardsetPicker(model: model, inSidebar: true)
                 TablePicker(model: model, inSidebar: true)

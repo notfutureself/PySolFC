@@ -12,6 +12,18 @@ struct TableScreen: View {
             // and the sidebar button. There is no separate title-bar fill over the table.
             FeltBackground(theme: model.theme, tile: model.tileImage(), scale: model.activeTile?.scale ?? .tile)
                 .ignoresSafeArea(edges: .top)
+            // The same translucent material as the sidebar, across the top of the table under the
+            // native toolbar title and subtitle, so both stay legible over the dark felt.
+            GeometryReader { proxy in
+                let top = proxy.safeAreaInsets.top
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .frame(height: top)
+                    .offset(y: -top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             GeometryReader { proxy in
                 let proposed = proxy.size
                 let width = model.tableWidth(proposed: proposed.width)
@@ -38,9 +50,6 @@ struct TableScreen: View {
                     )
                 }
             }
-            if model.sidebarIsHidden {
-                FloatingStats(model: model)
-            }
             Group {
                 if let note = model.statusNote {
                     TableStatusMessage(text: note)
@@ -61,56 +70,6 @@ struct TableScreen: View {
         }
         .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
             RulesPopover(model: model, meta: model.rulesMetadata)
-        }
-    }
-}
-
-/// The game name and the four stats, only while the sidebar is hidden.
-/// The corner is the empty one, preferring the bottom-leading corner.
-private struct FloatingStats: View {
-    var model: AppModel
-
-    var body: some View {
-        let viewport = model.visibleTable.width > 40 ? model.visibleTable.size : model.tableArea
-        let origin = model.visibleTable.width > 40 ? model.visibleTable.origin : .zero
-        let geometry = model.layout(in: model.tableArea)
-        let cards = geometry.cards.map { $0.rect.offsetBy(dx: -origin.x, dy: -origin.y) }
-        let corner = FloatingStatsPlacement.corner(viewport: viewport, cardRects: cards)
-        LiveStats(
-            model: model,
-            titleMarker: "float.gameTitle",
-            movesMarker: "float.moves",
-            timeMarker: "float.time",
-            passMarker: "float.pass",
-            scoreMarker: "float.score"
-        )
-        .padding(10)
-        .frame(width: FloatingStatsPlacement.block.width, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .background(FrameMarker(name: "float.block"))
-        .padding(FloatingStatsPlacement.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(corner))
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func alignment(_ corner: FloatingStatsCorner) -> Alignment {
-        switch corner {
-        case .bottomLeading: .bottomLeading
-        case .bottomTrailing: .bottomTrailing
-        case .topTrailing: .topTrailing
-        case .topLeading: .topLeading
-        }
-    }
-}
-
-/// The game name lives in the sidebar. The system title would sit in the title bar beside the sidebar button.
-struct HiddenToolbarTitle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.toolbar(removing: .title)
-        } else {
-            content
         }
     }
 }
@@ -188,7 +147,8 @@ final class ColumnSpanView: NSView {
     /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
     private func sample() {
         if let window {
-            }
+            FullscreenSidebarTitlebar.sync(window: window)
+        }
         // Measure before the title-bar button is synced, so its label matches the column
         // that is actually on screen.
         if let hidden = TableColumnSpan.sidebarIsHidden(from: self) {
@@ -1226,31 +1186,6 @@ struct MotionPicker: View {
             }
         }
         .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.motion"))
-    }
-}
-
-struct LanguagePicker: View {
-    @Bindable var model: AppModel
-    var inSidebar: Bool = false
-
-    private var selection: Binding<AppLanguage> {
-        Binding(
-            get: { model.profile.language },
-            set: { language in
-                MainActor.assumeIsolated {
-                    model.setLanguage(language)
-                }
-            }
-        )
-    }
-
-    var body: some View {
-        Picker(model.text("language.menu"), selection: selection) {
-            ForEach(AppLanguage.allCases, id: \.self) { language in
-                Text(model.languageTitle(language)).tag(language)
-            }
-        }
-        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.language"))
     }
 }
 

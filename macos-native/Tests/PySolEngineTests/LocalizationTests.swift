@@ -125,3 +125,13 @@ import Testing
     #expect(MovePhrases.describe(toEmpty, state: state, language: .en) == "Move 6 of Clubs (2 cards) to Column 3")
     #expect(MovePhrases.describe(toEmpty, state: state, language: .ptBR) == "Mover 6 de Paus (2 cartas) para Coluna 3")
 }
+
+@Test func bundleLocalizationPicksTheAppsLanguage() {
+    #expect(CatalogLanguage.forBundle(["pt-BR"], fallback: ["en-US"]) == .ptBR)
+    #expect(CatalogLanguage.forBundle(["pt-BR", "en"], fallback: ["en-US"]) == .ptBR)
+    #expect(CatalogLanguage.forBundle(["en"], fallback: ["pt-BR"]) == .en)
+    #expect(CatalogLanguage.forBundle(["en-US"], fallback: ["pt-BR"]) == .en)
+    #expect(CatalogLanguage.forBundle([], fallback: ["pt-BR", "en"]) == .ptBR)
+    #expect(CatalogLanguage.forBundle([], fallback: ["fr-FR"]) == .en)
+    #expect(CatalogLanguage.forBundle([], fallback: []) == .en)
+}

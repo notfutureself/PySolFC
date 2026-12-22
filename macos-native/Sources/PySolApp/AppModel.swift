@@ -382,20 +382,7 @@ final class AppModel {
         gameWindow = window
         if let window {
             GameWindows.claim(window)
-            applyWindowTitle(window)
-        }
-    }
-
-    /// The Dock and the menus use the bundle name. The title stays set for those,
-    /// but it is hidden in the window, because the old top bar is gone and a
-    /// centered app name there is not how Mac windows usually look.
-    func applyWindowTitle(_ window: NSWindow) {
-        let title = text("app.title")
-        if window.title != title {
-            window.title = title
-        }
-        if window.titleVisibility != .hidden {
-            window.titleVisibility = .hidden
+            FullscreenSidebarTitlebar.attach(to: window)
         }
     }
 
@@ -547,8 +534,14 @@ final class AppModel {
     var canDealStock: Bool { game.canDealStock() && !game.state.won && !isReplaying }
     var timeText: String { ClockFormat.string(seconds: elapsed) }
 
+    /// Tests can pin a language. The app itself follows the macOS per-app language.
+    var languageOverride: CatalogLanguage?
+
+    /// The language macOS chose for this app: System Settings > Language & Region > Applications,
+    /// limited to the localizations the bundle ships (en and pt-BR).
     var catalogLanguage: CatalogLanguage {
-        profile.language.resolved()
+        if let languageOverride { return languageOverride }
+        return CatalogLanguage.forBundle(Bundle.main.preferredLocalizations, fallback: Locale.preferredLanguages)
     }
 
     func text(_ key: String) -> String {
@@ -695,6 +688,16 @@ final class AppModel {
         StringCatalog.format(count == 1 ? "toolbar.move.one" : "toolbar.move.many", catalogLanguage, count)
     }
 
+    /// The toolbar subtitle under the game name: moves, time, pass and score, in that order.
+    var toolbarStatsSubtitle: String {
+        [
+            movesLabel(game.state.moveCount),
+            timeText,
+            passLabel(game.state.round),
+            scoreLabel(game.state.score)
+        ].joined(separator: " · ")
+    }
+
     func passLabel(_ round: Int) -> String {
         StringCatalog.format("toolbar.pass", catalogLanguage, round)
     }
@@ -711,13 +714,12 @@ final class AppModel {
         MovePhrases.describe(move, state: game.state, language: catalogLanguage)
     }
 
+    /// Test hook. Pins the interface language without an in-app picker.
     func setLanguage(_ language: AppLanguage) {
-        profile.language = language
-        SystemMenuLanguage.languageDidChange()
+        languageOverride = language == .system ? nil : language.resolved()
         if let hintMove {
             statusNote = phrase(hintMove)
         }
-        persist()
     }
 
     var visibleGames: [GameMetadata] {

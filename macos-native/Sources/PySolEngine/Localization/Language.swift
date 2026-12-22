@@ -32,6 +32,15 @@ extension AppLanguage {
 }
 
 extension CatalogLanguage {
+    /// Picks from the bundle's preferred localizations, which reflect the per-app language
+    /// chosen in System Settings. Falls back to the user's preferred languages.
+    public static func forBundle(_ preferredLocalizations: [String], fallback: [String]) -> CatalogLanguage {
+        if let first = preferredLocalizations.first {
+            return matching([first])
+        }
+        return matching(fallback)
+    }
+
     /// Walks the preference list. Portuguese of any region uses Brazilian Portuguese.
     /// Anything else this app does not ship falls through to English.
     public static func matching(_ preferred: [String]) -> CatalogLanguage {
