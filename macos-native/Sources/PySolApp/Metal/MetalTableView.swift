@@ -23,6 +23,8 @@ final class MetalTableBridge {
         didSet { requestRedraw() }
     }
     weak var metalView: MetalTableNSView?
+    /// Receives the motion engine's sound cues (initial-deal departures and landings).
+    var onMotionSoundCues: (([CardMotionSoundCue]) -> Void)?
 
     func update(scene: MetalTableScene, atlasSource: AtlasSource, topSafeAreaInset: CGFloat) {
         let atlasChanged = self.atlasSource?.cardsetID != atlasSource.cardsetID
@@ -123,6 +125,9 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
     private var lastBoundsSize: CGSize = .zero
     /// Frames drawn through the display link or synchronously. Tests read this.
     private(set) var renderedFrames = 0
+    /// Adaptive refresh: 60 Hz on a MacBook Air display, up to 120 Hz on ProMotion.
+    /// The springs integrate real presentation timestamps, so motion looks the same at either rate.
+    static let frameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     /// Phase 3 motion: springs, drag tilt, stack lag, 3D flips, and the victory cascade.
     let motion = CardMotionEngine()
 
@@ -320,7 +325,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         guard displayLink == nil, let metalLayer, MetalTableSupport.renderer != nil else { return }
         let link = CAMetalDisplayLink(metalLayer: metalLayer)
         link.delegate = self
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = Self.frameRateRange
         link.preferredFrameLatency = 2
         link.isPaused = true
         link.add(to: .main, forMode: .common)
@@ -458,6 +463,10 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         let atlas = resolveCardAtlas(renderer: renderer, scale: scale)
         let scene = bridge?.scene ?? MetalTableScene()
         let cards = motion.step(scene: scene, at: presentationTime)
+        let cues = motion.drainSoundCues()
+        if !cues.isEmpty {
+            bridge?.onMotionSoundCues?(cues)
+        }
         renderer.encode(
             into: drawable.texture,
             commandBuffer: commandBuffer,
@@ -466,7 +475,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             slots: scene.slots,
             slotGlyphs: scene.slotGlyphs,
             cards: cards,
-            pileBadges: scene.pileBadges,
+            pileBadges: motion.activePileBadges(for: scene),
             cardAtlas: atlas,
             viewportPoints: viewportPoints,
             canvasOrigin: canvasOrigin,

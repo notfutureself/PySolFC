@@ -323,6 +323,8 @@ fragment float4 slotFragment(SlotVaryings in [[stage_in]]) {
 // MARK: Playing cards (instanced, texture2d_array + analytical SDF shadows)
 
 constant float kFlipFocal = 1400.0;
+// Card stock thickness in design points (about 0.3 mm of paper at card scale).
+constant float kCardThickness = 3.0;
 
 // Rotates a card-local point by the flip (Y axis), drag tilt (X and Y axes), and in-plane roll (Z),
 // then applies a soft perspective projection with a fixed focal distance.
@@ -388,7 +390,14 @@ vertex CardVaryings cardVertex(uint vid [[vertex_id]],
     } else {
         // 3D turn: rotate the corner in space, project with a fixed focal distance, and put the
         // perspective divisor in clip.w so the rasterizer interpolates localPos correctly.
-        float3 q = cardRotate(float3(local, 0.0), flip, c.tiltX, c.tiltY, c.rotationZ);
+        // Paper thickness: the left and right halves sit on opposite faces of a thin slab, so at
+        // exactly 90 degrees the card still projects a visible ivory edge instead of vanishing.
+        float halfThickness = 0.5 * kCardThickness * cScale;
+        // The side follows the visible face, so the thickness always adds to the projected width
+        // (never cancels the foreshortened face) on both halves of the turn.
+        float sideSign = cos(flip) >= 0.0 ? 1.0 : -1.0;
+        float slabZ = stackEdge ? 0.0 : (local.x < 0.0 ? -halfThickness : halfThickness) * sideSign;
+        float3 q = cardRotate(float3(local, slabZ), flip, c.tiltX, c.tiltY, c.rotationZ);
         float focal = kFlipFocal * cScale;
         float w = max(focal - q.z, 1.0) / focal;          // clip.w; screen scale = 1 / w
         float2 base = xform.canvasOrigin + c.center;
@@ -493,6 +502,15 @@ fragment float4 cardFragment(CardVaryings in [[stage_in]],
         float4 texel = cardTextures.sample(cardSampler, clamp(uv, 0.0, 1.0), slice);
         if (turned) {
             texel.rgb *= in.shade;
+            // Edge-on paper band: blend to warm ivory with a faint vertical grain as the card
+            // approaches 90 degrees, so the thin edge reads as stacked paper, not a squashed face.
+            float edgeOn = smoothstep(0.955, 0.9985, 1.0 - abs(cos(in.flipAngle)));
+            if (edgeOn > 0.001) {
+                float grain = 0.90 + 0.10 * hash21(float2(floor(in.localPos.y * 0.9), 3.0));
+                float3 ivory = srgbToLinear3(float3(0.95, 0.93, 0.87)) * grain;
+                texel.rgb = mix(texel.rgb, ivory, edgeOn);
+                texel.a = mix(texel.a, 1.0, edgeOn);
+            }
         }
 
         if (in.overlaySlice != kNoOverlay && !turned) {

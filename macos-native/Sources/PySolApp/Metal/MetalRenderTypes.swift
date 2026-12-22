@@ -78,6 +78,8 @@ struct TableDecorator: Equatable, Sendable, Hashable {
     var center: SIMD2<Float>
     /// Card scale (metrics.scale).
     var scale: Float
+    /// Pile index this badge belongs to (-1 for empty-slot glyphs or anonymous badges).
+    var pileIndex: Int = -1
 }
 
 /// Mirror of CardInstance in Shaders/CardTableShaders.metal. Size 80, 16-byte aligned.
@@ -175,6 +177,83 @@ enum PileStackVolume {
     static func bottomThickness(for restingCardCount: Int) -> Float {
         Float(layerCount(for: restingCardCount)) * stepY
     }
+
+    /// Generates the crisp ivory paper-edge slices beneath a multi-card stack, ordered back-to-front.
+    static func makeEdgeSlices(
+        slotCenter: SIMD2<Float>,
+        cardSize: SIMD2<Float>,
+        cornerRadius: Float,
+        cardScale: Float,
+        restingCount: Int,
+        pileIndex: Int = -1
+    ) -> [CardInstance] {
+        let layers = layerCount(for: restingCount)
+        guard layers > 0 else { return [] }
+        var slices: [CardInstance] = []
+        slices.reserveCapacity(layers)
+        for layer in (1...layers).reversed() {
+            let t: Float = layers > 1 ? Float(layer - 1) / Float(layers - 1) : 0
+            let paperColor = SIMD4<Float>(
+                0.95 - 0.12 * t,
+                0.94 - 0.13 * t,
+                0.90 - 0.14 * t,
+                1.0
+            )
+            let offset = SIMD2<Float>(
+                Float(layer) * stepX * cardScale,
+                Float(layer) * stepY * cardScale
+            )
+            let slice = CardInstance(
+                center: slotCenter + offset,
+                size: cardSize,
+                elevation: layer == layers ? 0.05 : 0,
+                rotationZ: 0,
+                scaleX: 1,
+                scaleY: 1,
+                cornerRadius: cornerRadius,
+                sliceIndex: CardSliceLayout.backSlice,
+                overlaySlice: CardInstance.noOverlay,
+                ringWidth: 0,
+                highlightColor: paperColor,
+                opacity: 1,
+                borderAlpha: 0.44,
+                cardScale: cardScale,
+                flags: CardInstance.flagStackEdge,
+                cardID: CardInstance.noCardID,
+                stackIndex: Int32(pileIndex)
+            )
+            slices.append(slice)
+        }
+        return slices
+    }
+}
+
+/// One pile participating in the victory cascade, ordered bottom-to-top (index 0 = bottom / Ace,
+/// last = top / King). As cards launch top-down, the motion engine reveals the next unlaunched
+/// card underneath, shrinks the pile's stack-edge volume and count badge, and leaves the slot
+/// completely empty once the last card launches.
+struct VictoryPile: Equatable, Sendable {
+    var pileIndex: Int
+    /// Cards in this pile ordered bottom-to-top (last launches first).
+    var cards: [CardInstance]
+    /// Slot center in canvas points (for stack-edge slices).
+    var slotCenter: SIMD2<Float>
+    var cardSize: SIMD2<Float>
+    var cornerRadius: Float
+    var cardScale: Float
+    /// True for squarely stacked piles (foundations, stock, waste, reserve); false for fanned columns.
+    var isSingleRectStack: Bool
+    /// Base Y coordinate of the pile's count badge (without stackBottom protrusion).
+    var badgeBaseY: Float
+}
+
+/// Explicit stage and within-stage order for a card in an initial deal animation.
+/// Stage 0: face-down non-waste cards.
+/// Stage 1: face-up non-waste cards (flip 3D face-down -> face-up as they fly).
+/// Stage 2: waste / initial stock-turn cards, dealt last.
+struct DealCardPlan: Equatable, Sendable {
+    var stage: UInt8
+    var order: Int
 }
 
 /// Snapshot of the table's instanced Metal geometry, in canvas coordinates (top-left origin).
@@ -193,12 +272,18 @@ struct MetalTableScene: Equatable, Sendable {
     var dealSerial: Int = 0
     /// Canvas size in points (cascade floor and walls).
     var canvasSize: SIMD2<Float> = .zero
-    /// Foundation cards that launch the victory cascade (face slices and positions).
+    /// Foundation cards that launch the victory cascade (face slices and positions), in launch order.
     var victoryCards: [CardInstance] = []
+    /// Piles participating in the victory cascade so cards peel off top-down and empty each pile.
+    var victoryPiles: [VictoryPile] = []
     /// Corner radius and border for cascade cards follow the cardset.
     var cardMetricsScale: Float = 1
     /// Starting origin and face side for newly visible cards that need a flight and/or 3D flip.
     var spawnTransitions: [Int32: CardSpawnTransition] = [:]
+    /// Where the initial deal flies from (the stock / talon slot center), if the game has one.
+    var dealOrigin: SIMD2<Float>? = nil
+    /// Staged deal plan keyed by cardID. Empty for synthetic test scenes (auto-classified by faceDown).
+    var dealPlan: [Int32: DealCardPlan] = [:]
 }
 
 /// Decides when the display link runs. The table is static most of the time, so the link stays

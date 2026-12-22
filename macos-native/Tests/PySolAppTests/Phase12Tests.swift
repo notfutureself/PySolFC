@@ -46,6 +46,7 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let model = AppModel(storeDirectory: directory)
+    model.selectCardset(AppearanceID.builtinCardset)
     model.installGame(try plantedKlondikeKingsOverQueens())
     model.columnVisibility = .detailOnly
     let window = hostPhase12(model)

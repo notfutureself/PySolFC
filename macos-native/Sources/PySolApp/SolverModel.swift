@@ -105,14 +105,24 @@ extension AppModel {
         }
     }
 
-    func noteSolverPositionChanged(played action: MoveAction? = nil) {
+    func noteSolverPositionChanged(played action: MoveAction? = nil, debounce: Bool = false) {
         if !isReplaying {
             holdAutomatic = false
         }
         noteHintRoute(played: action)
         cancelSolverSearch()
         if !isReplaying {
-            scheduleAutomaticSolver()
+            if debounce {
+                let delay = solverUndoDebounce
+                solverDebounceTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: delay)
+                    guard let self, !Task.isCancelled else { return }
+                    self.solverDebounceTask = nil
+                    self.scheduleAutomaticSolver()
+                }
+            } else {
+                scheduleAutomaticSolver()
+            }
         }
     }
 
@@ -181,13 +191,15 @@ extension AppModel {
     }
 
     func cancelSolverSearch() {
+        solverDebounceTask?.cancel()
+        solverDebounceTask = nil
         solverControl?.cancel()
         solverControl = nil
         solverRunID += 1
-        solverRunning = false
-        solverVerdict = nil
-        solverRoute = []
-        solverNodes = 0
+        if solverRunning { solverRunning = false }
+        if solverVerdict != nil { solverVerdict = nil }
+        if !solverRoute.isEmpty { solverRoute = [] }
+        if solverNodes != 0 { solverNodes = 0 }
     }
 
     func noteSolverNodes(_ nodes: Int, run: UInt64) {

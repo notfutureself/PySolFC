@@ -5,7 +5,8 @@ import Testing
 @Test func olderProfilesKeepCanvasCardsClassicFeltAndSound() throws {
     let older = #"{"stats":{},"favorites":["golf"],"dealNumbers":{"golf":4}}"#
     let profile = try JSONDecoder().decode(PlayerProfile.self, from: Data(older.utf8))
-    #expect(profile.cardsetID == AppearanceID.builtinCardset)
+    #expect(profile.cardsetID == AppearanceID.classicCardset)
+    #expect(PlayerProfile().cardsetID == AppearanceID.classicCardset)
     #expect(profile.tableID == AppearanceID.defaultTable)
     #expect(profile.soundEnabled)
     #expect(profile.soundSet == .casino)

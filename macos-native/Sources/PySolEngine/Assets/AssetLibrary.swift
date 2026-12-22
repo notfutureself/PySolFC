@@ -5,6 +5,8 @@ public enum AppearanceID {
     public static let builtinCardset = "builtin"
     /// Public-domain faces in `Resources/ClassicDeck`. Saved on the player profile.
     public static let classicCardset = "classic"
+    /// Default cardset for fresh installs and profiles without a saved choice.
+    public static let defaultCardset = classicCardset
     public static let defaultTable = "felt.classicGreen"
 
     public static func felt(_ rawValue: String) -> String { "felt.\(rawValue)" }

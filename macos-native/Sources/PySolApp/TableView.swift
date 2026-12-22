@@ -568,9 +568,10 @@ struct TableCanvas: View {
     ) -> MetalTableScene {
         var slots: [SlotInstance] = []
         slots.reserveCapacity(geometry.slots.count)
+        let showAllSlotsForCascade = model.game.state.won
         for slot in geometry.slots {
             guard piles.indices.contains(slot.pile),
-                  DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+                  showAllSlotsForCascade || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
             let ring = slotRing(slot)
             let height = min(slot.rect.height, metrics.height)
             slots.append(SlotInstance(
@@ -587,7 +588,7 @@ struct TableCanvas: View {
         var slotGlyphs: [TableDecorator] = []
         for slot in geometry.slots {
             guard piles.indices.contains(slot.pile),
-                  DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+                  showAllSlotsForCascade || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
             let symbol = model.placeholder(for: slot)
             guard !symbol.isEmpty else { continue }
             slotGlyphs.append(TableDecorator(
@@ -615,7 +616,8 @@ struct TableCanvas: View {
                 style: .pileBadge,
                 text: badge,
                 center: SIMD2(Float(slot.rect.midX), Float(slot.rect.maxY + 8 * metrics.scale + stackBottom)),
-                scale: Float(metrics.scale)
+                scale: Float(metrics.scale),
+                pileIndex: slot.pile
             ))
         }
 
@@ -677,39 +679,18 @@ struct TableCanvas: View {
         // (Stock, Waste, Foundations, Reserve). Always stationary, strictly behind pile cards and badges.
         for slot in geometry.slots {
             let restingCount = stackRestingCounts[slot.pile] ?? 0
-            let layers = PileStackVolume.layerCount(for: restingCount)
-            guard layers > 0 else { continue }
             let baseCenter = SIMD2<Float>(Float(slot.rect.midX), Float(slot.rect.minY + metrics.height / 2))
-            for layer in (1...layers).reversed() {
-                let t: Float = layers > 1 ? Float(layer - 1) / Float(layers - 1) : 0
-                let paperColor = SIMD4<Float>(
-                    0.95 - 0.12 * t,
-                    0.94 - 0.13 * t,
-                    0.90 - 0.14 * t,
-                    1.0
-                )
-                let offset = SIMD2<Float>(
-                    Float(layer) * PileStackVolume.stepX * cardScale,
-                    Float(layer) * PileStackVolume.stepY * cardScale
-                )
-                let slice = CardInstance(
-                    center: baseCenter + offset,
-                    size: cardSize,
-                    elevation: layer == layers ? 0.05 : 0,
-                    rotationZ: 0,
-                    scaleX: 1,
-                    scaleY: 1,
-                    cornerRadius: cornerRadius,
-                    sliceIndex: CardSliceLayout.backSlice,
-                    overlaySlice: CardInstance.noOverlay,
-                    ringWidth: 0,
-                    highlightColor: paperColor,
-                    opacity: 1,
-                    borderAlpha: 0.44,
-                    cardScale: cardScale,
-                    flags: CardInstance.flagStackEdge,
-                    cardID: CardInstance.noCardID
-                )
+            let slices = PileStackVolume.makeEdgeSlices(
+                slotCenter: baseCenter,
+                cardSize: cardSize,
+                cornerRadius: cornerRadius,
+                cardScale: cardScale,
+                restingCount: restingCount,
+                pileIndex: slot.pile
+            )
+            let count = slices.count
+            for (idx, slice) in slices.enumerated() {
+                let layer = count - idx
                 entries.append((slot.z + 0.1 - Double(layer) * 0.01, order, slice))
                 order += 1
             }
@@ -800,46 +781,168 @@ struct TableCanvas: View {
         scene.won = model.game.state.won
         scene.spawnTransitions = model.spawnTransitions
         scene.dealSerial = model.dealSerial
+        scene.dealOrigin = dealOrigin(geometry: geometry)
+        scene.dealPlan = buildDealPlan(geometry: geometry, piles: piles)
         scene.canvasSize = SIMD2(Float(max(geometry.size.width, model.tableArea.width)), Float(max(geometry.size.height, model.tableArea.height)))
         if scene.won {
-            scene.victoryCards = victoryLaunchers(cardSize: cardSize, cornerRadius: cornerRadius, borderAlpha: borderAlpha, cardScale: cardScale)
+            let cascade = victoryCascadeData(geometry: geometry, cardSize: cardSize, cornerRadius: cornerRadius, borderAlpha: borderAlpha, cardScale: cardScale)
+            scene.victoryPiles = cascade.piles
+            scene.victoryCards = cascade.launchers
         }
         return scene
     }
 
-    /// Foundation cards in launch order for the victory cascade: top cards first, peeling down,
-    /// cycling across the foundations, like the classic bouncing-card celebration.
-    private func victoryLaunchers(cardSize: SIMD2<Float>, cornerRadius: Float, borderAlpha: Float, cardScale: Float) -> [CardInstance] {
+    /// Staged deal plan: Stage 0 = face-down non-waste cards (row-by-row left-to-right),
+    /// Stage 1 = face-up non-waste cards (left-to-right), Stage 2 = waste cards (dealt last).
+    /// Stock/talon cards stay on the stock and are not part of the flight plan.
+    private func buildDealPlan(geometry: TableGeometry, piles: [Pile]) -> [Int32: DealCardPlan] {
+        var talonPiles = Set(model.game.layout.talon)
+        var wastePiles = Set(model.game.layout.waste)
+        for (index, pile) in piles.enumerated() {
+            if pile.kind == .talon { talonPiles.insert(index) }
+            if pile.kind == .waste { wastePiles.insert(index) }
+        }
+        var stage0: [CardFrame] = []
+        var stage1: [CardFrame] = []
+        var stage2: [CardFrame] = []
+        for frame in geometry.cards {
+            guard !talonPiles.contains(frame.pile) else { continue }
+            guard let card = model.card(at: frame) else { continue }
+            if wastePiles.contains(frame.pile) {
+                stage2.append(frame)
+            } else if !card.faceUp {
+                stage0.append(frame)
+            } else {
+                stage1.append(frame)
+            }
+        }
+        let sortRowMajor: (CardFrame, CardFrame) -> Bool = { lhs, rhs in
+            if lhs.index != rhs.index { return lhs.index < rhs.index }
+            if lhs.pile != rhs.pile { return lhs.pile < rhs.pile }
+            return lhs.cardID < rhs.cardID
+        }
+        stage0.sort(by: sortRowMajor)
+        stage1.sort(by: sortRowMajor)
+        stage2.sort(by: sortRowMajor)
+
+        var plan: [Int32: DealCardPlan] = [:]
+        plan.reserveCapacity(stage0.count + stage1.count + stage2.count)
+        for (i, frame) in stage0.enumerated() {
+            plan[Int32(frame.cardID)] = DealCardPlan(stage: 0, order: i)
+        }
+        for (i, frame) in stage1.enumerated() {
+            plan[Int32(frame.cardID)] = DealCardPlan(stage: 1, order: i)
+        }
+        for (i, frame) in stage2.enumerated() {
+            plan[Int32(frame.cardID)] = DealCardPlan(stage: 2, order: i)
+        }
+        return plan
+    }
+
+    /// Stock / talon slot center, the origin of the staggered initial-deal arcs.
+    private func dealOrigin(geometry: TableGeometry) -> SIMD2<Float>? {
         let piles = model.game.state.piles
-        let geometry = model.layout(in: resolvedArea)
-        var foundations: [(cards: [Card], center: SIMD2<Float>)] = []
-        for (index, pile) in piles.enumerated() where pile.kind == .foundation && !pile.cards.isEmpty {
+        let talon = model.game.layout.talon.first ?? piles.firstIndex { $0.kind == .talon }
+        if let talon {
+            if let slot = geometry.slots.first(where: { $0.pile == talon }) {
+                return SIMD2(Float(slot.rect.midX), Float(slot.rect.midY))
+            }
+            if let card = geometry.cards.first(where: { $0.pile == talon }) {
+                return SIMD2(Float(card.rect.midX), Float(card.rect.midY))
+            }
+        }
+        // No stock: deal from just above the top-left of the canvas.
+        return SIMD2(Float(geometry.metrics.width / 2 + 8), Float(-geometry.metrics.height * 0.6))
+    }
+
+    /// Foundation (or fallback) piles and strict top-down round-robin launchers for the victory
+    /// cascade: Kings first, then Queens, Jacks, ... down to Aces, emptying every pile cleanly.
+    private func victoryCascadeData(
+        geometry: TableGeometry,
+        cardSize: SIMD2<Float>,
+        cornerRadius: Float,
+        borderAlpha: Float,
+        cardScale: Float
+    ) -> (piles: [VictoryPile], launchers: [CardInstance]) {
+        let piles = model.game.state.piles
+        let metrics = geometry.metrics
+        let drawnCountsByPile = Dictionary(grouping: geometry.cards, by: \.pile).mapValues(\.count)
+        let frameByCardID = Dictionary(uniqueKeysWithValues: geometry.cards.map { ($0.cardID, $0) })
+
+        func makeVictoryPile(index: Int, pile: Pile) -> VictoryPile? {
             let slot = geometry.slots.first { $0.pile == index }
             let top = geometry.cards.last { $0.pile == index }
-            guard let rect = top?.rect ?? slot?.rect else { continue }
-            foundations.append((pile.cards, SIMD2(Float(rect.midX), Float(rect.midY))))
-        }
-        guard !foundations.isEmpty else { return [] }
-        var result: [CardInstance] = []
-        let deepest = foundations.map { $0.cards.count }.max() ?? 0
-        for depth in 0..<deepest {
-            for f in foundations {
-                let i = f.cards.count - 1 - depth
-                guard i >= 0 else { continue }
-                let card = f.cards[i]
+            guard let baseRect = slot?.rect ?? top?.rect else { return nil }
+            let slotCenter = SIMD2<Float>(Float(baseRect.midX), Float(baseRect.minY + metrics.height / 2))
+            let isSingleRectStack = (drawnCountsByPile[index] ?? 0) <= 1
+            let badgeBaseY = Float((slot?.rect.maxY ?? baseRect.maxY) + 8 * metrics.scale)
+            var cards: [CardInstance] = []
+            cards.reserveCapacity(pile.cards.count)
+            for card in pile.cards {
+                let center: SIMD2<Float>
+                if !isSingleRectStack, let frame = frameByCardID[card.id] {
+                    center = SIMD2(Float(frame.rect.midX), Float(frame.rect.midY))
+                } else {
+                    center = slotCenter
+                }
+                let face = CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank)
                 var inst = CardInstance(
-                    center: f.center,
+                    center: center,
                     size: cardSize,
                     cornerRadius: cornerRadius,
-                    sliceIndex: CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank),
+                    sliceIndex: card.faceUp ? face : CardSliceLayout.backSlice,
                     borderAlpha: borderAlpha,
                     cardScale: cardScale
                 )
-                inst.faceSlice = inst.sliceIndex
-                result.append(inst)
+                inst.cardID = Int32(card.id)
+                inst.faceSlice = face
+                cards.append(inst)
+            }
+            return VictoryPile(
+                pileIndex: index,
+                cards: cards,
+                slotCenter: slotCenter,
+                cardSize: cardSize,
+                cornerRadius: cornerRadius,
+                cardScale: cardScale,
+                isSingleRectStack: isSingleRectStack,
+                badgeBaseY: badgeBaseY
+            )
+        }
+
+        var victoryPiles: [VictoryPile] = []
+        for (index, pile) in piles.enumerated() where pile.kind == .foundation && !pile.cards.isEmpty {
+            if let vp = makeVictoryPile(index: index, pile: pile) {
+                victoryPiles.append(vp)
             }
         }
-        return result
+        if victoryPiles.isEmpty {
+            // Games that finish without cards on foundations (Spider-style gathers, Yukon variants,
+            // Pyramid clearance, and similar): launch from every occupied pile instead, tableau
+            // columns first, then the remaining piles, so the celebration still plays.
+            let order: [PileKind] = [.tableau, .reserve, .freeCell, .waste, .talon]
+            for kind in order {
+                for (index, pile) in piles.enumerated() where pile.kind == kind && !pile.cards.isEmpty {
+                    if let vp = makeVictoryPile(index: index, pile: pile) {
+                        victoryPiles.append(vp)
+                    }
+                }
+            }
+        }
+        guard !victoryPiles.isEmpty else { return ([], []) }
+
+        var launchers: [CardInstance] = []
+        let deepest = victoryPiles.map { $0.cards.count }.max() ?? 0
+        for depth in 0..<deepest {
+            for vp in victoryPiles {
+                let i = vp.cards.count - 1 - depth
+                guard i >= 0 else { continue }
+                var inst = vp.cards[i]
+                inst.sliceIndex = inst.faceSlice
+                launchers.append(inst)
+            }
+        }
+        return (victoryPiles, launchers)
     }
 
     /// Invisible accessibility copy of the empty-slot glyph. The glyph itself is drawn inside

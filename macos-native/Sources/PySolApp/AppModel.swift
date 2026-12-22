@@ -182,7 +182,21 @@ final class AppModel {
     @ObservationIgnored private var pointerDragged = false
     @ObservationIgnored private var suppressPointerUp = false
 
-    var game: PlayableGame
+    /// Debounce before the background solver restarts after Cmd+Z / Cmd+Shift+Z.
+    /// Every consecutive undo/redo resets this countdown so rapid bursts never wake the solver.
+    @ObservationIgnored var solverUndoDebounce: Duration = .seconds(7)
+    @ObservationIgnored private var lastUndoTime: CFTimeInterval = 0
+    @ObservationIgnored private var lastRedoTime: CFTimeInterval = 0
+    @ObservationIgnored private var cachedLayout: (area: CGSize, basisHeight: CGFloat?, geometry: TableGeometry)?
+    @ObservationIgnored private var cachedLegalMoves: [Move] = []
+    @ObservationIgnored private var legalMovesDirty = true
+
+    var game: PlayableGame {
+        didSet {
+            cachedLayout = nil
+            legalMovesDirty = true
+        }
+    }
     var profile: PlayerProfile
     var library: AssetLibrary
     var theme: FeltTheme
@@ -209,7 +223,13 @@ final class AppModel {
     var hintMove: Move?
     var statusNote: String?
     var drag: DragSession?
-    var legalMoves: [Move] = []
+    var legalMoves: [Move] {
+        if legalMovesDirty {
+            cachedLegalMoves = game.proposedMoves()
+            legalMovesDirty = false
+        }
+        return cachedLegalMoves
+    }
     var isReplaying = false
     /// Viewport the table last measured. Layout uses this when a gesture ends outside the canvas body.
     var tableArea = CGSize(width: 950, height: 700)
@@ -266,6 +286,9 @@ final class AppModel {
     @ObservationIgnored var pendingDealChange: DealChange?
     @ObservationIgnored var solverRunID: UInt64 = 0
     @ObservationIgnored var solverTask: Task<Void, Never>?
+    @ObservationIgnored var solverDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var persistDebounceTask: Task<Void, Never>?
+    private static let persistenceQueue = DispatchQueue(label: "org.pysolfc.native.persistence", qos: .utility)
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -330,7 +353,7 @@ final class AppModel {
                 loaded.cardsetID = AppearanceID.builtinCardset
             }
         } else if loaded.cardsetID != AppearanceID.builtinCardset, library.cardset(id: loaded.cardsetID) == nil {
-            loaded.cardsetID = AppearanceID.builtinCardset
+            loaded.cardsetID = classicDeckURL != nil ? AppearanceID.classicCardset : AppearanceID.builtinCardset
         }
         if AppearanceID.tileRelativePath(in: loaded.tableID) != nil, library.tile(tableID: loaded.tableID) == nil {
             loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
@@ -360,6 +383,9 @@ final class AppModel {
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
+        metalBridge.onMotionSoundCues = { [weak self] cues in
+            self?.playDealMotionCues(cues)
+        }
         dealField = String(restored.state.dealNumber)
         rulesTarget = restored.metadata.id
         if let previous = try? store.loadPreviousSession(),
@@ -514,7 +540,13 @@ final class AppModel {
     }
 
     func layout(in area: CGSize) -> TableGeometry {
-        TableGeometry.fitted(game: game, area: area, basisHeight: layoutAnchor.basisHeight)
+        let basis = layoutAnchor.basisHeight
+        if let cached = cachedLayout, cached.area == area, cached.basisHeight == basis {
+            return cached.geometry
+        }
+        let built = TableGeometry.fitted(game: game, area: area, basisHeight: basis)
+        cachedLayout = (area, basis, built)
+        return built
     }
 
     private func layout() -> TableGeometry {
@@ -733,14 +765,13 @@ final class AppModel {
         visibleGames.filter { $0.category == category }
     }
 
-    /// The Won card's New Deal. A win reached by Auto-Complete keeps the replay flag up until the
-    /// last replay step ends, so a click in that moment used to do nothing. The game is already
-    /// won, so the replay is finished and the new deal goes ahead.
+    /// The Won card's New Deal. The game is already finished, so cancel any lingering replay
+    /// or background solver search and start a fresh deal immediately without prompting.
     func newDealFromWinCard() {
-        if game.state.won, isReplaying {
-            cancelReplay()
-        }
-        newDeal()
+        cancelReplay()
+        holdAutomatic = false
+        cancelSolverSearch()
+        performNewDeal()
     }
 
     func newDeal() {
@@ -752,15 +783,12 @@ final class AppModel {
     func performNewDeal() {
         closeDeal()
         let number = game.state.dealNumber + 1
-        let before = layout()
-        let beforeState = game.state
         clearMotion()
         withAnimation(TableMotion.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
-        raise(movedCardIDs(from: before, beforeState: beforeState, to: layout()))
     }
 
     func restartDeal() {
@@ -771,14 +799,11 @@ final class AppModel {
 
     func performRestartDeal() {
         closeDeal()
-        let before = layout()
-        let beforeState = game.state
         clearMotion()
         withAnimation(TableMotion.flight) {
             game.restartDeal()
         }
         beginFreshDeal()
-        raise(movedCardIDs(from: before, beforeState: beforeState, to: layout()))
     }
 
     /// Deal numbers start at zero. Typing a number and the previous/next buttons share that floor.
@@ -811,15 +836,12 @@ final class AppModel {
 
     func performCommitDealField(_ number: Int) {
         closeDeal()
-        let before = layout()
-        let beforeState = game.state
         clearMotion()
         withAnimation(TableMotion.flight) {
             game.newDeal(number: number)
         }
         profile.noteDeal(number, for: game.metadata.id)
         beginFreshDeal()
-        raise(movedCardIDs(from: before, beforeState: beforeState, to: layout()))
     }
 
     func surpriseMe() {
@@ -880,56 +902,90 @@ final class AppModel {
 
     func undo() {
         guard canUndo else { return }
-        cancelReplay()
-        let before = layout()
-        let beforeState = game.state
+        if isReplaying { cancelReplay() }
+        let now = CACurrentMediaTime()
+        let isRapidBurst = (now - lastUndoTime) < 0.16
+        lastUndoTime = now
+        lastRedoTime = 0
+
+        settleGeneration += 1
         clearFlight()
-        clearStockDeal()
-        clearSuitGather()
-        var preview = game
-        _ = preview.undo()
-        playHistoryFlight(before: before, beforeState: beforeState, preview: preview) {
+        if !stockDeal.isEmpty || stockDealCover != nil || stockDealTask != nil { clearStockDeal() }
+        if !suitGather.isEmpty { clearSuitGather() }
+
+        var movedIDs: Set<Int> = []
+        if isRapidBurst {
+            // Rapid Cmd+Z burst: skip intermediate SwiftUI settleOffsets/withAnimation/raise Task
+            // churn and redundant TableGeometry passes; Metal springs smoothly track the latest state.
+            if drag != nil { drag = nil }
             _ = game.undo()
+        } else {
+            let before = layout()
+            let beforeState = game.state
+            let after = playOverlapFlightReturningLayout(before: before, beforeState: beforeState) {
+                game.undo()
+            }
+            if let after {
+                movedIDs = movedCardIDs(from: before, beforeState: beforeState, to: after)
+            }
         }
-        selection = nil
-        clearHint()
+        if selection != nil { selection = nil }
+        if hintMove != nil || statusNote != nil || statusTask != nil { clearHint() }
         reloadMoves()
-        noteSolverPositionChanged()
-        persist()
+        noteSolverPositionChanged(debounce: true)
+        schedulePersist()
         play("undo")
-        raise(movedCardIDs(from: before, beforeState: beforeState, to: layout()))
+        if !movedIDs.isEmpty {
+            raise(movedIDs)
+        }
     }
 
     func redo() {
         guard canRedo else { return }
-        cancelReplay()
-        let before = layout()
-        let beforeState = game.state
+        if isReplaying { cancelReplay() }
+        let now = CACurrentMediaTime()
+        let isRapidBurst = (now - lastRedoTime) < 0.16
+        lastRedoTime = now
+        lastUndoTime = 0
+
+        settleGeneration += 1
         clearFlight()
-        clearStockDeal()
-        clearSuitGather()
-        var preview = game
-        _ = preview.redo()
-        playHistoryFlight(before: before, beforeState: beforeState, preview: preview) {
+        if !stockDeal.isEmpty || stockDealCover != nil || stockDealTask != nil { clearStockDeal() }
+        if !suitGather.isEmpty { clearSuitGather() }
+
+        var movedIDs: Set<Int> = []
+        if isRapidBurst {
+            if drag != nil { drag = nil }
             _ = game.redo()
-        }
-        if let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
-            for card in draw.cards {
-                settleOffsets[card.id] = nil
+        } else {
+            let before = layout()
+            let beforeState = game.state
+            let after = playOverlapFlightReturningLayout(before: before, beforeState: beforeState) {
+                game.redo()
             }
-            startStockDeal(draw)
+            if let draw = wasteDraw(before: beforeState, after: game.state, layoutBefore: before) {
+                for card in draw.cards {
+                    settleOffsets[card.id] = nil
+                }
+                startStockDeal(draw)
+            }
+            if let after {
+                movedIDs = movedCardIDs(from: before, beforeState: beforeState, to: after)
+            }
         }
-        selection = nil
-        clearHint()
+        if selection != nil { selection = nil }
+        if hintMove != nil || statusNote != nil || statusTask != nil { clearHint() }
         reloadMoves()
-        noteSolverPositionChanged()
+        noteSolverPositionChanged(debounce: true)
         let wonBefore = game.state.won
         finishIfWon()
-        persist()
+        schedulePersist()
         if !wonBefore {
             play("redo")
         }
-        raise(movedCardIDs(from: before, beforeState: beforeState, to: layout()))
+        if !movedIDs.isEmpty {
+            raise(movedIDs)
+        }
     }
 
     func showHint() {
@@ -1053,10 +1109,11 @@ final class AppModel {
             }
             self.isReplaying = false
             self.holdAutomatic = false
+            self.reloadMoves()
             if self.game.state.won {
                 self.sounds.play("gamewon")
             }
-            self.persist()
+            self.schedulePersist(delay: .milliseconds(100))
             self.scheduleAutomaticSolver()
         }
     }
@@ -1504,6 +1561,18 @@ final class AppModel {
     private func apply(_ move: Move) -> Bool {
         let before = layout()
         let beforeState = game.state
+        if isReplaying {
+            // Auto-complete only plays single-card foundation moves; skip full history probe copy.
+            settleGeneration += 1
+            clearSuitGather()
+            clearStockDeal()
+            guard let after = playOverlapFlightReturningLayout(before: before, beforeState: beforeState, mutate: {
+                game.apply(move)
+            }) else { return false }
+            recordApplied(move)
+            raise(movedCardIDs(from: before, beforeState: beforeState, to: after))
+            return true
+        }
         var probe = game
         guard probe.apply(move) else { return false }
         let removals = SuitGatherPlan.removals(
@@ -1646,13 +1715,17 @@ final class AppModel {
     private func recordApplied(_ move: Move) {
         selection = nil
         clearHint()
-        reloadMoves()
-        noteSolverPositionChanged(played: move.action)
+        if !isReplaying {
+            reloadMoves()
+            noteSolverPositionChanged(played: move.action)
+        }
         if !game.state.won {
             noteMove(move)
         }
         finishIfWon()
-        persist()
+        if !isReplaying {
+            schedulePersist()
+        }
     }
 
     private func lifts(_ frame: CardFrame, _ drag: DragSession) -> Bool {
@@ -1677,35 +1750,35 @@ final class AppModel {
         clearStockDeal()
     }
 
-    /// Overlap flies a card by offset, so the moving card stays solid.
-    private func playHistoryFlight(before: TableGeometry, beforeState: GameState, preview: PlayableGame, mutate: () -> Void) {
-        _ = playOverlapFlight(before: before, beforeState: beforeState) {
-            mutate()
-            return true
-        }
-    }
-
     /// Places the moved cards back at their old rects, then eases those offsets to zero.
     /// Animating the layout position itself crossfades the card, even with overlap.
     private func playOverlapFlight(before: TableGeometry, beforeState: GameState, mutate: () -> Bool) -> Bool {
-        var played = false
+        playOverlapFlightReturningLayout(before: before, beforeState: beforeState, mutate: mutate) != nil
+    }
+
+    private func playOverlapFlightReturningLayout(
+        before: TableGeometry,
+        beforeState: GameState,
+        mutate: () -> Bool
+    ) -> TableGeometry? {
+        var afterLayout: TableGeometry?
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            played = mutate()
-            if played {
+            if mutate() {
                 drag = nil
                 let after = layout()
                 let (offsets, spawns) = flightMotion(from: before, beforeState: beforeState, to: after)
                 settleOffsets = offsets
                 spawnTransitions = spawns
                 absorbOverlap(before: before.cards)
+                afterLayout = after
             }
         }
-        if played {
+        if afterLayout != nil {
             scheduleFlightSettle()
         }
-        return played
+        return afterLayout
     }
 
     private func flightMotion(
@@ -1892,12 +1965,12 @@ final class AppModel {
         raiseTask = nil
         landingTask?.cancel()
         landingTask = nil
-        drag = nil
-        flightPinnedForDrag = []
-        settleOffsets = [:]
-        spawnTransitions = [:]
-        raisedUntil = [:]
-        landingUntil = [:]
+        if drag != nil { drag = nil }
+        if !flightPinnedForDrag.isEmpty { flightPinnedForDrag = [] }
+        if !settleOffsets.isEmpty { settleOffsets = [:] }
+        if !spawnTransitions.isEmpty { spawnTransitions = [:] }
+        if !raisedUntil.isEmpty { raisedUntil = [:] }
+        if !landingUntil.isEmpty { landingUntil = [:] }
     }
 
     private func clearLinger() {
@@ -2178,6 +2251,18 @@ final class AppModel {
         sounds.play(name)
     }
 
+    private var lastDealLandingSound: CFTimeInterval = -1
+    /// Initial-deal cards report landing as they touch down. The deal sound already marks the
+    /// departure, so only landings play, and never more than one every 110 ms, so a fast
+    /// staggered deal does not turn into audio spam. One cue batch plays at most one clip.
+    private func playDealMotionCues(_ cues: [CardMotionSoundCue]) {
+        guard cues.contains(.landing) else { return }
+        let now = CACurrentMediaTime()
+        guard lastDealLandingSound < 0 || now - lastDealLandingSound >= 0.11 else { return }
+        lastDealLandingSound = now
+        play("drop")
+    }
+
     private func handleClick(_ hit: TableHit?) {
         guard !isReplaying, !game.state.won else { return }
         guard let hit else {
@@ -2331,7 +2416,7 @@ final class AppModel {
     }
 
     private func reloadMoves() {
-        legalMoves = game.proposedMoves()
+        legalMovesDirty = true
     }
 
     private func clearHint() {
@@ -2343,20 +2428,47 @@ final class AppModel {
     }
 
     fileprivate func cancelReplay() {
+        let wasReplaying = isReplaying
         replayTask?.cancel()
         replayTask = nil
         isReplaying = false
+        if wasReplaying {
+            reloadMoves()
+        }
     }
 
     private func currentSession() -> SavedSession {
         SavedSession(game: game, elapsedSeconds: elapsed, resultRecorded: resultRecorded)
     }
 
+    /// Synchronous flush for deal transitions, shutdown, and tests.
     func persist() {
+        persistDebounceTask?.cancel()
+        persistDebounceTask = nil
         var session = currentSession()
         session.resultRecorded = resultRecorded
         try? store.saveSession(session)
         try? store.saveProfile(profile)
+    }
+
+    /// Debounced background persistence so rapid undo/redo bursts and auto-complete never block
+    /// the main thread with full-history JSON serialization and atomic disk writes.
+    func schedulePersist(delay: Duration = .milliseconds(350)) {
+        persistDebounceTask?.cancel()
+        persistDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled else { return }
+            self.persistDebounceTask = nil
+            var session = self.currentSession()
+            session.resultRecorded = self.resultRecorded
+            let sessionSnapshot = session
+            let profileSnapshot = self.profile
+            let store = self.store
+            Self.persistenceQueue.async {
+                try? store.saveSession(sessionSnapshot)
+                try? store.saveProfile(profileSnapshot)
+            }
+        }
     }
 
     private func startClock() {
@@ -2372,7 +2484,7 @@ final class AppModel {
 
     /// Adds one second when the deal is still being played in the active game window.
     func advanceClock(appActive: Bool? = nil, gameWindowIsKey: Bool? = nil) {
-        let active = appActive ?? NSApp.isActive
+        let active = appActive ?? (NSApp?.isActive == true)
         let key = gameWindowIsKey ?? (gameWindow?.isKeyWindow == true)
         guard PlayClock.advances(
             won: game.state.won,
@@ -2381,6 +2493,6 @@ final class AppModel {
             gameWindowIsKey: key
         ) else { return }
         elapsed += 1
-        persist()
+        schedulePersist(delay: .seconds(2))
     }
 }

@@ -150,6 +150,8 @@ enum TablePointerRouter {
         switch event.type {
         case .leftMouseDown:
             guard let anchor = anchor(containing: event), let model = anchor.model else { return event }
+            // Never swallow clicks when the victory overlay or a modal/popover is active.
+            if model.game.state.won || model.showRules || model.confirmSolverCancel { return event }
             if passesToControl(event) { return event }
             SidebarSearchFocus.resignIfClickLeavesText(event)
             let point = anchor.convert(event.locationInWindow, from: nil)
@@ -186,7 +188,7 @@ enum TablePointerRouter {
         var view = SidebarSearchFocus.hitView(for: event)
         while let current = view {
             if current is NSScroller { return true }
-            if current is NSButton || current is NSPopUpButton || current is NSSegmentedControl || current is NSSlider {
+            if current is NSControl {
                 return true
             }
             if let field = current as? NSTextField, field.isEditable { return true }

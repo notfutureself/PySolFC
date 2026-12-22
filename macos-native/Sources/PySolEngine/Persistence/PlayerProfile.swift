@@ -48,7 +48,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         favorites: [String] = [],
         dealNumbers: [String: Int] = [:],
         language: AppLanguage = .system,
-        cardsetID: String = AppearanceID.builtinCardset,
+        cardsetID: String = AppearanceID.classicCardset,
         tableID: String = AppearanceID.defaultTable,
         soundEnabled: Bool = true,
         soundSet: CardSoundSet = .casino,
@@ -91,7 +91,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         favorites = try container.decodeIfPresent([String].self, forKey: .favorites) ?? []
         dealNumbers = try container.decodeIfPresent([String: Int].self, forKey: .dealNumbers) ?? [:]
         language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
-        cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.builtinCardset
+        cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.classicCardset
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
