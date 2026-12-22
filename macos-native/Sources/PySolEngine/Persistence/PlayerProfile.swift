@@ -8,10 +8,11 @@ public enum CardSoundSet: String, Codable, Equatable, Sendable, CaseIterable {
     case casino
 }
 
-/// How a card that is covered, or that is leaving a pile, is drawn while the next card moves.
+/// Legacy card motion choice. The table now always draws solid overlap: the card underneath
+/// stays fully drawn and the moving card comes over it and covers it. The fade choice was removed;
+/// this type only remains so profiles saved by older builds still decode.
 public enum CardMotionStyle: String, Codable, Equatable, Sendable, CaseIterable {
-    /// The current fade. A card that leaves a pile fades out, and the one underneath fades in.
-    /// A pile that already holds a card stays solid until the arriving card covers it.
+    /// Legacy value from older profiles. Read as solid overlap.
     case fade
     /// The card underneath stays fully drawn. The other card comes over it and covers it.
     case overlap
@@ -36,7 +37,11 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     public var automaticHints: Bool
     /// Background winnability check for games that finished inside the automatic budget.
     public var automaticSolver: Bool
-    public var cardMotion: CardMotionStyle
+    /// Always `.overlap`. Kept so older saved profiles keep their key; a stored `"fade"` reads as overlap.
+    public var cardMotion: CardMotionStyle {
+        get { .overlap }
+        set { _ = newValue }
+    }
 
     public init(
         stats: [String: GameStats] = [:],
@@ -61,7 +66,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.soundSet = soundSet
         self.automaticHints = automaticHints
         self.automaticSolver = automaticSolver
-        self.cardMotion = cardMotion
+        self.cardMotion = .overlap
+        _ = cardMotion
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -76,6 +82,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case automaticHints
         case automaticSolver
         case cardMotion
+        case cardMotionStyle
     }
 
     public init(from decoder: Decoder) throws {
@@ -90,7 +97,12 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
-        cardMotion = try container.decodeIfPresent(CardMotionStyle.self, forKey: .cardMotion) ?? .overlap
+        // Older builds saved "fade" (or used the key cardMotionStyle). Both read without error,
+        // and the table always uses solid overlap now.
+        if (try? container.decodeIfPresent(String.self, forKey: .cardMotion)) == nil {
+            _ = try? container.decodeIfPresent(String.self, forKey: .cardMotionStyle)
+        }
+        cardMotion = .overlap
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -105,7 +117,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(soundSet, forKey: .soundSet)
         try container.encode(automaticHints, forKey: .automaticHints)
         try container.encode(automaticSolver, forKey: .automaticSolver)
-        try container.encode(cardMotion, forKey: .cardMotion)
+        try container.encode(CardMotionStyle.overlap, forKey: .cardMotion)
     }
 
     public func isFavorite(_ gameID: String) -> Bool {

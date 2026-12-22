@@ -77,7 +77,15 @@ struct CardInstance {
     float opacity;
     float borderAlpha;
     float cardScale;
-    uint flags;             // bit 0 = dimmed
+    uint flags;             // bit 0 = dimmed, bit 1 = moving, bit 2 = held
+    // Phase 3 motion fields.
+    int cardID;
+    uint faceSlice;
+    float flipAngle;        // 0 = face, pi = back (3D rotation around the vertical axis)
+    float tiltX;            // pitch, radians
+    float tiltY;            // roll around the vertical axis from drag velocity, radians
+    int stackIndex;
+    float motionPad;
 };
 
 struct DecoratorVaryings {
@@ -109,6 +117,7 @@ struct CardVaryings {
     float radius [[flat]];
     float shadowSigma [[flat]];
     float shadowAlpha [[flat]];
+    float contactAlpha [[flat]];
     uint sliceIndex [[flat]];
     uint overlaySlice [[flat]];
     float ringWidth [[flat]];
@@ -117,6 +126,12 @@ struct CardVaryings {
     float borderAlpha [[flat]];
     float cardScale [[flat]];
     uint flags [[flat]];
+    float2 cardUV [[user(cardUV)]];     // card-local [0,1] texture coordinate (perspective correct)
+    uint faceSlice [[flat]];
+    uint backSliceSel [[flat]];
+    float flipAngle [[flat]];
+    float shade [[flat]];
+    float facing [[flat]];              // +1 front visible, -1 back visible
 };
 
 constant float kSlotPad = 2.0;
@@ -307,6 +322,22 @@ fragment float4 slotFragment(SlotVaryings in [[stage_in]]) {
 
 // MARK: Playing cards (instanced, texture2d_array + analytical SDF shadows)
 
+constant float kFlipFocal = 1400.0;
+
+// Rotates a card-local point by the flip (Y axis), drag tilt (X and Y axes), and in-plane roll (Z),
+// then applies a soft perspective projection with a fixed focal distance.
+static float3 cardRotate(float3 p, float flip, float tiltX, float tiltY, float roll) {
+    float cf = cos(flip + tiltY);
+    float sf = sin(flip + tiltY);
+    float3 q = float3(p.x * cf + p.z * sf, p.y, -p.x * sf + p.z * cf);
+    float cx = cos(tiltX);
+    float sx = sin(tiltX);
+    q = float3(q.x, q.y * cx - q.z * sx, q.y * sx + q.z * cx);
+    float cs = cos(roll);
+    float sn = sin(roll);
+    return float3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, q.z);
+}
+
 vertex CardVaryings cardVertex(uint vid [[vertex_id]],
                                uint iid [[instance_id]],
                                constant CardInstance *cards [[buffer(0)]],
@@ -318,10 +349,21 @@ vertex CardVaryings cardVertex(uint vid [[vertex_id]],
     float sy = max(c.scaleY, 0.02);
     float2 halfSize = c.size * 0.5 * float2(sx, sy);
 
-    // Shadow parameters smoothly driven by card elevation.
-    float sigma = max(mix(2.2, 11.0, elev) * cScale, 0.6);
-    float2 shadowOffsetScreen = float2(0.0, mix(1.8, 10.0, elev) * cScale);
-    float shadowAlpha = mix(0.36, 0.48, elev);
+    // Shadow parameters smoothly driven by card elevation (or stack-edge layer role).
+    bool stackEdge = (c.flags & (1u << 4)) != 0u;
+    float sigma = stackEdge
+        ? max((c.elevation > 0.001 ? 2.6 : 0.9) * cScale, 0.5)
+        : max(mix(2.2, 11.0, elev) * cScale, 0.6);
+    float2 shadowOffsetScreen = stackEdge
+        ? (c.elevation > 0.001 ? float2(0.4, 2.2) * cScale : float2(0.0, 0.4) * cScale)
+        : float2(0.4 * (1.0 - elev) * cScale, mix(1.8, 10.0, elev) * cScale);
+    float shadowAlpha = stackEdge
+        ? (c.elevation > 0.001 ? 0.42 : 0.12)
+        : mix(0.36, 0.48, elev);
+    float contactAlpha = stackEdge ? 0.0 : mix(0.24, 0.0, elev);
+
+    float flip = c.flipAngle;
+    bool turned = abs(flip) > 0.0005 || abs(c.tiltX) > 0.0005 || abs(c.tiltY) > 0.0005;
 
     float pad = ceil(3.2 * sigma) + length(shadowOffsetScreen) + 4.0;
     float2 corner = float2(float(vid & 1), float((vid >> 1) & 1));
@@ -329,24 +371,50 @@ vertex CardVaryings cardVertex(uint vid [[vertex_id]],
 
     float cs = cos(c.rotationZ);
     float sn = sin(c.rotationZ);
-    float2 rotated = float2(local.x * cs - local.y * sn, local.x * sn + local.y * cs);
-    // Rotate screen-space light offset into the card's local frame so light stays top-down.
     float2 shadowOffsetLocal = float2(
         shadowOffsetScreen.x * cs + shadowOffsetScreen.y * sn,
        -shadowOffsetScreen.x * sn + shadowOffsetScreen.y * cs
     );
 
-    float2 point = xform.canvasOrigin + c.center + rotated;
-    float2 ndc = point / max(xform.viewportSize, float2(1.0)) * 2.0 - 1.0;
+    float2 vp = max(xform.viewportSize, float2(1.0));
+    float4 clip;
+    float shade = 1.0;
+    if (!turned) {
+        // Flat card: identical to the Phase 2 path.
+        float2 rotated = float2(local.x * cs - local.y * sn, local.x * sn + local.y * cs);
+        float2 point = xform.canvasOrigin + c.center + rotated;
+        float2 ndc = point / vp * 2.0 - 1.0;
+        clip = float4(ndc.x, -ndc.y, 0.0, 1.0);
+    } else {
+        // 3D turn: rotate the corner in space, project with a fixed focal distance, and put the
+        // perspective divisor in clip.w so the rasterizer interpolates localPos correctly.
+        float3 q = cardRotate(float3(local, 0.0), flip, c.tiltX, c.tiltY, c.rotationZ);
+        float focal = kFlipFocal * cScale;
+        float w = max(focal - q.z, 1.0) / focal;          // clip.w; screen scale = 1 / w
+        float2 base = xform.canvasOrigin + c.center;
+        float2 ndcCenter = base / vp * 2.0 - 1.0;
+        ndcCenter.y = -ndcCenter.y;
+        float2 ndcScale = q.xy / vp * 2.0;                  // projected offset = q.xy / w
+        clip = float4(ndcCenter.x * w + ndcScale.x, ndcCenter.y * w - ndcScale.y, 0.0, w);
+
+        // Paper lighting while turning: the visible side's normal against a light from above-left.
+        float facing = cos(flip) >= 0.0 ? 1.0 : -1.0;
+        float3 n = cardRotate(float3(0.0, 0.0, facing), flip, c.tiltX, c.tiltY, c.rotationZ);
+        float3 L = normalize(float3(-0.35, -0.45, 0.82));
+        float diffuse = clamp(dot(n, L), 0.0, 1.0);
+        shade = 1.0 + (diffuse - L.z) * 0.6;
+        shade *= 1.0 - 0.10 * abs(sin(flip));
+    }
 
     CardVaryings out;
-    out.position = float4(ndc.x, -ndc.y, 0.0, 1.0);
+    out.position = clip;
     out.localPos = local;
     out.halfSize = halfSize;
     out.shadowOffsetLocal = shadowOffsetLocal;
     out.radius = min(c.cornerRadius * min(sx, sy), min(halfSize.x, halfSize.y));
     out.shadowSigma = sigma;
     out.shadowAlpha = shadowAlpha;
+    out.contactAlpha = contactAlpha;
     out.sliceIndex = c.sliceIndex;
     out.overlaySlice = c.overlaySlice;
     out.ringWidth = c.ringWidth;
@@ -354,7 +422,10 @@ vertex CardVaryings cardVertex(uint vid [[vertex_id]],
     out.opacity = clamp(c.opacity, 0.0, 1.0);
     out.borderAlpha = c.borderAlpha;
     out.cardScale = cScale;
-    out.flags = c.flags;
+    out.flags = turned ? (c.flags | (1u << 3)) : (c.flags & ~(1u << 3));
+    out.faceSlice = c.faceSlice;
+    out.flipAngle = flip;
+    out.shade = shade;
     return out;
 }
 
@@ -375,15 +446,56 @@ fragment float4 cardFragment(CardVaryings in [[stage_in]],
         r
     );
     float shadowA = clamp(shadowMask * in.shadowAlpha, 0.0, 1.0);
+    // Tight ambient contact occlusion when a card rests on the felt or overlaps another card
+    // (gives fanned tableau columns crisp tactile separation along the top overlap seam).
+    if (in.contactAlpha > 0.001) {
+        float contactSigma = max(1.15 * in.cardScale, 0.5);
+        float contactMask = roundedBoxShadow(
+            -in.halfSize,
+            in.halfSize,
+            in.localPos,
+            contactSigma,
+            r
+        );
+        shadowA = max(shadowA, clamp(contactMask * in.contactAlpha, 0.0, 1.0));
+    }
 
     float3 bodyRGB = float3(0.0);
     float bodyA = 0.0;
 
     if (cardMask > 0.0005) {
+        if ((in.flags & (1u << 4)) != 0u) {
+            // Procedural warm-ivory paper-edge slice for multi-card stack volume.
+            float3 paperRGB = srgbToLinear3(in.highlightColor.rgb);
+            float4 texel = float4(paperRGB, 1.0);
+            if (in.borderAlpha > 0.001) {
+                float bw = max(1.0, in.cardScale * 0.95);
+                float borderInner = 1.0 - smoothstep(-aa, aa, d + bw);
+                float borderA = (1.0 - borderInner) * in.borderAlpha;
+                texel.rgb *= (1.0 - borderA);
+                texel.a = borderA + texel.a * (1.0 - borderA);
+            }
+            bodyRGB = texel.rgb * cardMask;
+            bodyA = texel.a * cardMask;
+        } else {
         float2 uv = (in.localPos / max(in.halfSize, float2(0.001))) * 0.5 + 0.5;
-        float4 texel = cardTextures.sample(cardSampler, clamp(uv, 0.0, 1.0), in.sliceIndex);
+        uint slice = in.sliceIndex;
+        bool turned = (in.flags & (1u << 3)) != 0u;
+        bool showBack = false;
+        if (turned) {
+            // Front/back swap exactly at 90 degrees, where the card is edge-on.
+            showBack = cos(in.flipAngle) < 0.0;
+            slice = showBack ? 52u : in.faceSlice;
+            if (showBack) {
+                uv.x = 1.0 - uv.x;
+            }
+        }
+        float4 texel = cardTextures.sample(cardSampler, clamp(uv, 0.0, 1.0), slice);
+        if (turned) {
+            texel.rgb *= in.shade;
+        }
 
-        if (in.overlaySlice != kNoOverlay) {
+        if (in.overlaySlice != kNoOverlay && !turned) {
             float4 ov = cardTextures.sample(cardSampler, clamp(uv, 0.0, 1.0), in.overlaySlice);
             texel.rgb = ov.rgb + texel.rgb * (1.0 - ov.a);
             texel.a = ov.a + texel.a * (1.0 - ov.a);
@@ -411,8 +523,9 @@ fragment float4 cardFragment(CardVaryings in [[stage_in]],
             texel.a = ringA + texel.a * (1.0 - ringA);
         }
 
-        bodyRGB = texel.rgb * cardMask;
-        bodyA = texel.a * cardMask;
+            bodyRGB = texel.rgb * cardMask;
+            bodyA = texel.a * cardMask;
+        }
     }
 
     // Premultiplied composition: card body over black shadow, scaled by overall opacity.

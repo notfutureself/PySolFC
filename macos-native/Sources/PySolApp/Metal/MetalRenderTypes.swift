@@ -87,6 +87,13 @@ struct CardInstance: Equatable, Sendable {
     /// Dragged (held) or flying card: drawn after the pile count badges so no stationary
     /// decorator ever covers it or its shadow.
     static let flagMoving: UInt32 = 1 << 1
+    /// Card in the hand (drag). The motion engine follows the pointer with it.
+    static let flagHeld: UInt32 = 1 << 2
+    /// Procedural paper-edge slice drawn beneath a multi-card stack (Stock, Waste, Foundations,
+    /// Reserve) for physical deck thickness. Always stationary (never moving or held).
+    static let flagStackEdge: UInt32 = 1 << 4
+    /// No card identity (tests, anonymous instances). The motion engine draws these as given.
+    static let noCardID: Int32 = -1
 
     var center: SIMD2<Float> = .zero
     var size: SIMD2<Float> = .zero
@@ -113,6 +120,20 @@ struct CardInstance: Equatable, Sendable {
     /// Card scale relative to CardMetrics.design.width (86 pt).
     var cardScale: Float = 1
     var flags: UInt32 = 0
+    // Phase 3 motion fields.
+    /// Stable card identity for the motion engine, or noCardID.
+    var cardID: Int32 = CardInstance.noCardID
+    /// Slice of this card's face (used by the 3D flip; sliceIndex stays the resting side).
+    var faceSlice: UInt32 = 0
+    /// 3D flip around the vertical axis in radians: 0 = face, pi = back.
+    var flipAngle: Float = 0
+    /// 3D tilt around the horizontal axis (pitch), radians.
+    var tiltX: Float = 0
+    /// 3D tilt around the vertical axis (roll), radians.
+    var tiltY: Float = 0
+    /// Position inside a dragged stack: 0 = grabbed card, 1... = trailing cards. -1 = not held.
+    var stackIndex: Int32 = -1
+    var motionPad: Float = 0
 }
 
 /// Cache key for the active cardset's MTLTextureType.type2DArray.
@@ -122,6 +143,38 @@ struct CardAtlasKey: Equatable, Hashable, Sendable {
     var backTheme: FeltTheme
     /// Rounded backing scale (1, 2, or 3) so Retina displays get crisp mipmapped textures.
     var backingScale: Int
+}
+
+/// Initial pose for a card entering the scene mid-transition (e.g. a card dealt from a
+/// face-down stock or returning from waste to stock on Draw-3 undo / recycle).
+struct CardSpawnTransition: Equatable, Sendable {
+    var origin: SIMD2<Float>
+    var faceDown: Bool
+}
+
+/// Physical thickness parameters for squarely stacked card piles (Stock, Waste, Foundations, Reserve).
+enum PileStackVolume {
+    /// Per-layer offset in design points (down-right, matching the table's top-left lighting).
+    static let stepX: Float = 0.70
+    static let stepY: Float = 0.90
+
+    /// Visible under-deck paper-edge slices for a pile with restingCardCount cards.
+    /// 0-1 cards = flat single card; 2 cards = 1 slice (tangible 2-card thickness); caps at 5.
+    static func layerCount(for restingCardCount: Int) -> Int {
+        switch restingCardCount {
+        case ...1: return 0
+        case 2: return 1
+        case 3...5: return 2
+        case 6...10: return 3
+        case 11...16: return 4
+        default: return 5
+        }
+    }
+
+    /// Vertical protrusion in design points below the top card's bottom edge.
+    static func bottomThickness(for restingCardCount: Int) -> Float {
+        Float(layerCount(for: restingCardCount)) * stepY
+    }
 }
 
 /// Snapshot of the table's instanced Metal geometry, in canvas coordinates (top-left origin).
@@ -134,6 +187,18 @@ struct MetalTableScene: Equatable, Sendable {
     var cards: [CardInstance] = []
     /// Pile count badges, drawn after stationary cards and before moving cards.
     var pileBadges: [TableDecorator] = []
+    /// The game is won: the motion engine runs the bouncing-card victory cascade.
+    var won: Bool = false
+    /// Changes whenever a new deal, replay, or game starts, so motion resets cleanly.
+    var dealSerial: Int = 0
+    /// Canvas size in points (cascade floor and walls).
+    var canvasSize: SIMD2<Float> = .zero
+    /// Foundation cards that launch the victory cascade (face slices and positions).
+    var victoryCards: [CardInstance] = []
+    /// Corner radius and border for cascade cards follow the cardset.
+    var cardMetricsScale: Float = 1
+    /// Starting origin and face side for newly visible cards that need a flight and/or 3D flip.
+    var spawnTransitions: [Int32: CardSpawnTransition] = [:]
 }
 
 /// Decides when the display link runs. The table is static most of the time, so the link stays

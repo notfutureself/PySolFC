@@ -11,7 +11,6 @@ import PySolEngine
         .appendingPathComponent("PySolNative-foundation-outline-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
-    model.setCardMotion(.overlap)
     model.installGame(try plantedRussianAce())
     let area = CGSize(width: 1100, height: 800)
     model.updateTableArea(area)

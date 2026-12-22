@@ -17,7 +17,7 @@ import Testing
         #expect(MetalTableSupport.isAvailable)
         #expect(MemoryLayout<FeltUniforms>.stride == 96)
         #expect(MemoryLayout<SlotInstance>.stride == 48)
-        #expect(MemoryLayout<CardInstance>.stride == 80)
+        #expect(MemoryLayout<CardInstance>.stride == 112)
         #expect(MemoryLayout<TableTransform>.stride == 16)
     }
 

@@ -123,6 +123,8 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
     private var lastBoundsSize: CGSize = .zero
     /// Frames drawn through the display link or synchronously. Tests read this.
     private(set) var renderedFrames = 0
+    /// Phase 3 motion: springs, drag tilt, stack lag, 3D flips, and the victory cascade.
+    let motion = CardMotionEngine()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -207,6 +209,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         removeObservers()
         guard let window else {
             displayLink?.isPaused = true
+            motion.reset()
             return
         }
         syncScale()
@@ -357,7 +360,10 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             return
         }
         let transactional = inLiveResize || CACurrentMediaTime() < transactionUntil
-        draw(drawable: update.drawable, transactional: transactional)
+        draw(drawable: update.drawable, transactional: transactional, presentationTime: update.targetPresentationTimestamp)
+        // Keep the link running while springs, flips, drags, or the cascade are active;
+        // otherwise pause it (0% GPU at rest).
+        scheduler.setContinuous(motion.hasActiveMotion)
         scheduler.didDraw()
         if scheduler.isPaused {
             link.isPaused = true
@@ -424,7 +430,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         )
     }
 
-    private func draw(drawable: CAMetalDrawable, transactional: Bool) {
+    private func draw(drawable: CAMetalDrawable, transactional: Bool, presentationTime: CFTimeInterval = CACurrentMediaTime()) {
         guard let renderer = MetalTableSupport.renderer, let metalLayer else { return }
         if metalLayer.presentsWithTransaction != transactional {
             metalLayer.presentsWithTransaction = transactional
@@ -451,6 +457,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         )
         let atlas = resolveCardAtlas(renderer: renderer, scale: scale)
         let scene = bridge?.scene ?? MetalTableScene()
+        let cards = motion.step(scene: scene, at: presentationTime)
         renderer.encode(
             into: drawable.texture,
             commandBuffer: commandBuffer,
@@ -458,7 +465,7 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             tile: tileTexture,
             slots: scene.slots,
             slotGlyphs: scene.slotGlyphs,
-            cards: scene.cards,
+            cards: cards,
             pileBadges: scene.pileBadges,
             cardAtlas: atlas,
             viewportPoints: viewportPoints,

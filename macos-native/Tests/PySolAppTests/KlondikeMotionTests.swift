@@ -15,7 +15,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let model = AppModel(storeDirectory: directory)
-    model.setCardMotion(.overlap)
     model.installGame(try plantedAceOverKing())
     model.columnVisibility = .detailOnly
     let window = hostTable(model)
@@ -68,7 +67,6 @@ private func expectStockDraw(gameID: String, drawCount: Int) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let model = AppModel(storeDirectory: directory)
-    model.setCardMotion(.overlap)
     model.stockFlightPace = 0.45
     model.installGame(try #require(GameCatalog.make(id: gameID, dealNumber: 1)))
     model.updateTableArea(CGSize(width: 1100, height: 800))

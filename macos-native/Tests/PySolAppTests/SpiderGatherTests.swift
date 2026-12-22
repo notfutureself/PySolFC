@@ -48,7 +48,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     model.suitGatherPace = 1
-    model.setCardMotion(.overlap)
     let planted = try plantedSpiderDeal()
     model.installGame(planted)
     let area = CGSize(width: 1100, height: 800)
@@ -68,7 +67,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     model.suitGatherPace = 1
-    model.setCardMotion(.overlap)
     let planted = try plantedSpiderDeal()
     model.installGame(planted)
     let area = CGSize(width: 1100, height: 800)
@@ -93,7 +91,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
     model.suitGatherPace = 0.01
-    model.setCardMotion(.overlap)
     let planted = try plantedSpiderDeal()
     model.installGame(planted)
     model.updateTableArea(CGSize(width: 1100, height: 800))

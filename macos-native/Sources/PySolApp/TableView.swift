@@ -349,7 +349,7 @@ enum WinCardChrome {
 }
 
 
-private struct TableCanvas: View {
+struct TableCanvas: View {
     var model: AppModel
     var area: CGSize
     var metalBridge: MetalTableBridge
@@ -364,14 +364,19 @@ private struct TableCanvas: View {
         let metrics = geometry.metrics
         let held = model.heldCardIDs
         let absent = model.absentCardIDs
-        let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: held)
-        let revealed = home.filter { frame in !geometry.cards.contains { $0.cardID == frame.cardID } }
+        let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: absent)
         let dealingIDs = model.stockDealIDs
         let lingering = model.lingeringFrames().filter { frame in
             !geometry.cards.contains { $0.cardID == frame.cardID }
                 && !model.gatheringCardIDs.contains(frame.cardID)
                 && !dealingIDs.contains(frame.cardID)
         }
+        let lingeringIDs = Set(lingering.map(\.cardID))
+        let revealed = home.filter { frame in
+            !geometry.cards.contains { $0.cardID == frame.cardID }
+                && !lingeringIDs.contains(frame.cardID)
+        }
+        let revealedIDs = Set(revealed.map(\.cardID))
         let gathering = model.suitGather
         let dealing = model.stockDeal
         let board = CGSize(
@@ -422,6 +427,7 @@ private struct TableCanvas: View {
                 }
                 if let cover = model.stockDealCover,
                    !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+                   !revealedIDs.contains(cover.cardID),
                    !lingering.contains(where: { $0.cardID == cover.cardID }),
                    !dealingIDs.contains(cover.cardID),
                    let card = coveredCard(cover) {
@@ -455,6 +461,7 @@ private struct TableCanvas: View {
                 }
                 if let cover = model.stockDealCover,
                    !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+                   !revealedIDs.contains(cover.cardID),
                    !lingering.contains(where: { $0.cardID == cover.cardID }),
                    !dealingIDs.contains(cover.cardID),
                    let card = coveredCard(cover) {
@@ -506,6 +513,46 @@ private struct TableCanvas: View {
         .animation(nil, value: metrics.scale)
     }
 
+    static func buildMetalScene(model: AppModel, area: CGSize) -> MetalTableScene {
+        let canvas = TableCanvas(
+            model: model,
+            area: area,
+            metalBridge: MetalTableBridge(),
+            topSafeAreaInset: 0
+        )
+        let piles = model.game.state.piles
+        let usable = canvas.resolvedArea
+        let geometry = model.layout(in: usable)
+        let metrics = geometry.metrics
+        let held = model.heldCardIDs
+        let absent = model.absentCardIDs
+        let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: absent)
+        let dealingIDs = model.stockDealIDs
+        let lingering = model.lingeringFrames().filter { frame in
+            !geometry.cards.contains { $0.cardID == frame.cardID }
+                && !model.gatheringCardIDs.contains(frame.cardID)
+                && !dealingIDs.contains(frame.cardID)
+        }
+        let lingeringIDs = Set(lingering.map(\.cardID))
+        let revealed = home.filter { frame in
+            !geometry.cards.contains { $0.cardID == frame.cardID }
+                && !lingeringIDs.contains(frame.cardID)
+        }
+        return canvas.buildMetalScene(
+            geometry: geometry,
+            piles: piles,
+            held: held,
+            absent: absent,
+            home: home,
+            revealed: revealed,
+            lingering: lingering,
+            gathering: model.suitGather,
+            dealing: model.stockDeal,
+            dealingIDs: dealingIDs,
+            metrics: metrics
+        )
+    }
+
     private func buildMetalScene(
         geometry: TableGeometry,
         piles: [Pile],
@@ -550,13 +597,24 @@ private struct TableCanvas: View {
                 scale: Float(metrics.scale)
             ))
         }
+        let absentFromResting = absent.union(dealingIDs).union(model.gatheringCardIDs)
+        let drawnCountsByPile = Dictionary(grouping: geometry.cards, by: \.pile).mapValues(\.count)
+        var stackRestingCounts: [Int: Int] = [:]
+        for slot in geometry.slots where piles.indices.contains(slot.pile) {
+            let isSingleRectStack = (drawnCountsByPile[slot.pile] ?? 0) <= 1
+            if isSingleRectStack {
+                stackRestingCounts[slot.pile] = DragReveal.restingCards(piles[slot.pile], held: absentFromResting).count
+            }
+        }
+
         var pileBadges: [TableDecorator] = []
         for slot in geometry.slots {
             guard let badge = model.badge(for: slot) else { continue }
+            let stackBottom = CGFloat(PileStackVolume.bottomThickness(for: stackRestingCounts[slot.pile] ?? 0)) * metrics.scale
             pileBadges.append(TableDecorator(
                 style: .pileBadge,
                 text: badge,
-                center: SIMD2(Float(slot.rect.midX), Float(slot.rect.maxY + 8 * metrics.scale)),
+                center: SIMD2(Float(slot.rect.midX), Float(slot.rect.maxY + 8 * metrics.scale + stackBottom)),
                 scale: Float(metrics.scale)
             ))
         }
@@ -590,7 +648,7 @@ private struct TableCanvas: View {
                 if model.isHinted(pile: frame.pile, index: frame.index) { return TableHighlight.hintColor }
                 return nil
             }()
-            return CardInstance(
+            var instance = CardInstance(
                 center: SIMD2(Float(frame.rect.midX + offset.width), Float(frame.rect.midY + offset.height)),
                 size: cardSize,
                 elevation: lifted ? 1 : 0,
@@ -605,8 +663,56 @@ private struct TableCanvas: View {
                 opacity: 1,
                 borderAlpha: borderAlpha,
                 cardScale: cardScale,
-                flags: 0
+                flags: lifted ? CardInstance.flagHeld : 0
             )
+            instance.cardID = Int32(card.id)
+            instance.faceSlice = CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank)
+            if lifted, let drag = model.drag {
+                instance.stackIndex = Int32(max(0, frame.index - drag.anchorIndex))
+            }
+            return instance
+        }
+
+        // Physical deck thickness: crisp under-deck paper-edge slices beneath multi-card stacks
+        // (Stock, Waste, Foundations, Reserve). Always stationary, strictly behind pile cards and badges.
+        for slot in geometry.slots {
+            let restingCount = stackRestingCounts[slot.pile] ?? 0
+            let layers = PileStackVolume.layerCount(for: restingCount)
+            guard layers > 0 else { continue }
+            let baseCenter = SIMD2<Float>(Float(slot.rect.midX), Float(slot.rect.minY + metrics.height / 2))
+            for layer in (1...layers).reversed() {
+                let t: Float = layers > 1 ? Float(layer - 1) / Float(layers - 1) : 0
+                let paperColor = SIMD4<Float>(
+                    0.95 - 0.12 * t,
+                    0.94 - 0.13 * t,
+                    0.90 - 0.14 * t,
+                    1.0
+                )
+                let offset = SIMD2<Float>(
+                    Float(layer) * PileStackVolume.stepX * cardScale,
+                    Float(layer) * PileStackVolume.stepY * cardScale
+                )
+                let slice = CardInstance(
+                    center: baseCenter + offset,
+                    size: cardSize,
+                    elevation: layer == layers ? 0.05 : 0,
+                    rotationZ: 0,
+                    scaleX: 1,
+                    scaleY: 1,
+                    cornerRadius: cornerRadius,
+                    sliceIndex: CardSliceLayout.backSlice,
+                    overlaySlice: CardInstance.noOverlay,
+                    ringWidth: 0,
+                    highlightColor: paperColor,
+                    opacity: 1,
+                    borderAlpha: 0.44,
+                    cardScale: cardScale,
+                    flags: CardInstance.flagStackEdge,
+                    cardID: CardInstance.noCardID
+                )
+                entries.append((slot.z + 0.1 - Double(layer) * 0.01, order, slice))
+                order += 1
+            }
         }
 
         for frame in lingering {
@@ -615,8 +721,10 @@ private struct TableCanvas: View {
                 order += 1
             }
         }
+        let revealedIDs = Set(revealed.map(\.cardID))
         if let cover = model.stockDealCover,
            !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+           !revealedIDs.contains(cover.cardID),
            !lingering.contains(where: { $0.cardID == cover.cardID }),
            !dealingIDs.contains(cover.cardID),
            let card = coveredCard(cover) {
@@ -640,12 +748,12 @@ private struct TableCanvas: View {
         }
         for item in dealing {
             let visual = item.visualCard
-            let inst = CardInstance(
+            var inst = CardInstance(
                 center: SIMD2(Float(item.rect.midX), Float(item.rect.midY)),
                 size: cardSize,
                 elevation: 0.35,
                 rotationZ: 0,
-                scaleX: Float(max(item.flipScale, 0.02)),
+                scaleX: 1,
                 scaleY: 1,
                 cornerRadius: cornerRadius,
                 sliceIndex: visual.faceUp ? CardSliceLayout.faceSlice(suit: visual.suit, rank: visual.rank) : CardSliceLayout.backSlice,
@@ -657,12 +765,14 @@ private struct TableCanvas: View {
                 cardScale: cardScale,
                 flags: 0
             )
-            entries.append((CardStacking.flight + item.z, order, inst))
+            inst.cardID = Int32(item.cardID)
+            inst.faceSlice = CardSliceLayout.faceSlice(suit: item.card.suit, rank: item.card.rank)
+            entries.append((CardStacking.flight + 100 + item.z, order, inst))
             order += 1
         }
         for frame in revealed {
             if let card = model.card(at: frame) {
-                entries.append((model.stackOrder(for: frame), order, makeCardInstance(card, frame: frame, homeFrames: home, role: .resting)))
+                entries.append((frame.z, order, makeCardInstance(card, frame: frame, homeFrames: home, role: .linger)))
                 order += 1
             }
         }
@@ -686,7 +796,50 @@ private struct TableCanvas: View {
             }
             return instance
         }
-        return MetalTableScene(slots: slots, slotGlyphs: slotGlyphs, cards: instances, pileBadges: pileBadges)
+        var scene = MetalTableScene(slots: slots, slotGlyphs: slotGlyphs, cards: instances, pileBadges: pileBadges)
+        scene.won = model.game.state.won
+        scene.spawnTransitions = model.spawnTransitions
+        scene.dealSerial = model.dealSerial
+        scene.canvasSize = SIMD2(Float(max(geometry.size.width, model.tableArea.width)), Float(max(geometry.size.height, model.tableArea.height)))
+        if scene.won {
+            scene.victoryCards = victoryLaunchers(cardSize: cardSize, cornerRadius: cornerRadius, borderAlpha: borderAlpha, cardScale: cardScale)
+        }
+        return scene
+    }
+
+    /// Foundation cards in launch order for the victory cascade: top cards first, peeling down,
+    /// cycling across the foundations, like the classic bouncing-card celebration.
+    private func victoryLaunchers(cardSize: SIMD2<Float>, cornerRadius: Float, borderAlpha: Float, cardScale: Float) -> [CardInstance] {
+        let piles = model.game.state.piles
+        let geometry = model.layout(in: resolvedArea)
+        var foundations: [(cards: [Card], center: SIMD2<Float>)] = []
+        for (index, pile) in piles.enumerated() where pile.kind == .foundation && !pile.cards.isEmpty {
+            let slot = geometry.slots.first { $0.pile == index }
+            let top = geometry.cards.last { $0.pile == index }
+            guard let rect = top?.rect ?? slot?.rect else { continue }
+            foundations.append((pile.cards, SIMD2(Float(rect.midX), Float(rect.midY))))
+        }
+        guard !foundations.isEmpty else { return [] }
+        var result: [CardInstance] = []
+        let deepest = foundations.map { $0.cards.count }.max() ?? 0
+        for depth in 0..<deepest {
+            for f in foundations {
+                let i = f.cards.count - 1 - depth
+                guard i >= 0 else { continue }
+                let card = f.cards[i]
+                var inst = CardInstance(
+                    center: f.center,
+                    size: cardSize,
+                    cornerRadius: cornerRadius,
+                    sliceIndex: CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank),
+                    borderAlpha: borderAlpha,
+                    cardScale: cardScale
+                )
+                inst.faceSlice = inst.sliceIndex
+                result.append(inst)
+            }
+        }
+        return result
     }
 
     /// Invisible accessibility copy of the empty-slot glyph. The glyph itself is drawn inside
@@ -780,7 +933,6 @@ private struct TableCanvas: View {
         // The hand lifts while it follows the pointer. A card settling into a slot only eases
         // its position; a scale and shadow popping on at the drop reads as a hitch.
         let lifted = role == .hand
-        let solid = role == .gather || model.profile.cardMotion == .overlap
         let chrome = CardChrome(
             card: card,
             theme: model.theme,
@@ -811,7 +963,7 @@ private struct TableCanvas: View {
         .animation(nil, value: metrics.scale)
         .offset(role == .keeper || role == .linger ? .zero : model.presentationOffset(for: frame))
         .zIndex(role == .keeper || role == .linger ? frame.z : (role == .gather ? CardStacking.flight + frame.z : model.stackOrder(for: frame)))
-        let presence = CardPresence(overlap: solid, linger: role == .linger, hidden: hidden)
+        let presence = CardPresence(linger: role == .linger, hidden: hidden)
         chrome
             .allowsHitTesting(false)
             .modifier(presence)
@@ -822,7 +974,6 @@ private struct TableCanvas: View {
     private func stockDealCard(_ item: StockDealCard, metrics: CardMetrics) -> some View {
         let visual = item.visualCard
         let faceImage = visual.faceUp ? model.faceImage(for: visual) : nil
-        let solid = model.profile.cardMotion == .overlap
         let chrome = CardChrome(
             card: visual,
             theme: model.theme,
@@ -846,7 +997,7 @@ private struct TableCanvas: View {
         .zIndex(CardStacking.flight + item.z)
         chrome
             .allowsHitTesting(false)
-            .modifier(CardPresence(overlap: solid, linger: false, hidden: false))
+            .modifier(CardPresence(linger: false, hidden: false))
     }
 
     /// A later card in the same column hides everything below the fan offset.
@@ -1202,31 +1353,6 @@ struct HintModePicker: View {
     }
 }
 
-struct MotionPicker: View {
-    @Bindable var model: AppModel
-    var inSidebar: Bool = false
-
-    private var selection: Binding<CardMotionStyle> {
-        Binding(
-            get: { model.profile.cardMotion },
-            set: { style in
-                MainActor.assumeIsolated {
-                    model.setCardMotion(style)
-                }
-            }
-        )
-    }
-
-    var body: some View {
-        Picker(model.text("settings.motion"), selection: selection) {
-            ForEach(CardMotionStyle.allCases, id: \.self) { style in
-                Text(model.motionTitle(style)).tag(style)
-            }
-        }
-        .modifier(SidebarMenuChrome(inSidebar: inSidebar, marker: "sidebar.motion"))
-    }
-}
-
 /// The name of a setting on the left, and the system I/O switch on the right.
 struct SettingsSwitchRow: View {
     var title: String
@@ -1349,10 +1475,9 @@ struct SettingsLabel: View {
     }
 }
 
-/// Fade is the opacity the table already uses. A covered pile stays solid, including in fade,
-/// and a card that is returning home does not crossfade into place.
+/// Solid overlap: a covered pile stays solid, and a card that is returning home does not
+/// crossfade into place.
 private struct CardPresence: ViewModifier {
-    var overlap: Bool
     var linger: Bool
     var hidden: Bool
 
@@ -1362,13 +1487,10 @@ private struct CardPresence: ViewModifier {
             content
                 .transition(.identity)
                 .transaction { $0.disablesAnimations = true }
-        } else if overlap {
+        } else {
             content
                 .transition(.identity)
                 .animation(nil, value: hidden)
-        } else {
-            content
-                .transition(.opacity)
         }
     }
 }

@@ -86,7 +86,7 @@ import PySolEngine
 
 }
 
-@Test func coveredPileKeepsTheCardUntilTheHoldEndsInFadeAndOverlap() {
+@Test func coveredPileKeepsTheCardUntilTheHoldEndsWithOverlap() {
     let now = Date(timeIntervalSinceReferenceDate: 10_000)
     let covered = CardFrame(cardID: 1, pile: 0, index: 0, count: 1, rect: CGRect(x: 0, y: 0, width: 80, height: 110), z: 2.5)
     let arriving = CardFrame(cardID: 2, pile: 0, index: 1, count: 1, rect: CGRect(x: 1, y: 1, width: 80, height: 110), z: 2.5)
@@ -98,7 +98,6 @@ import PySolEngine
         lingering: [],
         previous: [covered, stayed],
         current: [arriving, stayed],
-        style: .overlap,
         now: now,
         hold: hold
     )
@@ -109,7 +108,6 @@ import PySolEngine
         lingering: [],
         previous: [covered, stayed],
         current: [arriving, stayed],
-        style: .fade,
         now: now,
         hold: hold
     )
@@ -122,7 +120,6 @@ import PySolEngine
         lingering: [],
         previous: [stayed],
         current: [CardFrame(cardID: 4, pile: 2, index: 0, count: 1, rect: CGRect(x: 210, y: 4, width: 90, height: 120), z: 1)],
-        style: .overlap,
         now: now,
         hold: hold
     )
@@ -132,7 +129,6 @@ import PySolEngine
         lingering: [],
         previous: [covered],
         current: [elsewhere],
-        style: .overlap,
         now: now,
         hold: hold
     )
@@ -142,7 +138,6 @@ import PySolEngine
         lingering: overlap,
         previous: [arriving],
         current: [covered, arriving],
-        style: .overlap,
         now: now.addingTimeInterval(0.1),
         hold: hold
     )
@@ -153,7 +148,6 @@ import PySolEngine
         lingering: [expired],
         previous: [arriving, stayed],
         current: [arriving, stayed],
-        style: .overlap,
         now: now,
         hold: hold
     )
@@ -202,25 +196,21 @@ import PySolEngine
     let saved = try GameStore(directory: directory).loadProfile()
     #expect(saved.automaticHints == false)
     #expect(saved.cardMotion == .overlap)
-    model.setCardMotion(.fade)
     let written = try GameStore(directory: directory).loadProfile()
     #expect(written.automaticHints == false)
-    #expect(written.cardMotion == .fade)
+    #expect(written.cardMotion == .overlap)
     let reloaded = AppModel(storeDirectory: directory)
     #expect(reloaded.profile.automaticHints == false)
-    #expect(reloaded.profile.cardMotion == .fade)
+    #expect(reloaded.profile.cardMotion == .overlap)
     reloaded.setLanguage(.en)
-    #expect(reloaded.text("settings.motionOverlap") == "Dry overlap")
     #expect(reloaded.text("settings.automaticHintsOff") == "Automatic hints off")
     reloaded.setLanguage(.ptBR)
     #expect(reloaded.text("settings.automaticHintsOff") == "Dicas automáticas desligadas")
-    #expect(reloaded.text("settings.motionFade") == "Esmaecer")
-    #expect(reloaded.text("settings.motionOverlap") == "Sobreposição seca")
     #expect(reloaded.text("menu.showGame") == "Mostrar o jogo")
 }
 
 @MainActor
-@Test func dryOverlapLingersTheCoveredWasteCardAndANewDealClearsIt() throws {
+@Test func overlapLingersTheCoveredWasteCardAndANewDealClearsIt() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("pysol-motion-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -238,7 +228,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: overlapDirectory) }
     let model = AppModel(storeDirectory: overlapDirectory)
     model.raiseDuration = 0.70
-    model.setCardMotion(.overlap)
     // Klondike already has an opening waste card. The first draw covers it.
     model.dealStock()
     let waste = try #require(model.game.state.piles.first { $0.kind == .waste })

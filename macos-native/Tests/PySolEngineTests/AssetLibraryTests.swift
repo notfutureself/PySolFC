@@ -20,7 +20,7 @@ import Testing
     chosen.soundEnabled = false
     chosen.soundSet = .classic
     chosen.automaticHints = false
-    chosen.cardMotion = .fade
+    chosen.cardMotion = .overlap
     let data = try JSONEncoder().encode(chosen)
     let again = try JSONDecoder().decode(PlayerProfile.self, from: data)
     #expect(again == chosen)
@@ -30,7 +30,7 @@ import Testing
     #expect(text.contains("\"soundEnabled\":false"))
     #expect(text.contains("\"soundSet\":\"classic\""))
     #expect(text.contains("\"automaticHints\":false"))
-    #expect(text.contains("\"cardMotion\":\"fade\""))
+    #expect(text.contains("\"cardMotion\":\"overlap\""))
 }
 
 @Test func frenchCardsetFacesUsePySolFileNames() throws {

@@ -527,7 +527,6 @@ private struct SettingsPage: View {
                 SidebarGroupBreak()
                 SidebarGroupHeading(title: model.text("settings.play"))
                 HintModePicker(model: model, inSidebar: true)
-                MotionPicker(model: model, inSidebar: true)
             }
             .padding(.horizontal, 10)
             .padding(.top, 4)

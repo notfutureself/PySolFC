@@ -270,7 +270,6 @@ struct GameCommands: Commands {
             SoundSetPicker(model: model)
             Divider()
             HintModePicker(model: model)
-            MotionPicker(model: model)
         }
         CommandGroup(after: .windowArrangement) {
             Button(model.text("menu.showGame")) { GameWindows.reopen() }

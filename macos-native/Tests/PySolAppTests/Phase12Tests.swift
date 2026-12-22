@@ -6,24 +6,23 @@ import PySolEngine
 @testable import PySolApp
 
 @MainActor
-@Test func fadeKeepsTheCoveredFoundationCardWhileTheKingIsStillFlying() throws {
+@Test func overlapKeepsTheCoveredFoundationCardWhileTheKingIsStillFlying() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PySolNative-fade-cover-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let model = AppModel(storeDirectory: directory)
-    model.setCardMotion(.fade)
     model.installGame(try plantedKlondikeKingsOverQueens())
     model.updateTableArea(CGSize(width: 1100, height: 800))
-    #expect(model.profile.cardMotion == .fade)
+    #expect(model.profile.cardMotion == .overlap)
 
     let before = model.layout(in: model.tableArea)
     let queen = try #require(before.cards.first { $0.cardID == 12 })
     let king = try #require(before.cards.first { $0.cardID == 100 })
     model.doubleClick(.card(king))
 
-    #expect(model.profile.cardMotion == .fade)
+    #expect(model.profile.cardMotion == .overlap)
     #expect(model.game.state.piles[queen.pile].cards.last?.id == 100)
     #expect(model.lingeringFrames().map(\.cardID) == [12])
     #expect(model.layout(in: model.tableArea).cards.contains { $0.cardID == 12 } == false)
@@ -33,11 +32,11 @@ import PySolEngine
 
     model.sweepLingering(at: Date().addingTimeInterval(2))
     #expect(model.lingeringFrames().isEmpty)
-    #expect(model.profile.cardMotion == .fade)
+    #expect(model.profile.cardMotion == .overlap)
 }
 
 @MainActor
-@Test func fadeAutoCompleteLeavesTheFoundationQueenVisibleUntilTheKingLands() async throws {
+@Test func overlapAutoCompleteLeavesTheFoundationQueenVisibleUntilTheKingLands() async throws {
     await AppKitTurnstile.enter()
     defer { AppKitTurnstile.leave() }
 
@@ -47,7 +46,6 @@ import PySolEngine
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let model = AppModel(storeDirectory: directory)
-    model.setCardMotion(.fade)
     model.installGame(try plantedKlondikeKingsOverQueens())
     model.columnVisibility = .detailOnly
     let window = hostPhase12(model)
@@ -92,7 +90,7 @@ import PySolEngine
         try await Task.sleep(for: .milliseconds(16))
     }
     #expect(sawFlight)
-    #expect(model.profile.cardMotion == .fade)
+    #expect(model.profile.cardMotion == .overlap)
 }
 
 @Test func packagedAppResolvesTheOriginalWinSoundAwayFromTheRepository() throws {
