@@ -121,12 +121,12 @@ private func modelWithHints(_ tag: String, minimum: Int) throws -> (AppModel, UR
 }
 
 @Suite struct CardSpacingTests {
-    @Test func freshProfileUsesNormalSpacingAndSavedChoicesRoundTrip() throws {
-        #expect(PlayerProfile().cardSpacing == .normal)
+    @Test func freshProfileUsesRelaxedSpacingAndSavedChoicesRoundTrip() throws {
+        #expect(PlayerProfile().cardSpacing == .relaxed)
         let old = try JSONDecoder().decode(PlayerProfile.self, from: Data(#"{"cardsetID":"classic"}"#.utf8))
-        #expect(old.cardSpacing == .normal)
+        #expect(old.cardSpacing == .relaxed)
         let unknown = try JSONDecoder().decode(PlayerProfile.self, from: Data(#"{"cardSpacing":"huge"}"#.utf8))
-        #expect(unknown.cardSpacing == .normal)
+        #expect(unknown.cardSpacing == .relaxed)
         for spacing in CardSpacing.allCases {
             var profile = PlayerProfile()
             profile.cardSpacing = spacing
@@ -138,8 +138,9 @@ private func modelWithHints(_ tag: String, minimum: Int) throws -> (AppModel, UR
     @Test @MainActor func spacingChoiceIsRememberedAndClearsTheLayoutCache() throws {
         let (model, dir) = try temporaryModel("spacing-store")
         defer { try? FileManager.default.removeItem(at: dir) }
-        #expect(model.profile.cardSpacing == .normal)
+        #expect(model.profile.cardSpacing == .relaxed)
         model.selectGame("spider-4")
+        model.setCardSpacing(.normal)
         let area = CGSize(width: 1200, height: 800)
         let normal = model.layout(in: area)
         model.setCardSpacing(.compact)

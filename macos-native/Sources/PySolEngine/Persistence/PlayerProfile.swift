@@ -72,7 +72,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet: CardSoundSet = .casino,
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
-        cardSpacing: CardSpacing = .normal,
+        cardSpacing: CardSpacing = .relaxed,
         cardMotion: CardMotionStyle = .overlap
     ) {
         self.stats = stats
@@ -118,8 +118,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
-        // Unknown or missing values from older or newer profiles fall back to the original spacing.
-        cardSpacing = (try? container.decodeIfPresent(CardSpacing.self, forKey: .cardSpacing)) ?? .normal
+        // Missing or unknown values fall back to the default spacing, Relaxed (Amplo).
+        // A profile that saved a spacing keeps that choice.
+        cardSpacing = (try? container.decodeIfPresent(CardSpacing.self, forKey: .cardSpacing)) ?? .relaxed
         // Older builds saved "fade" (or used the key cardMotionStyle). Both read without error,
         // and the table always uses solid overlap now.
         if (try? container.decodeIfPresent(String.self, forKey: .cardMotion)) == nil {

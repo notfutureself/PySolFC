@@ -16,6 +16,12 @@ struct PySolNativeApp: App {
         }
         .defaultSize(width: 1200, height: 800)
         .commands { GameCommands(model: AppRuntime.model) }
+
+        Window(HelpContent.text("help.window", AppRuntime.model.catalogLanguage), id: HelpWindow.sceneID) {
+            HelpView(model: AppRuntime.model)
+        }
+        .defaultSize(width: 780, height: 580)
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -275,6 +281,9 @@ struct GameCommands: Commands {
         CommandGroup(after: .windowArrangement) {
             Button(model.text("menu.showGame")) { GameWindows.reopen() }
                 .modifier(MenuKey(action: .showGame))
+        }
+        CommandGroup(replacing: .help) {
+            HelpMenuButton(model: model)
         }
     }
 }
