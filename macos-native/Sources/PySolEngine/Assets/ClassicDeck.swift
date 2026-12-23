@@ -33,6 +33,8 @@ public enum ClassicDeck {
            let bundled = accept(bundleResources.appendingPathComponent(directoryName, isDirectory: true), fileManager: fileManager) {
             return bundled
         }
+        // Release builds use the bundled deck only; the upward and source-tree searches are for development.
+        guard AssetLibrary.allowsDevelopmentSearch else { return nil }
         let starts = searchStarts ?? inferredStarts(fileManager: fileManager)
         for start in starts {
             for root in AssetLibrary.searchRoots(start: start) {
@@ -57,6 +59,9 @@ public enum ClassicDeck {
 
     /// Walks parents of this file until `Resources/ClassicDeck` appears.
     private static func sourceTreeDirectory(fileManager: FileManager) -> URL? {
+        // Development-only fallback. Release builds leave #filePath out so the build
+        // machine path never ends up in the binary.
+        #if DEBUG
         var current = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<8 {
             if let found = directory(near: current, fileManager: fileManager) {
@@ -67,6 +72,9 @@ public enum ClassicDeck {
             current = parent
         }
         return nil
+        #else
+        return nil
+        #endif
     }
 
     private static func directory(near root: URL, fileManager: FileManager) -> URL? {

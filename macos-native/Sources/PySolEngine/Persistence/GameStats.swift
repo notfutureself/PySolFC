@@ -19,10 +19,28 @@ public struct GameStats: Codable, Equatable, Sendable {
     ) {
         self.played = played
         self.won = won
-        self.bestTimeSeconds = bestTimeSeconds
+        self.bestTimeSeconds = bestTimeSeconds.flatMap { SavedSession.isValidDuration($0) ? $0 : nil }
         self.fewestMoves = fewestMoves
         self.currentStreak = currentStreak
         self.bestStreak = bestStreak
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let played = try container.decode(Int.self, forKey: .played)
+        let won = try container.decode(Int.self, forKey: .won)
+        let rawBestTime = try container.decodeIfPresent(Double.self, forKey: .bestTimeSeconds)
+        let fewestMoves = try container.decodeIfPresent(Int.self, forKey: .fewestMoves)
+        let currentStreak = try container.decode(Int.self, forKey: .currentStreak)
+        let bestStreak = try container.decode(Int.self, forKey: .bestStreak)
+        self.init(
+            played: played,
+            won: won,
+            bestTimeSeconds: rawBestTime,
+            fewestMoves: fewestMoves,
+            currentStreak: currentStreak,
+            bestStreak: bestStreak
+        )
     }
 
     public var winRate: Double {
@@ -31,14 +49,16 @@ public struct GameStats: Codable, Equatable, Sendable {
     }
 
     public mutating func recordWin(moves: Int, seconds: Double) {
-        played += 1
-        won += 1
-        currentStreak += 1
+        played = DealNumberLimits.incremented(played)
+        won = DealNumberLimits.incremented(won)
+        currentStreak = DealNumberLimits.incremented(currentStreak)
         bestStreak = max(bestStreak, currentStreak)
-        if let bestTimeSeconds {
-            self.bestTimeSeconds = min(bestTimeSeconds, seconds)
-        } else {
-            bestTimeSeconds = seconds
+        if SavedSession.isValidDuration(seconds) {
+            if let bestTimeSeconds {
+                self.bestTimeSeconds = min(bestTimeSeconds, seconds)
+            } else {
+                bestTimeSeconds = seconds
+            }
         }
         if let fewestMoves {
             self.fewestMoves = min(fewestMoves, moves)
@@ -48,7 +68,7 @@ public struct GameStats: Codable, Equatable, Sendable {
     }
 
     public mutating func recordLoss() {
-        played += 1
+        played = DealNumberLimits.incremented(played)
         currentStreak = 0
     }
 }

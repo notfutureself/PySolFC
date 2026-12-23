@@ -14,7 +14,7 @@ public struct SolverHandle: Sendable {
 final class SolverOccupancy: @unchecked Sendable {
     private let lock = NSLock()
     private var current = 0
-    private(set) var peak = 0
+    private var peak = 0
 
     func enter() {
         lock.lock()
@@ -27,6 +27,12 @@ final class SolverOccupancy: @unchecked Sendable {
         lock.lock()
         current -= 1
         lock.unlock()
+    }
+
+    func readPeak() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return peak
     }
 }
 
@@ -67,6 +73,6 @@ public actor SolverCoordinator {
     }
 
     func peakConcurrency() -> Int {
-        occupancy.peak
+        occupancy.readPeak()
     }
 }

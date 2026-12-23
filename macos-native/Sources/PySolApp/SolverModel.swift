@@ -160,6 +160,8 @@ extension AppModel {
     }
 
     func beginSolver(budget: SolverBudget, manual: Bool) {
+        solverTask?.cancel()
+        solverTask = nil
         solverControl?.cancel()
         let control = SolverControl()
         solverControl = control
@@ -184,6 +186,7 @@ extension AppModel {
                 }
             )
             let result = await handle.value()
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 self?.finishSolver(result, run: run)
             }
@@ -193,6 +196,8 @@ extension AppModel {
     func cancelSolverSearch() {
         solverDebounceTask?.cancel()
         solverDebounceTask = nil
+        solverTask?.cancel()
+        solverTask = nil
         solverControl?.cancel()
         solverControl = nil
         solverRunID += 1
@@ -202,6 +207,12 @@ extension AppModel {
         if solverNodes != 0 { solverNodes = 0 }
     }
 
+    /// Stops background automatic search when the game window closes (Cmd+W).
+    func stopAutomaticSolverOnWindowClose() {
+        guard !solverManual else { return }
+        cancelSolverSearch()
+    }
+
     func noteSolverNodes(_ nodes: Int, run: UInt64) {
         guard run == solverRunID, solverRunning else { return }
         solverNodes = nodes
@@ -209,6 +220,8 @@ extension AppModel {
 
     func finishSolver(_ result: SolverResult, run: UInt64) {
         guard run == solverRunID else { return }
+        solverTask = nil
+        solverControl = nil
         solverRunning = false
         solverNodes = result.nodes
         guard result.stop != .cancelled else {

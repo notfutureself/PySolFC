@@ -136,7 +136,8 @@ enum GameWindows {
 
     static func reopen() {
         // A window cannot become key until the app is active. Activate first.
-        NSApp.activate(ignoringOtherApps: true)
+        // The ignoringOtherApps variant of activate is deprecated in macOS 27; plain activate() replaces it.
+        NSApp.activate()
         if let window = NSApp.windows.first(where: { isGame($0) && $0.contentView != nil }) {
             window.makeKeyAndOrderFront(nil)
             return
@@ -192,6 +193,31 @@ enum GameWindows {
 /// NSTitlebarBackgroundView inside NSSplitView that paints an opaque white rectangle behind the
 /// sidebar's Liquid Glass in fullscreen whenever the toolbar auto-hides. Hide those split-view
 /// titlebar background views while in fullscreen and restore them on exit; windowed mode is untouched.
+///
+/// Why this stays (pre-release audit, 22/12/2026): no public AppKit or SwiftUI API addresses the
+/// split view's own titlebar background. `titlebarAppearsTransparent` and `titlebarSeparatorStyle`
+/// act on the window title bar, `toolbarBackgroundVisibility` / `toolbarBackground(_:for:)` and
+/// `toolbarRole` act on the toolbar, and `scrollEdgeEffectStyle` acts on scroll views; none of them
+/// hides a background view that NavigationSplitView puts inside its NSSplitView. Removing this
+/// without a real fullscreen check on the Mac could bring the white rectangle back, so it is kept,
+/// guarded to fullscreen (it returns early outside fullscreen) and run only on fullscreen,
+/// resize, split-view and sidebar transitions, never once per frame.
+/// Removes closure-based NotificationCenter tokens automatically when its owner deallocates.
+final class NotificationObserverBag: @unchecked Sendable {
+    private let tokens: [NSObjectProtocol]
+
+    init(_ tokens: [NSObjectProtocol]) {
+        self.tokens = tokens
+    }
+
+    deinit {
+        let center = NotificationCenter.default
+        for token in tokens {
+            center.removeObserver(token)
+        }
+    }
+}
+
 @MainActor
 enum FullscreenSidebarTitlebar {
     private static var observersKey: UInt8 = 0
@@ -218,7 +244,7 @@ enum FullscreenSidebarTitlebar {
                 }
             }
         }
-        objc_setAssociatedObject(window, &observersKey, tokens, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        objc_setAssociatedObject(window, &observersKey, NotificationObserverBag(tokens), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         let inFullScreen = window.styleMask.contains(.fullScreen)
         setActive(inFullScreen, on: window)
         if inFullScreen {

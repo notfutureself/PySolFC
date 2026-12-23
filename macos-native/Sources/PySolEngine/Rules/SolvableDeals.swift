@@ -42,7 +42,8 @@ public struct SolvableDealList: Codable, Equatable, Sendable {
     }
 
     public mutating func advance(past dealNumber: Int) {
-        nextDeal = max(nextDeal, dealNumber + 1)
+        let following = dealNumber == .max ? Int.max : dealNumber + 1
+        nextDeal = max(nextDeal, following)
     }
 
     public static func merged(_ lists: [SolvableDealList], gameID: String) -> SolvableDealList {
@@ -101,6 +102,8 @@ public enum SolvableDealStore {
                 return bundled
             }
         }
+        // Release builds use the bundled lists only; the upward and source-tree searches are for development.
+        guard AssetLibrary.allowsDevelopmentSearch else { return nil }
         let starts = searchStarts ?? inferredStarts(fileManager: fileManager)
         for start in starts {
             for root in AssetLibrary.searchRoots(start: start) {
@@ -210,6 +213,9 @@ public enum SolvableDealStore {
     }
 
     private static func sourceTreeDirectory(fileManager: FileManager) -> URL? {
+        // Development-only fallback. Release builds leave #filePath out so the build
+        // machine path never ends up in the binary.
+        #if DEBUG
         var current = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<8 {
             if let found = directory(near: current, fileManager: fileManager) {
@@ -220,6 +226,9 @@ public enum SolvableDealStore {
             current = parent
         }
         return nil
+        #else
+        return nil
+        #endif
     }
 
     private static func directory(near root: URL, fileManager: FileManager) -> URL? {

@@ -1,4 +1,5 @@
 import Foundation
+import PySolEngine
 
 /// Kenney Casino Audio card samples, converted to WAV for AVFoundation.
 /// Win, lose, and warning clips stay on the original PySolFC bank.
@@ -25,6 +26,8 @@ enum CasinoSounds {
            let bundled = accept(bundleResources.appendingPathComponent(directoryName, isDirectory: true), fileManager: fileManager) {
             return bundled
         }
+        // Release builds use the bundled sounds only; the upward and source-tree searches are for development.
+        guard AssetLibrary.allowsDevelopmentSearch else { return nil }
         var starts = [URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)]
         if let executable = Bundle.main.executableURL {
             starts.append(executable.deletingLastPathComponent())
@@ -58,6 +61,9 @@ enum CasinoSounds {
     }
 
     private static func sourceTreeDirectory(fileManager: FileManager) -> URL? {
+        // Development-only fallback. Release builds leave #filePath out so the build
+        // machine path never ends up in the binary.
+        #if DEBUG
         var current = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<8 {
             if let found = directory(near: current, fileManager: fileManager) {
@@ -68,6 +74,9 @@ enum CasinoSounds {
             current = parent
         }
         return nil
+        #else
+        return nil
+        #endif
     }
 
     private static func directory(near root: URL, fileManager: FileManager) -> URL? {

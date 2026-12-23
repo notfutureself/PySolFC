@@ -117,10 +117,10 @@ extension SolitaireGame {
         let before = state.checkpoint
         var committed = move
         committed.id = nextMoveID
-        nextMoveID += 1
+        nextMoveID = DealNumberLimits.incremented(nextMoveID)
         committed.checkpointBefore = before
         performProposed(committed)
-        state.moveCount += 1
+        state.moveCount = DealNumberLimits.incremented(state.moveCount)
         state.won = isWonState()
         committed.checkpointAfter = state.checkpoint
         history.push(committed)

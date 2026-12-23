@@ -59,8 +59,12 @@ enum FeltTheme: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum ClockFormat {
+    private static let maxDisplaySeconds: Double = 1e9
+
     static func string(seconds: Double) -> String {
-        let total = max(0, Int(seconds.rounded(.down)))
+        guard seconds.isFinite else { return "0:00" }
+        let clamped = min(max(0, seconds), maxDisplaySeconds)
+        let total = Int(clamped.rounded(.down))
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

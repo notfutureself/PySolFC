@@ -82,7 +82,7 @@ struct TableDecorator: Equatable, Sendable, Hashable {
     var pileIndex: Int = -1
 }
 
-/// Mirror of CardInstance in Shaders/CardTableShaders.metal. Size 80, 16-byte aligned.
+/// Mirror of CardInstance in Shaders/CardTableShaders.metal. Stride 112, 16-byte aligned.
 struct CardInstance: Equatable, Sendable {
     static let noOverlay: UInt32 = 0xFFFF_FFFF
     static let flagDimmed: UInt32 = 1 << 0
@@ -304,10 +304,11 @@ struct MetalFrameScheduler: Equatable, Sendable {
 
     /// Keep drawing every refresh (animations). false returns to on-demand drawing.
     mutating func setContinuous(_ on: Bool) {
+        let wasContinuous = continuous
         continuous = on
         if on {
             isPaused = false
-        } else {
+        } else if wasContinuous {
             requestFrame()
         }
     }

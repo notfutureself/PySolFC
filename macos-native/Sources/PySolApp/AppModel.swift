@@ -219,7 +219,13 @@ final class AppModel {
     var dealField = "1"
     var elapsed: Double = 0
     var resultRecorded = false
+    /// How many times the player pressed Undo in this deal. Auto-complete's internal rewind does not count.
+    var undoCount = 0
+    /// The Move History popover in the current-game sidebar page.
+    var showMoveHistory = false
     var selection: CardSelection?
+    /// Last message posted to VoiceOver with AccessibilityNotification.Announcement (tests read it).
+    @ObservationIgnored var lastAccessibilityAnnouncement: String?
     var hintMove: Move?
     /// Distinct ranked hint moves for the board the player is cycling through with Hint / H.
     @ObservationIgnored private var hintCycle: [Move] = []
@@ -269,9 +275,16 @@ final class AppModel {
     /// stored route; only the route is dropped, and a new one is searched for.
     var solverAsHint = false
     /// Bundled lists shipped with the app, keyed by game id.
-    var bundledSolvableDeals: [String: SolvableDealList] = [:]
+    var bundledSolvableDeals: [String: SolvableDealList] = [:] {
+        didSet { invalidateSolvableDealCache() }
+    }
     /// Deals this Mac proved after install. Kept in the app's own data folder.
-    var localSolvableDeals: [String: SolvableDealList] = [:]
+    var localSolvableDeals: [String: SolvableDealList] = [:] {
+        didSet { invalidateSolvableDealCache() }
+    }
+    @ObservationIgnored var cachedMergedSolvableDeals: [String: [Int]] = [:]
+    @ObservationIgnored var cachedMergedSolvableSets: [String: Set<Int>] = [:]
+    @ObservationIgnored var solvableDealMergeCount = 0
     var solvableSearchMinutes = 5
     var solvableSearchRunning = false
     var solvableSearchStopped = false
@@ -292,7 +305,9 @@ final class AppModel {
     @ObservationIgnored var solverTask: Task<Void, Never>?
     @ObservationIgnored var solverDebounceTask: Task<Void, Never>?
     @ObservationIgnored private var persistDebounceTask: Task<Void, Never>?
-    private static let persistenceQueue = DispatchQueue(label: "org.pysolfc.native.persistence", qos: .utility)
+    @ObservationIgnored private var persistGeneration: UInt64 = 0
+    @ObservationIgnored private let persistenceGate = PersistenceGate()
+    @ObservationIgnored private let persistenceQueue = DispatchQueue(label: "org.pysolfc.native.persistence", qos: .utility)
     private var layoutAnchor = LayoutAnchor()
     private var settleOffsets: [Int: CGSize] = [:]
     private var settleGeneration = 0
@@ -318,7 +333,12 @@ final class AppModel {
     /// Tests shorten the stock flip and slide so a check does not wait out the table timing.
     var stockFlightPace: TimeInterval = 1
     /// Completed Spider suits drawn on the column while they gather, then the Ace flying home.
-    private(set) var suitGather: [CardFrame] = []
+    private(set) var suitGather: [CardFrame] = [] {
+        didSet {
+            gatheringCardIDs = Set(suitGather.map(\.cardID))
+        }
+    }
+    @ObservationIgnored private(set) var gatheringCardIDs: Set<Int> = []
     private var suitGatherTask: Task<Void, Never>?
     private var suitGatherGeneration = 0
     /// Tests shorten the gather so a check does not wait out the table timing.
@@ -333,10 +353,27 @@ final class AppModel {
     /// The window that hosts the table. The clock pauses while this window is not key.
     @ObservationIgnored
     private weak var gameWindow: NSWindow?
+    @ObservationIgnored
+    private var gameWindowCloseObserver: NotificationObserverBag?
     /// How long a table message stays before it fades. Tests use a shorter wait.
     var statusLifetime: TimeInterval = AppModel.standardStatusLifetime
     /// How long a moved card keeps the flight layer. Tests use a shorter wait.
     var raiseDuration: TimeInterval = TableMotion.flightHold
+    /// Whether the visual victory celebration (Won overlay, WinSparkle rain, Metal cascade, victory sound)
+    /// is visible. Deferred until the final winning card or Spider suit gather finishes landing.
+    private(set) var victoryCelebrationVisible = false
+    private(set) var victoryCelebrationPending = false
+    private var victoryCelebrationTask: Task<Void, Never>?
+    private var victoryCelebrationGeneration = 0
+    private var victoryCelebratedForCurrentDeal = false
+    /// Pace multiplier for deferred victory celebration timing. Tests use a shorter wait.
+    var victoryCelebrationPace: TimeInterval = 1
+    /// Optional test override for Reduce Motion when deciding whether to defer victory celebration.
+    var reduceMotionOverride: Bool?
+
+    private var prefersReducedMotion: Bool {
+        reduceMotionOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
 
     nonisolated static let standardStatusLifetime: TimeInterval = 6
 
@@ -347,7 +384,15 @@ final class AppModel {
         self.library = library
         let classicDeckURL = ClassicDeck.locate()
         self.classicDeckURL = classicDeckURL
-        var loaded = (try? store.loadProfile()) ?? PlayerProfile()
+        var loaded: PlayerProfile
+        do {
+            loaded = try store.loadProfile()
+        } catch {
+            // Keep the unreadable file for recovery instead of letting the next save replace it.
+            store.quarantineProfile()
+            loaded = PlayerProfile()
+        }
+        loaded.clampDealNumbers()
         let savedTheme = FeltTheme(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .classicGreen
         if loaded.tableID == AppearanceID.defaultTable, savedTheme != .classicGreen {
             loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
@@ -365,18 +410,33 @@ final class AppModel {
         let restored: PlayableGame
         let restoredElapsed: Double
         let restoredRecorded: Bool
-        if let session = try? store.loadSession(),
+        let restoredUndoCount: Int
+        let loadedSession: SavedSession?
+        let sessionFailed: Bool
+        do {
+            loadedSession = try store.loadSession()
+            sessionFailed = false
+        } catch {
+            loadedSession = nil
+            sessionFailed = true
+        }
+        if let session = loadedSession,
            var game = GameCatalog.make(id: session.gameID, dealNumber: session.state.dealNumber),
            session.apply(to: &game) {
             restored = game
             restoredElapsed = session.elapsedSeconds
             restoredRecorded = session.resultRecorded
+            restoredUndoCount = session.undoCount
             loaded.noteDeal(session.state.dealNumber, for: session.gameID)
         } else {
+            if sessionFailed || loadedSession != nil {
+                store.quarantineSession()
+            }
             let id = loaded.favorites.first ?? "klondike"
             restored = Self.make(id: id, dealNumber: loaded.dealNumber(for: id))
             restoredElapsed = 0
             restoredRecorded = false
+            restoredUndoCount = 0
         }
         profile = loaded
         theme = Self.felt(in: loaded.tableID) ?? savedTheme
@@ -387,6 +447,11 @@ final class AppModel {
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
+        undoCount = restoredUndoCount
+        if restored.state.won {
+            victoryCelebrationVisible = true
+            victoryCelebratedForCurrentDeal = true
+        }
         metalBridge.onMotionSoundCues = { [weak self] cues in
             self?.playDealMotionCues(cues)
         }
@@ -407,14 +472,28 @@ final class AppModel {
     }
 
     func noteGameWindow(_ window: NSWindow?) {
-        if gameWindow !== window {
+        let changed = gameWindow !== window
+        if changed {
             // A closed window's last measurement must not decide the next window's button.
             measuredSidebarHidden = nil
+            gameWindowCloseObserver = nil
         }
         gameWindow = window
         if let window {
             GameWindows.claim(window)
             FullscreenSidebarTitlebar.attach(to: window)
+            if changed || gameWindowCloseObserver == nil {
+                let token = NotificationCenter.default.addObserver(
+                    forName: NSWindow.willCloseNotification,
+                    object: window,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.stopAutomaticSolverOnWindowClose()
+                    }
+                }
+                gameWindowCloseObserver = NotificationObserverBag([token])
+            }
         }
     }
 
@@ -667,6 +746,9 @@ final class AppModel {
         } else if id != AppearanceID.builtinCardset, library.cardset(id: id) == nil {
             return
         }
+        if profile.cardsetID != id {
+            art.clear()
+        }
         profile.cardsetID = id
         persist()
     }
@@ -674,6 +756,9 @@ final class AppModel {
     func setSoundEnabled(_ enabled: Bool) {
         profile.soundEnabled = enabled
         sounds.enabled = enabled
+        if !enabled {
+            sounds.stopPlayback()
+        }
         persist()
     }
 
@@ -803,7 +888,8 @@ final class AppModel {
 
     func performNewDeal() {
         closeDeal()
-        let number = game.state.dealNumber + 1
+        // At the top of the allowed range the same number is dealt again instead of overflowing.
+        let number = DealNumberLimits.adding(game.state.dealNumber, 1) ?? DealNumberLimits.clamp(game.state.dealNumber)
         clearMotion()
         withAnimation(TableMotion.flight) {
             game.newDeal(number: number)
@@ -828,26 +914,30 @@ final class AppModel {
     }
 
     /// Deal numbers start at zero. Typing a number and the previous/next buttons share that floor.
-    static let minimumDealNumber = 0
+    static let minimumDealNumber = DealNumberLimits.minimum
+    /// Largest deal number the field accepts. Bigger values would overflow on the next deal.
+    static let maximumDealNumber = DealNumberLimits.maximum
 
     var canStepToPreviousDeal: Bool { canStepDeal(by: -1) }
     var canStepToNextDeal: Bool { canStepDeal(by: 1) }
 
     func canStepDeal(by delta: Int) -> Bool {
         guard !isReplaying, delta != 0 else { return false }
-        return game.state.dealNumber + delta >= Self.minimumDealNumber
+        return DealNumberLimits.adding(game.state.dealNumber, delta) != nil
     }
 
     /// Loads the neighboring deal the same way confirming the deal field does.
     func stepDeal(by delta: Int) {
         guard canStepDeal(by: delta) else { return }
-        dealField = String(game.state.dealNumber + delta)
+        guard let next = DealNumberLimits.adding(game.state.dealNumber, delta) else { return }
+        dealField = String(next)
         commitDealField()
     }
 
     func commitDealField() {
         guard !isReplaying else { return }
-        guard let number = Int(dealField.trimmingCharacters(in: .whitespaces)), number >= Self.minimumDealNumber else {
+        guard let number = Int(dealField.trimmingCharacters(in: .whitespaces)),
+              number >= Self.minimumDealNumber, number <= Self.maximumDealNumber else {
             dealField = String(game.state.dealNumber)
             return
         }
@@ -923,6 +1013,7 @@ final class AppModel {
 
     func undo() {
         guard canUndo else { return }
+        undoCount += 1
         if isReplaying { cancelReplay() }
         let now = CACurrentMediaTime()
         let isRapidBurst = (now - lastUndoTime) < 0.16
@@ -931,6 +1022,7 @@ final class AppModel {
 
         settleGeneration += 1
         clearFlight()
+        clearVictoryCelebration()
         if !stockDeal.isEmpty || stockDealCover != nil || stockDealTask != nil { clearStockDeal() }
         if !suitGather.isEmpty { clearSuitGather() }
 
@@ -999,7 +1091,7 @@ final class AppModel {
         reloadMoves()
         noteSolverPositionChanged(debounce: true)
         let wonBefore = game.state.won
-        finishIfWon()
+        finishIfWon(flightDuration: isRapidBurst ? 0 : TableMotion.flightDuration)
         schedulePersist()
         if !wonBefore {
             play("redo")
@@ -1110,6 +1202,7 @@ final class AppModel {
     /// A table message. It fades on its own, and a move, a deal, or a new game clears it sooner.
     func showStatus(_ note: String) {
         statusNote = note
+        announceForAccessibility(note)
         statusGeneration += 1
         let generation = statusGeneration
         statusTask?.cancel()
@@ -1157,17 +1250,16 @@ final class AppModel {
         replayTask = Task { @MainActor [weak self] in
             guard let self else { return }
             for move in moves {
-                if Task.isCancelled { break }
+                guard !Task.isCancelled else { return }
                 try? await Task.sleep(for: .seconds(TableMotion.replayStep))
-                if Task.isCancelled { break }
-                _ = self.apply(move)
+                guard !Task.isCancelled else { return }
+                _ = self.accessibilityApply(move)
             }
+            guard !Task.isCancelled else { return }
+            self.replayTask = nil
             self.isReplaying = false
             self.holdAutomatic = false
             self.reloadMoves()
-            if self.game.state.won {
-                self.sounds.play("gamewon")
-            }
             self.schedulePersist(delay: .milliseconds(100))
             self.scheduleAutomaticSolver()
         }
@@ -1175,7 +1267,7 @@ final class AppModel {
 
     func dealStock() {
         guard canDealStock else { return }
-        _ = apply(Move(action: .stockDeal, label: "Deal"))
+        _ = accessibilityApply(Move(action: .stockDeal, label: "Deal"))
     }
 
     /// Stock and talon deals run on the first click. A paired `onTapGesture(count: 2)`
@@ -1289,8 +1381,8 @@ final class AppModel {
     func doubleClick(_ hit: TableHit) {
         cancelPendingClick()
         guard !isReplaying, !game.state.won else { return }
-        guard let move = preferredDoubleClick(hit), game.isLegal(move) else { return }
-        _ = apply(move)
+        guard let move = accessibilityPreferredDoubleClick(hit), game.isLegal(move) else { return }
+        _ = accessibilityApply(move)
     }
 
     private func sameTap(_ lhs: TableHit, _ rhs: TableHit) -> Bool {
@@ -1335,7 +1427,7 @@ final class AppModel {
         let moving = before.cards.filter { lifts($0, drag) }
         let current = CardSelection(pile: drag.pile, index: drag.anchorIndex, count: drag.count)
         let slop = max(12, 16 * before.metrics.scale)
-        if !isReplaying, !game.state.won, let hit = before.hit(location, slop: slop), let move = move(from: current, to: hit) {
+        if !isReplaying, !game.state.won, let hit = before.hit(location, slop: slop), let move = accessibilityMove(from: current, to: hit) {
             var visuals: [Int: CGPoint] = [:]
             for card in moving {
                 visuals[card.cardID] = CGPoint(
@@ -1357,10 +1449,6 @@ final class AppModel {
         return settleOffsets[frame.cardID] ?? .zero
     }
 
-    var gatheringCardIDs: Set<Int> {
-        Set(suitGather.map(\.cardID))
-    }
-
     /// Cards that are in the hand or still flying. A slot treats them as absent, so an empty
     /// foundation keeps its outline until the card has landed.
     var absentCardIDs: Set<Int> {
@@ -1369,6 +1457,7 @@ final class AppModel {
 
     var unlandedCardIDs: Set<Int> {
         var ids = Set(settleOffsets.keys)
+        ids.formUnion(gatheringCardIDs)
         let now = Date()
         for (id, until) in landingUntil where until > now {
             ids.insert(id)
@@ -1468,6 +1557,15 @@ final class AppModel {
         guard pilesContain(slot.pile) else { return "" }
         let pile = game.state.piles[slot.pile]
         guard DragReveal.showsEmptyOutline(pile, held: heldCardIDs, inFlight: unlandedCardIDs) else { return "" }
+        return slotPlaceholderSymbol(for: slot)
+    }
+
+    /// The underlying placeholder symbol for a pile slot, independent of whether cards currently
+    /// sit on top of it (Metal draws foundation placeholders underneath cards so they never
+    /// disappear during gather flights or Undo).
+    func slotPlaceholderSymbol(for slot: SlotFrame) -> String {
+        guard pilesContain(slot.pile) else { return "" }
+        let pile = game.state.piles[slot.pile]
         switch pile.kind {
         case .foundation:
             if let rank = game.state.baseRank { return rank.symbol }
@@ -1528,6 +1626,7 @@ final class AppModel {
         dealSerial += 1
         elapsed = 0
         resultRecorded = false
+        undoCount = 0
         selection = nil
         clearMotion()
         clearHint()
@@ -1543,7 +1642,7 @@ final class AppModel {
 
     private func closeDeal() {
         if game.state.won {
-            finishIfWon()
+            recordWinIfNeeded()
         } else {
             abandonIfNeeded()
         }
@@ -1553,7 +1652,7 @@ final class AppModel {
     /// and can no longer be restored, is recorded with the usual win or abandon rule.
     private func parkCurrentDeal() {
         if game.state.won {
-            finishIfWon()
+            recordWinIfNeeded()
         }
         if let parked = parkedSession {
             recordLeftBehind(parked)
@@ -1577,8 +1676,13 @@ final class AppModel {
         }
         elapsed = session.elapsedSeconds
         resultRecorded = session.resultRecorded
+        undoCount = session.undoCount
         selection = nil
         clearMotion()
+        if game.state.won {
+            victoryCelebrationVisible = true
+            victoryCelebratedForCurrentDeal = true
+        }
         clearHint()
         noteLayoutAnchor()
         dealField = String(game.state.dealNumber)
@@ -1601,19 +1705,90 @@ final class AppModel {
         resultRecorded = session.resultRecorded
     }
 
-    private func finishIfWon() {
-        guard game.state.won else { return }
+    @discardableResult
+    private func recordWinIfNeeded() -> Bool {
+        guard game.state.won else { return false }
         let alreadyRecorded = resultRecorded
         var session = currentSession()
         SessionBookkeeping.recordIfNeeded(profile: &profile, session: &session, won: true)
         resultRecorded = session.resultRecorded
-        if !alreadyRecorded && resultRecorded {
-            play("gamewon")
+        return !alreadyRecorded && resultRecorded
+    }
+
+    private func finishIfWon(flightDuration: TimeInterval = TableMotion.flightDuration) {
+        guard game.state.won else { return }
+        _ = recordWinIfNeeded()
+        scheduleVictoryCelebrationIfNeeded(flightDuration: flightDuration)
+    }
+
+    private func scheduleVictoryCelebrationIfNeeded(flightDuration: TimeInterval) {
+        guard game.state.won else { return }
+        guard !victoryCelebrationVisible, !victoryCelebrationPending else { return }
+
+        let hasActiveGather = !suitGather.isEmpty
+        let hasActiveStockDeal = !stockDeal.isEmpty
+        let hasActiveFlight = !settleOffsets.isEmpty || !spawnTransitions.isEmpty
+
+        if prefersReducedMotion || (!hasActiveGather && !hasActiveStockDeal && !hasActiveFlight) {
+            presentVictoryCelebration()
+            return
+        }
+
+        victoryCelebrationGeneration += 1
+        let generation = victoryCelebrationGeneration
+        victoryCelebrationPending = true
+        victoryCelebrationTask?.cancel()
+        victoryCelebrationTask = nil
+
+        if hasActiveGather || hasActiveStockDeal {
+            // Driven by scheduleSuitGather / startStockDeal landing completion.
+            return
+        }
+
+        let pace = max(0.01, victoryCelebrationPace)
+        let settleLead: TimeInterval = 0.032
+        let waitSeconds = (settleLead + max(0, flightDuration)) * pace
+        victoryCelebrationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(waitSeconds))
+            guard let self, !Task.isCancelled else { return }
+            guard generation == self.victoryCelebrationGeneration, self.game.state.won else { return }
+            guard self.suitGather.isEmpty, self.stockDeal.isEmpty else { return }
+            self.victoryCelebrationTask = nil
+            self.presentVictoryCelebration()
         }
     }
 
+    private func completeDeferredVictoryIfReady() {
+        guard victoryCelebrationPending, game.state.won else { return }
+        guard suitGather.isEmpty, stockDeal.isEmpty else { return }
+        presentVictoryCelebration()
+    }
+
+    private func presentVictoryCelebration() {
+        guard game.state.won else { return }
+        victoryCelebrationPending = false
+        victoryCelebrationTask?.cancel()
+        victoryCelebrationTask = nil
+        guard !victoryCelebrationVisible else { return }
+        victoryCelebrationVisible = true
+        if !victoryCelebratedForCurrentDeal {
+            victoryCelebratedForCurrentDeal = true
+            play("gamewon")
+            announceVictoryForAccessibility()
+        }
+    }
+
+    private func clearVictoryCelebration() {
+        victoryCelebrationGeneration += 1
+        victoryCelebrationTask?.cancel()
+        victoryCelebrationTask = nil
+        victoryCelebrationPending = false
+        victoryCelebrationVisible = false
+        victoryCelebratedForCurrentDeal = false
+    }
+
     @discardableResult
-    private func apply(_ move: Move) -> Bool {
+    func accessibilityApply(_ move: Move) -> Bool {
         let before = layout()
         let beforeState = game.state
         if isReplaying {
@@ -1738,7 +1913,7 @@ final class AppModel {
             absorbOverlap(before: beforeCards)
         }
         guard played else { return false }
-        recordApplied(move)
+        recordApplied(move, flightDuration: TableMotion.settleDuration)
         raise(Set(visuals.keys).union(suitGather.map(\.cardID)))
         if !suitGather.isEmpty {
             scheduleSuitGather(afterSettle: !settleOffsets.isEmpty, generation: generation)
@@ -1767,7 +1942,7 @@ final class AppModel {
         }
     }
 
-    private func recordApplied(_ move: Move) {
+    private func recordApplied(_ move: Move, flightDuration: TimeInterval = TableMotion.flightDuration) {
         selection = nil
         clearHint()
         if !isReplaying {
@@ -1777,7 +1952,7 @@ final class AppModel {
         if !game.state.won {
             noteMove(move)
         }
-        finishIfWon()
+        finishIfWon(flightDuration: flightDuration)
         if !isReplaying {
             schedulePersist()
         }
@@ -1791,6 +1966,10 @@ final class AppModel {
         self.game = game
         dealSerial += 1
         clearMotion()
+        if game.state.won {
+            victoryCelebrationVisible = true
+            victoryCelebratedForCurrentDeal = true
+        }
         clearHint()
         reloadMoves()
         noteSolverPositionChanged()
@@ -1803,6 +1982,7 @@ final class AppModel {
         clearLinger()
         clearSuitGather()
         clearStockDeal()
+        clearVictoryCelebration()
     }
 
     /// Places the moved cards back at their old rects, then eases those offsets to zero.
@@ -1996,6 +2176,7 @@ final class AppModel {
             self.stockDealIDs = []
             self.stockDealCover = nil
             self.stockDealTask = nil
+            self.completeDeferredVictoryIfReady()
         }
     }
 
@@ -2054,7 +2235,9 @@ final class AppModel {
         return laid.cards.filter { housed.contains($0.cardID) }.sorted { $0.index < $1.index }
     }
 
-    /// After the drop settles on the column, the suit slides together from the Ace up, then the Ace flies home.
+    /// After the drop settles on the column, all 13 cards fly smoothly from their spread tableau
+    /// positions directly into the destination foundation pile (never snapping onto the King or
+    /// top of the column first).
     private func scheduleSuitGather(afterSettle: Bool, generation: Int) {
         suitGatherGeneration += 1
         let gatherGeneration = suitGatherGeneration
@@ -2074,48 +2257,14 @@ final class AppModel {
                 try? await Task.sleep(for: .milliseconds(Int(32 * pace)))
             }
             guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
-            self.gatherSuitOntoAce()
-            try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
-            guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
-            // Hold the closed pile on the top row so it can be seen before it leaves for the foundation.
-            try? await Task.sleep(for: .seconds(TableMotion.suitPileHold * pace))
-            guard gatherGeneration == self.suitGatherGeneration, !self.suitGather.isEmpty else { return }
             self.flyGatheredAceHome()
             try? await Task.sleep(for: .seconds(TableMotion.flightDuration * pace))
             guard gatherGeneration == self.suitGatherGeneration else { return }
             self.suitGather = []
             self.suitGatherTask = nil
+            self.completeDeferredVictoryIfReady()
         }
         _ = generation
-    }
-
-    /// The suit gathers upward onto the top of the column, aligned with the other columns.
-    /// The Ace stays on top of that pile. Gathering downward onto the Ace put the pile on the
-    /// felt under the fan.
-    private func gatherSuitOntoAce() {
-        let grouped = Dictionary(grouping: suitGather, by: \.pile)
-        let slots = layout().slots
-        var next: [CardFrame] = []
-        withAnimation(TableMotion.flight) {
-            for (pile, cards) in grouped {
-                guard let sample = cards.first else { continue }
-                let top = slots.first { $0.pile == pile }?.rect
-                // The slot stays at the top of the column after the suit is housed.
-                // Cards that sat above the king keep that top row; the pile joins them there.
-                let piled = CGRect(
-                    x: top?.minX ?? sample.rect.minX,
-                    y: top?.minY ?? cards.map(\.rect.minY).min() ?? sample.rect.minY,
-                    width: sample.rect.width,
-                    height: sample.rect.height
-                )
-                // One compact stack on the top row. The Ace keeps the highest index, so it is drawn on top.
-                for var card in cards.sorted(by: { $0.index < $1.index }) {
-                    card.rect = piled
-                    next.append(card)
-                }
-            }
-            suitGather = next.sorted { $0.z < $1.z }
-        }
     }
 
     /// The gathered pile flies as one stack. The Ace stays on top and stands for the suit.
@@ -2328,18 +2477,18 @@ final class AppModel {
             dealStock()
             return
         }
-        if let current = selection, isPyramidStock(hit), current.pile == PyramidGame.talonIndex, move(from: current, to: hit) == nil {
+        if let current = selection, isPyramidStock(hit), current.pile == PyramidGame.talonIndex, accessibilityMove(from: current, to: hit) == nil {
             dealStock()
             return
         }
-        if let current = selection, let move = move(from: current, to: hit) {
-            _ = apply(move)
+        if let current = selection, let move = accessibilityMove(from: current, to: hit) {
+            _ = accessibilityApply(move)
             return
         }
-        if let next = selection(for: hit) {
+        if let next = accessibilitySelection(for: hit) {
             let moves = matchingMoves(next)
             if moves.allSatisfy(isSingleRemove), let move = moves.first {
-                _ = apply(move)
+                _ = accessibilityApply(move)
                 return
             }
             selection = (next == selection) ? nil : next
@@ -2352,7 +2501,7 @@ final class AppModel {
         selection = nil
     }
 
-    private func preferredDoubleClick(_ hit: TableHit) -> Move? {
+    func accessibilityPreferredDoubleClick(_ hit: TableHit) -> Move? {
         guard pilesContain(hit.pile) else { return nil }
         let pile = game.state.piles[hit.pile]
         if pile.kind == .talon {
@@ -2390,7 +2539,7 @@ final class AppModel {
         return foundations.max { $0.hintScore < $1.hintScore }
     }
 
-    private func selection(for hit: TableHit) -> CardSelection? {
+    func accessibilitySelection(for hit: TableHit) -> CardSelection? {
         guard case .card(let frame) = hit else { return nil }
         let candidate = CardSelection(pile: frame.pile, index: frame.index, count: frame.count)
         return matchingMoves(candidate).isEmpty ? nil : candidate
@@ -2415,7 +2564,7 @@ final class AppModel {
         }
     }
 
-    private func move(from selection: CardSelection, to hit: TableHit) -> Move? {
+    func accessibilityMove(from selection: CardSelection, to hit: TableHit) -> Move? {
         let destination = hit.pile
         for move in matchingMoves(selection) {
             switch move.action {
@@ -2494,17 +2643,29 @@ final class AppModel {
     }
 
     private func currentSession() -> SavedSession {
-        SavedSession(game: game, elapsedSeconds: elapsed, resultRecorded: resultRecorded)
+        SavedSession(game: game, elapsedSeconds: elapsed, resultRecorded: resultRecorded, undoCount: undoCount)
     }
 
     /// Synchronous flush for deal transitions, shutdown, and tests.
+    /// Serialized through `persistenceQueue` with a monotonic generation counter so a previously
+    /// queued async snapshot can never overwrite this newer write.
     func persist() {
         persistDebounceTask?.cancel()
         persistDebounceTask = nil
+        persistGeneration &+= 1
+        let generation = persistGeneration
+        persistenceGate.advance(to: generation)
         var session = currentSession()
         session.resultRecorded = resultRecorded
-        try? store.saveSession(session)
-        try? store.saveProfile(profile)
+        let sessionSnapshot = session
+        let profileSnapshot = profile
+        let store = store
+        let gate = persistenceGate
+        persistenceQueue.sync {
+            guard gate.isCurrent(generation) else { return }
+            try? store.saveSession(sessionSnapshot)
+            try? store.saveProfile(profileSnapshot)
+        }
     }
 
     /// Debounced background persistence so rapid undo/redo bursts and auto-complete never block
@@ -2515,12 +2676,17 @@ final class AppModel {
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             self.persistDebounceTask = nil
+            self.persistGeneration &+= 1
+            let generation = self.persistGeneration
+            self.persistenceGate.advance(to: generation)
             var session = self.currentSession()
             session.resultRecorded = self.resultRecorded
             let sessionSnapshot = session
             let profileSnapshot = self.profile
             let store = self.store
-            Self.persistenceQueue.async {
+            let gate = self.persistenceGate
+            self.persistenceQueue.async {
+                guard gate.isCurrent(generation) else { return }
                 try? store.saveSession(sessionSnapshot)
                 try? store.saveProfile(profileSnapshot)
             }
@@ -2550,5 +2716,25 @@ final class AppModel {
         ) else { return }
         elapsed += 1
         schedulePersist(delay: .seconds(2))
+    }
+}
+
+/// Tracks the latest scheduled persistence generation so older queued async snapshots are skipped.
+private final class PersistenceGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: UInt64 = 0
+
+    func advance(to generation: UInt64) {
+        lock.lock()
+        if generation > latest {
+            latest = generation
+        }
+        lock.unlock()
+    }
+
+    func isCurrent(_ generation: UInt64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return generation == latest
     }
 }

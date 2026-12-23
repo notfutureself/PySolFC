@@ -159,3 +159,60 @@ import Testing
     }
     #expect(previousRejected)
 }
+
+
+@Test func corruptedSessionPileCountsAndCheckpointsAreRejected() {
+    var acesUp = GameCatalog.make(id: "aces-up", dealNumber: 1)!
+    let emptyPiles = SavedSession(
+        gameID: "aces-up",
+        state: GameState(piles: [], moveCount: 0, dealNumber: 1),
+        history: UndoRedoStack(),
+        nextMoveID: 1,
+        elapsedSeconds: 10,
+        resultRecorded: false
+    )
+    #expect(emptyPiles.apply(to: &acesUp) == false)
+    #expect(!acesUp.state.piles.isEmpty)
+    _ = acesUp.canDealStock()
+
+    var klondike = GameCatalog.make(id: "klondike", dealNumber: 4)!
+    var badHistory = UndoRedoStack<Move>()
+    let badCheckpoint = StateCheckpoint(piles: [], moveCount: 0, score: 0, round: 0, baseRank: nil, won: false, sequence: 0)
+    badHistory.push(Move(id: 1, action: .stockDeal, label: "Deal", checkpointBefore: badCheckpoint, checkpointAfter: nil))
+    let badUndoSession = SavedSession(
+        gameID: "klondike",
+        state: klondike.state,
+        history: badHistory,
+        nextMoveID: 2,
+        elapsedSeconds: 5,
+        resultRecorded: false
+    )
+    #expect(badUndoSession.apply(to: &klondike) == false)
+}
+
+@Test func invalidElapsedAndBestTimeSecondsAreRejectedOrSanitized() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("pysol-invalid-time-(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = GameStore(directory: directory)
+
+    var game = GameCatalog.make(id: "klondike", dealNumber: 7)!
+    for badTime in [-1.0, Double.nan, Double.infinity, 1e300] {
+        let session = SavedSession(game: game, elapsedSeconds: badTime, resultRecorded: false)
+        #expect(session.apply(to: &game) == false)
+    }
+
+    let extreme = SavedSession(game: game, elapsedSeconds: 1e300, resultRecorded: false)
+    try store.saveSession(extreme)
+    var threwInvalid = false
+    do {
+        _ = try store.loadSession()
+    } catch let error as GameStoreError {
+        threwInvalid = (error == .invalidDocument)
+    }
+    #expect(threwInvalid)
+
+    let rawStats = #"{"played":2,"won":1,"bestTimeSeconds":1e300,"fewestMoves":50,"currentStreak":1,"bestStreak":1}"#
+    let decoded = try JSONDecoder().decode(GameStats.self, from: Data(rawStats.utf8))
+    #expect(decoded.bestTimeSeconds == nil)
+}

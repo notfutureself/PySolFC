@@ -18,46 +18,92 @@ public struct SolverPositionKey: Hashable, Sendable {
 }
 
 public enum SolverPosition {
+    /// Reusable working buffers so the solver hot path avoids intermediate array allocations per node.
+    struct Scratch {
+        var order: [Int] = []
+        var used: [Bool] = []
+        var indexes: [Int] = []
+        var slots: [Int] = []
+        var sources: [Int] = []
+    }
+
     /// Piles, including which cards are face up, plus the round, the foundation
     /// base, and the sequence. Piles in a symmetry group are sorted first.
     public static func key(of game: some SolitaireGame) -> SolverPositionKey {
+        var scratch = Scratch()
+        return key(of: game, scratch: &scratch)
+    }
+
+    static func key(of game: some SolitaireGame, scratch: inout Scratch) -> SolverPositionKey {
         let piles = game.state.piles
-        var order = Array(piles.indices)
-        var used = Array(repeating: false, count: piles.count)
+        let pileCount = piles.count
+        scratch.order.removeAll(keepingCapacity: true)
+        scratch.order.reserveCapacity(pileCount)
+        scratch.used.removeAll(keepingCapacity: true)
+        scratch.used.reserveCapacity(pileCount)
+        for i in 0..<pileCount {
+            scratch.order.append(i)
+            scratch.used.append(false)
+        }
         for group in game.solverSymmetryGroups() {
-            let indexes = group.filter { piles.indices.contains($0) && !used[$0] }
-            guard indexes.count > 1 else { continue }
-            let slots = indexes.sorted()
-            let sources = indexes.sorted { pilePrecedes(piles[$0], piles[$1]) }
-            for (slot, source) in zip(slots, sources) {
-                order[slot] = source
-                used[slot] = true
+            scratch.indexes.removeAll(keepingCapacity: true)
+            for idx in group where idx >= 0 && idx < pileCount && !scratch.used[idx] {
+                scratch.indexes.append(idx)
+            }
+            guard scratch.indexes.count > 1 else { continue }
+            scratch.slots.removeAll(keepingCapacity: true)
+            scratch.slots.append(contentsOf: scratch.indexes)
+            scratch.slots.sort()
+            scratch.sources.removeAll(keepingCapacity: true)
+            scratch.sources.append(contentsOf: scratch.indexes)
+            scratch.sources.sort { pilePrecedes(piles[$0], piles[$1]) }
+            for i in 0..<scratch.slots.count {
+                let slot = scratch.slots[i]
+                scratch.order[slot] = scratch.sources[i]
+                scratch.used[slot] = true
             }
         }
 
+        var cardCount = 0
+        for pile in piles { cardCount += pile.cards.count }
         var bytes: [UInt8] = []
-        let cardCount = piles.reduce(0) { $0 + $1.cards.count }
-        bytes.reserveCapacity(piles.count * 8 + cardCount * 4 + 16)
+        bytes.reserveCapacity(pileCount * 3 + cardCount * 2 + 10)
         var fingerprint: UInt64 = 14_695_981_039_346_656_037
-        func emit(_ byte: UInt8) {
+        @inline(__always) func emit(_ byte: UInt8) {
             bytes.append(byte)
             fingerprint ^= UInt64(byte)
             fingerprint &*= 1_099_511_628_211
         }
-        func emit32(_ value: UInt32) {
+        @inline(__always) func emit16(_ value: UInt16) {
+            emit(UInt8(value & 0xff))
+            emit(UInt8((value >> 8) & 0xff))
+        }
+        @inline(__always) func emit32(_ value: UInt32) {
             emit(UInt8(value & 0xff))
             emit(UInt8((value >> 8) & 0xff))
             emit(UInt8((value >> 16) & 0xff))
             emit(UInt8((value >> 24) & 0xff))
         }
 
-        for index in order {
+        for index in scratch.order {
             let pile = piles[index]
             emit(kindCode(pile.kind))
             emit(pile.suit.map { UInt8(clamping: $0.rawValue) } ?? 255)
-            emit32(UInt32(pile.cards.count))
+            let count = pile.cards.count
+            if count < 255 {
+                emit(UInt8(count))
+            } else {
+                emit(255)
+                emit32(UInt32(count))
+            }
             for card in pile.cards {
-                emit32(encode(card))
+                let enc = encode(card)
+                if enc < 0xffff {
+                    emit16(UInt16(enc))
+                } else {
+                    emit16(0xffff)
+                    emit32(enc)
+                }
             }
         }
         emit32(UInt32(bitPattern: Int32(clamping: game.state.round)))
@@ -214,6 +260,8 @@ public enum WinnabilitySolver {
         let root = working.state.checkpoint
         let deadline = started + .milliseconds(max(1, Int(budget.maxSeconds * 1000)))
         var nodes = 0
+        var lastProgressTime = started
+        var keyScratch = SolverPosition.Scratch()
 
         func globalStop() -> SolverStop? {
             if control.isCancelled || Task.isCancelled { return .cancelled }
@@ -227,21 +275,35 @@ public enum WinnabilitySolver {
             var route: [MoveAction] = []
             var truncated = false
             let quickTime = timeLimit < deadline
+            var checkCounter = 0
 
             func note() {
-                if nodes == 1 || nodes % 400 == 0 {
+                if nodes == 1 {
+                    lastProgressTime = clock.now
                     progress?(SolverProgress(nodes: nodes, tableEntries: visited.count))
+                } else if (nodes & 0xff) == 0 {
+                    let now = clock.now
+                    if lastProgressTime.duration(to: now) >= .milliseconds(80) {
+                        lastProgressTime = now
+                        progress?(SolverProgress(nodes: nodes, tableEntries: visited.count))
+                    }
                 }
             }
 
-            func locallyCapped() -> Bool {
+            func periodicGlobalStop() -> SolverStop? {
+                checkCounter &+= 1
+                guard (checkCounter & 0x3f) == 0 else { return nil }
+                return globalStop()
+            }
+
+            func locallyCapped(checkClock: Bool) -> Bool {
                 if nodes > nodeCeiling { return true }
-                if quickTime, clock.now >= timeLimit { return true }
+                if checkClock, quickTime, clock.now >= timeLimit { return true }
                 return false
             }
 
             func open(edge: MoveAction?) -> Open {
-                if let stop = globalStop() { return .halt(stop) }
+                if let stop = periodicGlobalStop() { return .halt(stop) }
                 nodes += 1
                 if nodes > budget.maxNodes { return .halt(.nodeBudget) }
                 note()
@@ -249,22 +311,27 @@ public enum WinnabilitySolver {
                     if let edge { route.append(edge) }
                     return .win
                 }
-                if locallyCapped() { return .cap }
-                let key = SolverPosition.key(of: working)
-                if visited.contains(key) { return .dead }
-                if visited.count >= budget.maxTableEntries { return .halt(.memoryBudget) }
+                if locallyCapped(checkClock: (checkCounter & 0x3f) == 0) { return .cap }
+                let key = SolverPosition.key(of: working, scratch: &keyScratch)
+                if visited.count >= budget.maxTableEntries {
+                    if visited.contains(key) { return .dead }
+                    return .halt(.memoryBudget)
+                }
+                guard visited.insert(key).inserted else { return .dead }
                 var moves = working.solverSearchMoves()
                 if let movePrefix, moves.count > movePrefix {
                     truncated = true
                     moves.removeSubrange(movePrefix..<moves.count)
                 }
-                visited.insert(key)
                 if moves.isEmpty { return .dead }
                 if let edge { route.append(edge) }
                 stack.append(SolverFrame(checkpoint: working.state.checkpoint, moves: moves, cursor: 0))
                 return .descend
             }
 
+            if let stop = globalStop() {
+                return .halted(stop, visited.count)
+            }
             switch open(edge: nil) {
             case .win:
                 return .won(route, visited.count)
@@ -279,10 +346,10 @@ public enum WinnabilitySolver {
             }
 
             while !stack.isEmpty {
-                if let stop = globalStop() {
+                if let stop = periodicGlobalStop() {
                     return .halted(stop, visited.count)
                 }
-                if locallyCapped() {
+                if locallyCapped(checkClock: (checkCounter & 0x3f) == 0) {
                     return .capped(visited.count)
                 }
                 let index = stack.count - 1

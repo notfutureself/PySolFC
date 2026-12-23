@@ -101,6 +101,11 @@ public struct GameState: Codable, Equatable, Hashable, Sendable {
         piles.flatMap(\.cards)
     }
 
+    /// Number of cards across all piles, without allocating the flattened array.
+    public var totalCardCount: Int {
+        piles.reduce(0) { $0 + $1.cards.count }
+    }
+
     public func pile(_ id: Int) -> Pile? {
         guard piles.indices.contains(id) else { return nil }
         return piles[id]

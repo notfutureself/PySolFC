@@ -156,3 +156,14 @@ import Testing
     #expect(metadata.id == "klondike")
     #expect(metadata.difficulty == .medium)
 }
+
+@Test func totalCardCountMatchesAllCardsForEveryGame() throws {
+    for meta in GameCatalog.allMetadata {
+        let game = try #require(GameCatalog.make(id: meta.id, dealNumber: 1))
+        #expect(game.state.totalCardCount == game.state.allCards.count)
+        #expect(game.state.totalCardCount == game.metadata.decks * 52)
+    }
+    var empty = try #require(GameCatalog.make(id: "klondike", dealNumber: 1)).state
+    for index in empty.piles.indices { empty.piles[index].cards.removeAll() }
+    #expect(empty.totalCardCount == 0)
+}

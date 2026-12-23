@@ -1,13 +1,13 @@
 # PySol
 
-Native Apple Silicon solitaire for macOS. The app is shown as PySol. The bundle on disk is still `PySolNative.app`, and saves stay in an Application Support folder named `PySolNative`. The app is Swift 6 and SwiftUI, and it links only Apple frameworks: Foundation, SwiftUI, AppKit, CoreGraphics, and AVFoundation. It targets `arm64-apple-macos14.0`. There is no Python, Tcl/Tk, Rosetta, or third-party package.
+Native Apple Silicon solitaire for macOS. The app is shown as PySol. The bundle on disk is still `PySolNative.app`, and saves stay in an Application Support folder named `PySolNative`. The app is Swift 6 and SwiftUI, and it links only Apple frameworks: Foundation, SwiftUI, AppKit, CoreGraphics, and AVFoundation. It targets `arm64-apple-macos27.0`. There is no Python, Tcl/Tk, Rosetta, or third-party package.
 
 The upstream Python tree is the rules reference. Building and running this app does not need it.
 
 ## Requirements
 
 - An Apple Silicon Mac
-- macOS 14 or later
+- macOS 27 or later
 - A Swift 6 toolchain
 
 ## Test and run from the package

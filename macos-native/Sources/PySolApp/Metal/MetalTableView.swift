@@ -213,7 +213,10 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
         super.viewDidMoveToWindow()
         removeObservers()
         guard let window else {
-            displayLink?.isPaused = true
+            // Detached from any window: drop the link instead of leaving it on the main run loop.
+            // startDisplayLinkIfNeeded() recreates it if the view joins a window again.
+            displayLink?.invalidate()
+            displayLink = nil
             motion.reset()
             return
         }

@@ -430,7 +430,7 @@ public struct TableauGame: SolitaireGame {
     }
 
     public func isWonState() -> Bool {
-        let total = state.allCards.count
+        let total = state.totalCardCount
         guard total > 0 else { return false }
         switch spec.win {
         case .foundations:
@@ -963,7 +963,7 @@ extension TableauGame {
         case .foundations:
             state.score = housed
         case .casino:
-            state.score = -state.allCards.count + 5 * housed
+            state.score = -state.totalCardCount + 5 * housed
         }
     }
 }

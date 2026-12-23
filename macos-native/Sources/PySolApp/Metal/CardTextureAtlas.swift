@@ -192,13 +192,14 @@ final class CardTextureAtlas {
         }
 
         // 4. Generate full mipmap chain on the GPU for crisp scaling and anisotropic filtering.
+        // Committed on the shared MTLCommandQueue so Metal orders it strictly before any
+        // subsequent render pass without stalling the main thread.
         if texture.mipmapLevelCount > 1,
            let buffer = commandQueue.makeCommandBuffer(),
            let blit = buffer.makeBlitCommandEncoder() {
             blit.generateMipmaps(for: texture)
             blit.endEncoding()
             buffer.commit()
-            buffer.waitUntilCompleted()
         }
 
         return CardTextureAtlas(
@@ -208,6 +209,87 @@ final class CardTextureAtlas {
             sliceHeight: height,
             hasCoveredSuitOverlays: isClassic,
             usesPaperBorder: !isExternal
+        )
+    }
+
+    /// Re-rasterizes and uploads only the card back slice (slice 52) when only the felt theme
+    /// changed, reusing the existing 57-slice MTLTexture and regenerating mipmaps asynchronously.
+    func updateBack(
+        commandQueue: MTLCommandQueue,
+        cardsetID: String,
+        cardset: CardsetInfo?,
+        classicDeckURL: URL?,
+        art: CardArt,
+        theme: FeltTheme,
+        backingScale: CGFloat
+    ) -> CardTextureAtlas? {
+        let newKey = Self.cacheKey(cardsetID: cardsetID, cardset: cardset, theme: theme, backingScale: backingScale)
+        guard newKey.cardsetID == key.cardsetID, newKey.backingScale == key.backingScale else {
+            return nil
+        }
+        let width = sliceWidth
+        let height = sliceHeight
+        let bytesPerRow = width * 4
+        let bytesPerImage = bytesPerRow * height
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: bytesPerRow,
+                  space: space,
+                  bitmapInfo: bitmapInfo
+              ),
+              let data = ctx.data else {
+            return nil
+        }
+
+        let isClassic = cardsetID == AppearanceID.classicCardset && classicDeckURL != nil
+        let isExternal = !isClassic && cardsetID != AppearanceID.builtinCardset && cardset != nil
+        let size = CGSize(width: CGFloat(width), height: CGFloat(height))
+        let scale = size.width / CardMetrics.design.width
+
+        ctx.clear(CGRect(origin: .zero, size: size))
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: size.height)
+        ctx.scaleBy(x: 1, y: -1)
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = nsCtx
+        if isExternal, let cardset, let back = art.image(at: cardset.backURL) {
+            Self.drawBitmapCard(image: back, in: size)
+        } else {
+            Self.drawVectorBack(theme: theme, in: ctx, size: size, scale: scale)
+        }
+        NSGraphicsContext.current = previous
+        ctx.restoreGState()
+
+        texture.replace(
+            region: MTLRegionMake2D(0, 0, width, height),
+            mipmapLevel: 0,
+            slice: Int(CardSliceLayout.backSlice),
+            withBytes: data,
+            bytesPerRow: bytesPerRow,
+            bytesPerImage: bytesPerImage
+        )
+
+        if texture.mipmapLevelCount > 1,
+           let buffer = commandQueue.makeCommandBuffer(),
+           let blit = buffer.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            buffer.commit()
+        }
+
+        return CardTextureAtlas(
+            key: newKey,
+            texture: texture,
+            sliceWidth: sliceWidth,
+            sliceHeight: sliceHeight,
+            hasCoveredSuitOverlays: hasCoveredSuitOverlays,
+            usesPaperBorder: usesPaperBorder
         )
     }
 

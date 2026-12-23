@@ -329,6 +329,13 @@ private struct CurrentGamePage: View {
                 }
                 SidebarGroupBreak()
                 SidebarGroupHeading(title: model.text("sidebar.infoGroup"))
+                TextCommand(title: model.text("history.button"), marker: "sidebar.moveHistory") {
+                    model.showMoveHistory = true
+                }
+                .help(model.text("history.buttonHelp"))
+                .popover(isPresented: $model.showMoveHistory, arrowEdge: .trailing) {
+                    MoveHistoryPopover(model: model)
+                }
                 TextCommand(title: model.text("toolbar.rules"), marker: "sidebar.rules") {
                     model.presentRules()
                 }

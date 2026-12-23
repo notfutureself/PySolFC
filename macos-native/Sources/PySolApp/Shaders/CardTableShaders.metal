@@ -126,12 +126,9 @@ struct CardVaryings {
     float borderAlpha [[flat]];
     float cardScale [[flat]];
     uint flags [[flat]];
-    float2 cardUV [[user(cardUV)]];     // card-local [0,1] texture coordinate (perspective correct)
     uint faceSlice [[flat]];
-    uint backSliceSel [[flat]];
     float flipAngle [[flat]];
     float shade [[flat]];
-    float facing [[flat]];              // +1 front visible, -1 back visible
 };
 
 constant float kSlotPad = 2.0;
@@ -446,29 +443,6 @@ fragment float4 cardFragment(CardVaryings in [[stage_in]],
     float aa = max(fwidth(d) * 0.75, 0.001);
     float cardMask = 1.0 - smoothstep(-aa, aa, d);
 
-    // Analytical Gaussian rounded-rectangle soft shadow (zero extra shadow pass).
-    float shadowMask = roundedBoxShadow(
-        -in.halfSize,
-        in.halfSize,
-        in.localPos - in.shadowOffsetLocal,
-        in.shadowSigma,
-        r
-    );
-    float shadowA = clamp(shadowMask * in.shadowAlpha, 0.0, 1.0);
-    // Tight ambient contact occlusion when a card rests on the felt or overlaps another card
-    // (gives fanned tableau columns crisp tactile separation along the top overlap seam).
-    if (in.contactAlpha > 0.001) {
-        float contactSigma = max(1.15 * in.cardScale, 0.5);
-        float contactMask = roundedBoxShadow(
-            -in.halfSize,
-            in.halfSize,
-            in.localPos,
-            contactSigma,
-            r
-        );
-        shadowA = max(shadowA, clamp(contactMask * in.contactAlpha, 0.0, 1.0));
-    }
-
     float3 bodyRGB = float3(0.0);
     float bodyA = 0.0;
 
@@ -543,6 +517,33 @@ fragment float4 cardFragment(CardVaryings in [[stage_in]],
 
             bodyRGB = texel.rgb * cardMask;
             bodyA = texel.a * cardMask;
+        }
+    }
+
+    // Analytical Gaussian rounded-rectangle soft shadow (zero extra shadow pass).
+    // Skipped for opaque interior pixels where (1.0 - bodyA) is 0 and shadowA is discarded.
+    float shadowA = 0.0;
+    if (bodyA < 0.999) {
+        float shadowMask = roundedBoxShadow(
+            -in.halfSize,
+            in.halfSize,
+            in.localPos - in.shadowOffsetLocal,
+            in.shadowSigma,
+            r
+        );
+        shadowA = clamp(shadowMask * in.shadowAlpha, 0.0, 1.0);
+        // Tight ambient contact occlusion when a card rests on the felt or overlaps another card
+        // (gives fanned tableau columns crisp tactile separation along the top overlap seam).
+        if (in.contactAlpha > 0.001) {
+            float contactSigma = max(1.15 * in.cardScale, 0.5);
+            float contactMask = roundedBoxShadow(
+                -in.halfSize,
+                in.halfSize,
+                in.localPos,
+                contactSigma,
+                r
+            );
+            shadowA = max(shadowA, clamp(contactMask * in.contactAlpha, 0.0, 1.0));
         }
     }
 

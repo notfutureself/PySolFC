@@ -74,6 +74,17 @@ public struct CardsetInfo: Identifiable, Equatable, Sendable {
     public var backURL: URL {
         URL(fileURLWithPath: directory).appendingPathComponent(defaultBack)
     }
+
+    /// A card back name from config.txt is usable only when it is a plain file name inside the
+    /// cardset folder: no path separators, no "..", no leading dot, and no symlink that leaves the folder.
+    public static func isSafeBackName(_ name: String, in directory: URL, fileManager: FileManager = .default) -> Bool {
+        guard !name.isEmpty, name != ".", name != "..", !name.hasPrefix(".") else { return false }
+        guard !name.contains("/"), !name.contains("\\"), !name.contains(":") else { return false }
+        let folder = directory.standardizedFileURL.resolvingSymlinksInPath().path
+        let file = directory.appendingPathComponent(name).standardizedFileURL.resolvingSymlinksInPath().path
+        let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+        return file.hasPrefix(prefix)
+    }
 }
 
 /// One table background from `data/tiles`.
@@ -173,12 +184,28 @@ public struct AssetLibrary: Equatable, Sendable {
         return AssetLibrary(cardsets: cardsets, tiles: tiles, sounds: SoundBank(files: sounds))
     }
 
-    /// The running app looks beside the current directory, beside the executable, and inside the bundle.
+    /// True for development builds (swift run / swift test). Release builds read only bundled resources.
+    public static var allowsDevelopmentSearch: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The running app looks inside the bundle. Development builds also look beside the current
+    /// directory and beside the executable, so swift run finds the repository data.
     public static func discoverInstalled(fileManager: FileManager = .default) -> AssetLibrary {
-        let cwd = URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
-        var roots = searchRoots(start: cwd, bundleResources: Bundle.main.resourceURL)
-        if let executable = Bundle.main.executableURL {
-            roots.append(contentsOf: searchRoots(start: executable.deletingLastPathComponent()))
+        var roots: [URL] = []
+        if let bundleResources = Bundle.main.resourceURL {
+            roots.append(bundleResources)
+        }
+        if allowsDevelopmentSearch {
+            let cwd = URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
+            roots.append(contentsOf: searchRoots(start: cwd))
+            if let executable = Bundle.main.executableURL {
+                roots.append(contentsOf: searchRoots(start: executable.deletingLastPathComponent()))
+            }
         }
         return discover(roots: roots, fileManager: fileManager)
     }
@@ -310,7 +337,9 @@ enum CardsetParser {
         if !preferred.isEmpty, !backs.contains(preferred) {
             backs.insert(preferred, at: 0)
         }
-        let back = backs.first ?? preferred
+        // config.txt comes from disk, so drop any back name that would leave the cardset folder.
+        backs = backs.filter { CardsetInfo.isSafeBackName($0, in: directory, fileManager: fileManager) }
+        let back = backs.first ?? ""
         guard !back.isEmpty else { return nil }
         let sample = directory.appendingPathComponent(CardsetNames.faceFile(rank: .ace, suit: .clubs, ext: ext))
         guard fileManager.fileExists(atPath: sample.path) else { return nil }

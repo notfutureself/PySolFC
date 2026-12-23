@@ -98,7 +98,8 @@ enum MenuCatalog {
         case .dealStock:
             return MenuShortcut(key: .space, modifiers: [])
         case .rules:
-            return MenuShortcut(key: "/", modifiers: [.command, .shift])
+            // Command-? (Shift-Command-/) is the standard Help shortcut, so Rules uses Option-Command-R.
+            return MenuShortcut(key: "r", modifiers: [.command, .option])
         case .find:
             return MenuShortcut(key: "f", modifiers: .command)
         case .showGame:

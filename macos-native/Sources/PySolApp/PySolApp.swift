@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppRuntime.model.stopSolvableSearchForQuit()
+        AppRuntime.model.persist()
     }
 }
 

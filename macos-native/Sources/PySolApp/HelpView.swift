@@ -231,5 +231,7 @@ struct HelpMenuButton: View {
         Button(HelpContent.text("help.menu", model.catalogLanguage)) {
             openWindow(id: HelpWindow.sceneID)
         }
+        // Apple HIG keyboards: Command-Question mark opens the app's Help.
+        .keyboardShortcut("?", modifiers: .command)
     }
 }

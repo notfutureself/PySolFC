@@ -14,6 +14,9 @@ struct TableScreen: View {
                 .ignoresSafeArea(edges: .top)
             // The same translucent material as the sidebar, across the top of the table under the
             // native toolbar title and subtitle, so both stay legible over the dark felt.
+            // This is the chosen visual design ("option A"). Kept for the pre-release: the native
+            // alternatives (toolbar background, scroll edge effect) draw the system's own look and
+            // would change the approved appearance, so any change here is an intentional design decision.
             GeometryReader { proxy in
                 let top = proxy.safeAreaInsets.top
                 Rectangle()
@@ -60,12 +63,12 @@ struct TableScreen: View {
             .animation(TableMotion.fade, value: model.statusNote)
             .allowsHitTesting(false)
             Group {
-                if model.game.state.won {
+                if model.victoryCelebrationVisible {
                     WinOverlay(model: model)
                         .transition(.opacity)
                 }
             }
-            .animation(TableMotion.fade, value: model.game.state.won)
+            .animation(TableMotion.fade, value: model.victoryCelebrationVisible)
         }
         .popover(isPresented: $model.showRules, arrowEdge: .bottom) {
             RulesPopover(model: model, meta: model.rulesMetadata)
@@ -97,6 +100,29 @@ private struct ColumnSpanProbe: NSViewRepresentable {
         if let hidden = TableColumnSpan.sidebarIsHidden(from: nsView) {
             nsView.onSidebarHidden(hidden)
         }
+        nsView.wakeTracking()
+    }
+
+    static func dismantleNSView(_ nsView: ColumnSpanView, coordinator: ()) {
+        nsView.tearDown()
+    }
+}
+
+/// Weak-target proxy so CADisplayLink never retains ColumnSpanView.
+@MainActor
+private final class ColumnSpanDisplayLinkProxy: NSObject {
+    weak var owner: ColumnSpanView?
+
+    init(owner: ColumnSpanView) {
+        self.owner = owner
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let owner else {
+            link.invalidate()
+            return
+        }
+        owner.tick(link)
     }
 }
 
@@ -105,53 +131,105 @@ final class ColumnSpanView: NSView {
     var onWindow: (NSWindow?) -> Void = { _ in }
     var onSidebarHidden: (Bool) -> Void = { _ in }
     private var displayLink: CADisplayLink?
+    private var windowObservers: [NSObjectProtocol] = []
     private var last: TableColumnSpan?
+    private var lastSidebarHidden: Bool?
     private var pending: TableColumnSpan?
     private var deliverQueued = false
+    private var settleDeadline: CFTimeInterval = 0
+    private static let settleWindow: CFTimeInterval = 0.45
+
+    var isDisplayLinkPaused: Bool { displayLink?.isPaused ?? true }
+    var hasActiveDisplayLink: Bool { displayLink != nil }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         if newWindow == nil {
-            stopDisplayLink()
+            tearDown()
         }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         onWindow(window)
-        stopDisplayLink()
+        tearDown()
         guard let window else { return }
         // CADisplayLink's own factory is unavailable on macOS. The window's link follows that display's refresh.
-        let link = window.displayLink(target: self, selector: #selector(tick(_:)))
+        let proxy = ColumnSpanDisplayLinkProxy(owner: self)
+        let link = window.displayLink(target: proxy, selector: #selector(ColumnSpanDisplayLinkProxy.tick(_:)))
+        link.isPaused = true
         link.add(to: .main, forMode: .common)
         displayLink = link
+        installObservers(for: window)
         sample()
+        wakeTracking()
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
-        _ = link
-        sample()
+    override func layout() {
+        super.layout()
+        wakeTracking()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        wakeTracking()
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        wakeTracking()
+    }
+
+    func wakeTracking(duration: CFTimeInterval = ColumnSpanView.settleWindow) {
+        guard let window, window.isVisible else {
+            displayLink?.isPaused = true
+            return
+        }
+        settleDeadline = max(settleDeadline, CACurrentMediaTime() + duration)
+        displayLink?.isPaused = false
+    }
+
+    fileprivate func tick(_ link: CADisplayLink) {
+        guard let window, window.isVisible else {
+            link.isPaused = true
+            return
+        }
+        let changed = sample()
+        let now = CACurrentMediaTime()
+        if changed {
+            settleDeadline = max(settleDeadline, now + Self.settleWindow)
+        } else if now >= settleDeadline {
+            link.isPaused = true
+        }
     }
 
     /// The sidebar moves on the display refresh. A fixed timer falls between those frames, so the
     /// cards step. Sampling from `layout` re-enters the sidebar list, so the link measures the
     /// column and the next turn applies the newest width. One turn is a single frame, in step with the slide.
-    private func sample() {
-        if let window {
-            FullscreenSidebarTitlebar.sync(window: window)
-        }
+    @discardableResult
+    private func sample() -> Bool {
+        var changed = false
         if let hidden = TableColumnSpan.sidebarIsHidden(from: self) {
+            if lastSidebarHidden != hidden {
+                lastSidebarHidden = hidden
+                changed = true
+                if let window {
+                    FullscreenSidebarTitlebar.sync(window: window)
+                }
+            }
             onSidebarHidden(hidden)
         }
-        guard let span = TableColumnSpan.measure(from: self) else { return }
-        if let last, last.nearlyEquals(span) { return }
+        guard let span = TableColumnSpan.measure(from: self) else { return changed }
+        if let last, last.nearlyEquals(span) { return changed }
         last = span
         pending = span
-        guard !deliverQueued else { return }
+        changed = true
+        guard !deliverQueued else { return changed }
         deliverQueued = true
         DispatchQueue.main.async { [weak self] in
             self?.deliver()
         }
+        return changed
     }
 
     private func deliver() {
@@ -161,9 +239,89 @@ final class ColumnSpanView: NSView {
         onChange(pending)
     }
 
-    private func stopDisplayLink() {
+    private func installObservers(for window: NSWindow) {
+        let center = NotificationCenter.default
+        windowObservers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.window?.occlusionState.contains(.visible) == true {
+                    self.wakeTracking()
+                } else {
+                    self.displayLink?.isPaused = true
+                }
+            }
+        })
+        windowObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.displayLink?.isPaused = true
+            }
+        })
+        let wakeNames: [Notification.Name] = [
+            NSWindow.didResizeNotification,
+            NSWindow.willStartLiveResizeNotification,
+            NSWindow.didEndLiveResizeNotification,
+            NSWindow.willEnterFullScreenNotification,
+            NSWindow.didEnterFullScreenNotification,
+            NSWindow.willExitFullScreenNotification,
+            NSWindow.didExitFullScreenNotification,
+        ]
+        for name in wakeNames {
+            windowObservers.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let w = self.window {
+                        FullscreenSidebarTitlebar.sync(window: w)
+                    }
+                    self.wakeTracking()
+                }
+            })
+        }
+        let splitNames: [Notification.Name] = [
+            NSSplitView.willResizeSubviewsNotification,
+            NSSplitView.didResizeSubviewsNotification,
+        ]
+        for name in splitNames {
+            windowObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let split = note.object as? NSSplitView
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, split?.window === window else { return }
+                    self.wakeTracking()
+                }
+            })
+        }
+        // Sidebar slides move the detail column's origin without resizing ColumnSpanView itself.
+        // Observe frame changes along the ancestor chain up to the enclosing NSSplitView and its panes.
+        var watchedViews: [NSView] = []
+        var cursor: NSView? = self
+        while let current = cursor {
+            watchedViews.append(current)
+            if let split = current as? NSSplitView {
+                watchedViews.append(contentsOf: split.subviews)
+                break
+            }
+            cursor = current.superview
+        }
+        var seenIDs = Set<ObjectIdentifier>()
+        for view in watchedViews {
+            let id = ObjectIdentifier(view)
+            guard seenIDs.insert(id).inserted else { continue }
+            view.postsFrameChangedNotifications = true
+            windowObservers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.wakeTracking()
+                }
+            })
+        }
+    }
+
+    func tearDown() {
         displayLink?.invalidate()
         displayLink = nil
+        let center = NotificationCenter.default
+        for token in windowObservers {
+            center.removeObserver(token)
+        }
+        windowObservers.removeAll()
     }
 }
 
@@ -364,16 +522,18 @@ struct TableCanvas: View {
         let metrics = geometry.metrics
         let held = model.heldCardIDs
         let absent = model.absentCardIDs
+        let gatheringIDs = model.gatheringCardIDs
+        let geometryCardIDs = Set(geometry.cards.map(\.cardID))
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: absent)
         let dealingIDs = model.stockDealIDs
         let lingering = model.lingeringFrames().filter { frame in
-            !geometry.cards.contains { $0.cardID == frame.cardID }
-                && !model.gatheringCardIDs.contains(frame.cardID)
+            !geometryCardIDs.contains(frame.cardID)
+                && !gatheringIDs.contains(frame.cardID)
                 && !dealingIDs.contains(frame.cardID)
         }
         let lingeringIDs = Set(lingering.map(\.cardID))
         let revealed = home.filter { frame in
-            !geometry.cards.contains { $0.cardID == frame.cardID }
+            !geometryCardIDs.contains(frame.cardID)
                 && !lingeringIDs.contains(frame.cardID)
         }
         let revealedIDs = Set(revealed.map(\.cardID))
@@ -385,13 +545,16 @@ struct TableCanvas: View {
         )
         let scene = buildMetalScene(
             geometry: geometry,
+            geometryCardIDs: geometryCardIDs,
             piles: piles,
             held: held,
             absent: absent,
             home: home,
             revealed: revealed,
             lingering: lingering,
+            lingeringIDs: lingeringIDs,
             gathering: gathering,
+            gatheringIDs: gatheringIDs,
             dealing: dealing,
             dealingIDs: dealingIDs,
             metrics: metrics
@@ -412,21 +575,28 @@ struct TableCanvas: View {
                     metalSlotSymbolView(slot, metrics: metrics)
                 }
             }
+            // VoiceOver proxies for piles with no card on them (empty foundations, free cells,
+            // columns, an empty stock). They draw nothing.
+            ForEach(geometry.slots) { slot in
+                if piles.indices.contains(slot.pile), piles[slot.pile].cards.isEmpty {
+                    accessibilitySlotProxy(slot, metrics: metrics)
+                }
+            }
             ForEach(lingering) { frame in
                 if let card = coveredCard(frame) {
                     metalCardMarker(card, frame: frame, metrics: metrics, role: .linger)
                 }
             }
             if let cover = model.stockDealCover,
-               !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+               !geometryCardIDs.contains(cover.cardID),
                !revealedIDs.contains(cover.cardID),
-               !lingering.contains(where: { $0.cardID == cover.cardID }),
+               !lingeringIDs.contains(cover.cardID),
                !dealingIDs.contains(cover.cardID),
                let card = coveredCard(cover) {
                 metalCardMarker(card, frame: cover, metrics: metrics, role: .linger)
             }
             ForEach(geometry.cards) { frame in
-                if !model.gatheringCardIDs.contains(frame.cardID),
+                if !gatheringIDs.contains(frame.cardID),
                    !dealingIDs.contains(frame.cardID),
                    !held.contains(frame.cardID),
                    let card = model.card(at: frame) {
@@ -455,6 +625,7 @@ struct TableCanvas: View {
                         .background(Color.clear, in: Capsule())
                         .position(x: slot.rect.midX, y: slot.rect.maxY + 8 * metrics.scale)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -477,27 +648,32 @@ struct TableCanvas: View {
         let metrics = geometry.metrics
         let held = model.heldCardIDs
         let absent = model.absentCardIDs
+        let gatheringIDs = model.gatheringCardIDs
+        let geometryCardIDs = Set(geometry.cards.map(\.cardID))
         let home = DragReveal.homeFrames(cards: geometry.cards, piles: piles, held: absent)
         let dealingIDs = model.stockDealIDs
         let lingering = model.lingeringFrames().filter { frame in
-            !geometry.cards.contains { $0.cardID == frame.cardID }
-                && !model.gatheringCardIDs.contains(frame.cardID)
+            !geometryCardIDs.contains(frame.cardID)
+                && !gatheringIDs.contains(frame.cardID)
                 && !dealingIDs.contains(frame.cardID)
         }
         let lingeringIDs = Set(lingering.map(\.cardID))
         let revealed = home.filter { frame in
-            !geometry.cards.contains { $0.cardID == frame.cardID }
+            !geometryCardIDs.contains(frame.cardID)
                 && !lingeringIDs.contains(frame.cardID)
         }
         return canvas.buildMetalScene(
             geometry: geometry,
+            geometryCardIDs: geometryCardIDs,
             piles: piles,
             held: held,
             absent: absent,
             home: home,
             revealed: revealed,
             lingering: lingering,
+            lingeringIDs: lingeringIDs,
             gathering: model.suitGather,
+            gatheringIDs: gatheringIDs,
             dealing: model.stockDeal,
             dealingIDs: dealingIDs,
             metrics: metrics
@@ -506,23 +682,29 @@ struct TableCanvas: View {
 
     private func buildMetalScene(
         geometry: TableGeometry,
+        geometryCardIDs: Set<Int>,
         piles: [Pile],
         held: Set<Int>,
         absent: Set<Int>,
         home: [CardFrame],
         revealed: [CardFrame],
         lingering: [CardFrame],
+        lingeringIDs: Set<Int>,
         gathering: [CardFrame],
+        gatheringIDs: Set<Int>,
         dealing: [StockDealCard],
         dealingIDs: Set<Int>,
         metrics: CardMetrics
     ) -> MetalTableScene {
         var slots: [SlotInstance] = []
         slots.reserveCapacity(geometry.slots.count)
-        let showAllSlotsForCascade = model.game.state.won
+        let showAllSlotsForCascade = model.victoryCelebrationVisible
         for slot in geometry.slots {
-            guard piles.indices.contains(slot.pile),
-                  showAllSlotsForCascade || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+            guard slot.rect.width > 0, slot.rect.height > 0,
+                  piles.indices.contains(slot.pile),
+                  showAllSlotsForCascade
+                    || piles[slot.pile].kind == .foundation
+                    || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
             let ring = slotRing(slot)
             let height = min(slot.rect.height, metrics.height)
             slots.append(SlotInstance(
@@ -538,9 +720,12 @@ struct TableCanvas: View {
 
         var slotGlyphs: [TableDecorator] = []
         for slot in geometry.slots {
-            guard piles.indices.contains(slot.pile),
-                  showAllSlotsForCascade || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
-            let symbol = model.placeholder(for: slot)
+            guard slot.rect.width > 0, slot.rect.height > 0,
+                  piles.indices.contains(slot.pile),
+                  showAllSlotsForCascade
+                    || piles[slot.pile].kind == .foundation
+                    || DragReveal.showsEmptyOutline(piles[slot.pile], held: absent) else { continue }
+            let symbol = model.slotPlaceholderSymbol(for: slot)
             guard !symbol.isEmpty else { continue }
             slotGlyphs.append(TableDecorator(
                 style: .slotSymbol,
@@ -549,7 +734,7 @@ struct TableCanvas: View {
                 scale: Float(metrics.scale)
             ))
         }
-        let absentFromResting = absent.union(dealingIDs).union(model.gatheringCardIDs)
+        let absentFromResting = absent.union(dealingIDs).union(gatheringIDs)
         let drawnCountsByPile = Dictionary(grouping: geometry.cards, by: \.pile).mapValues(\.count)
         var stackRestingCounts: [Int: Int] = [:]
         for slot in geometry.slots where piles.indices.contains(slot.pile) {
@@ -658,16 +843,16 @@ struct TableCanvas: View {
         }
         let revealedIDs = Set(revealed.map(\.cardID))
         if let cover = model.stockDealCover,
-           !geometry.cards.contains(where: { $0.cardID == cover.cardID }),
+           !geometryCardIDs.contains(cover.cardID),
            !revealedIDs.contains(cover.cardID),
-           !lingering.contains(where: { $0.cardID == cover.cardID }),
+           !lingeringIDs.contains(cover.cardID),
            !dealingIDs.contains(cover.cardID),
            let card = coveredCard(cover) {
             entries.append((cover.z, order, makeCardInstance(card, frame: cover, homeFrames: home, role: .linger)))
             order += 1
         }
         for frame in geometry.cards {
-            if !model.gatheringCardIDs.contains(frame.cardID),
+            if !gatheringIDs.contains(frame.cardID),
                !dealingIDs.contains(frame.cardID),
                !held.contains(frame.cardID),
                let card = model.card(at: frame) {
@@ -732,7 +917,7 @@ struct TableCanvas: View {
             return instance
         }
         var scene = MetalTableScene(slots: slots, slotGlyphs: slotGlyphs, cards: instances, pileBadges: pileBadges)
-        scene.won = model.game.state.won
+        scene.won = model.victoryCelebrationVisible
         scene.spawnTransitions = model.spawnTransitions
         scene.dealSerial = model.dealSerial
         scene.dealOrigin = dealOrigin(geometry: geometry)
@@ -911,6 +1096,7 @@ struct TableCanvas: View {
                 .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
                 .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
                 .animation(nil, value: metrics.scale)
         }
     }
@@ -931,7 +1117,39 @@ struct TableCanvas: View {
             .position(x: frame.rect.midX, y: frame.rect.midY)
             .offset(offset)
             .allowsHitTesting(false)
-            .accessibilityLabel(card.faceUp ? card.named(model.catalogLanguage) : StringCatalog.text("card.faceDown", model.catalogLanguage))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityCardLabel(card, frame: frame))
+            .modifier(TableCardAccessibilityActions(model: model, frame: frame, enabled: role == .resting))
+    }
+
+    private func accessibilityCardLabel(_ card: Card, frame: CardFrame) -> String {
+        let piles = model.game.state.piles
+        guard piles.indices.contains(frame.pile) else {
+            return card.faceUp ? card.named(model.catalogLanguage) : StringCatalog.text("card.faceDown", model.catalogLanguage)
+        }
+        return TableAccessibilityCopy.cardLabel(
+            card: card,
+            pile: piles[frame.pile],
+            index: frame.index,
+            selected: model.accessibilityIsSelected(frame),
+            language: model.catalogLanguage
+        )
+    }
+
+    /// Invisible VoiceOver proxy for an empty pile: label with the pile name, and a drop action
+    /// while a selection can land there. Stock slots deal.
+    private func accessibilitySlotProxy(_ slot: SlotFrame, metrics: CardMetrics) -> some View {
+        let piles = model.game.state.piles
+        let label = piles.indices.contains(slot.pile)
+            ? TableAccessibilityCopy.slotLabel(pile: piles[slot.pile], language: model.catalogLanguage)
+            : ""
+        return Color.clear
+            .frame(width: slot.rect.width, height: min(slot.rect.height, metrics.height))
+            .position(x: slot.rect.midX, y: slot.rect.minY + metrics.height / 2)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .modifier(TableSlotAccessibilityActions(model: model, slot: slot))
     }
 
     private var resolvedArea: CGSize {
@@ -1333,10 +1551,11 @@ struct SettingsLabel: View {
 
 private struct WinOverlay: View {
     var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            WinSparkle()
+            WinSparkle(animated: TableAccessibilityCopy.animatesVictoryRain(reduceMotion: reduceMotion))
                 .allowsHitTesting(false)
             VStack(spacing: 8) {
                 Text(model.text("win.title"))
@@ -1359,26 +1578,78 @@ private struct WinOverlay: View {
     }
 }
 
+/// Falling suit rain on victory. With Reduce Motion (`animated == false`) the same suits stay
+/// still in a ring, so the celebration remains without continuous movement.
 private struct WinSparkle: View {
+    var animated: Bool = true
+    @State private var start: Date?
+    @State private var settled = false
+    /// The rain plays at 120 fps for this long, then settles with every suit faded out.
+    private static let settleDuration: TimeInterval = 6
+    /// Length of the final fade, in seconds.
+    private static let fadeDuration: TimeInterval = 1.2
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 120.0)) { timeline in
+        if animated {
+            if settled {
+                // Settled: nothing is drawn and no timeline runs.
+                Color.clear
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 120.0)) { timeline in
+                    rain(time: timeline.date.timeIntervalSinceReferenceDate,
+                         opacity: fade(at: timeline.date))
+                }
+                .onAppear { if start == nil { start = Date() } }
+                .task {
+                    try? await Task.sleep(for: .seconds(Self.settleDuration))
+                    settled = true
+                }
+            }
+        } else {
             Canvas { context, size in
-                let time = timeline.date.timeIntervalSinceReferenceDate
                 let symbols = ["♠", "♥", "♦", "♣"]
-                for index in 0..<16 {
-                    let phase = time * 0.35 + Double(index) * 0.55
-                    let x = (sin(phase) * 0.42 + 0.5) * size.width
-                    let travel = (time * 36 + Double(index) * 48).truncatingRemainder(dividingBy: size.height + 40)
-                    let y = travel - 20
-                    let symbol = symbols[index % symbols.count]
-                    let alpha = 0.28 + 0.25 * abs(sin(phase))
+                let radius = min(size.width, size.height) * 0.32
+                for index in 0..<12 {
+                    let angle = Double(index) / 12 * 2 * Double.pi - Double.pi / 2
+                    let point = CGPoint(
+                        x: size.width / 2 + CGFloat(cos(angle)) * radius * 1.4,
+                        y: size.height / 2 + CGFloat(sin(angle)) * radius
+                    )
                     context.draw(
-                        Text(symbol)
+                        Text(symbols[index % symbols.count])
                             .font(.system(size: 22))
-                            .foregroundColor(.white.opacity(alpha)),
-                        at: CGPoint(x: x, y: y)
+                            .foregroundStyle(.white.opacity(0.35)),
+                        at: point
                     )
                 }
+            }
+        }
+    }
+
+    private func fade(at date: Date) -> Double {
+        guard let start else { return 1 }
+        let elapsed = date.timeIntervalSince(start)
+        let fadeStart = Self.settleDuration - Self.fadeDuration
+        guard elapsed > fadeStart else { return 1 }
+        return max(0, 1 - (elapsed - fadeStart) / Self.fadeDuration)
+    }
+
+    private func rain(time: TimeInterval, opacity: Double = 1) -> some View {
+    Canvas { context, size in
+            let symbols = ["♠", "♥", "♦", "♣"]
+            for index in 0..<16 {
+                let phase = time * 0.35 + Double(index) * 0.55
+                let x = (sin(phase) * 0.42 + 0.5) * size.width
+                let travel = (time * 36 + Double(index) * 48).truncatingRemainder(dividingBy: size.height + 40)
+                let y = travel - 20
+                let symbol = symbols[index % symbols.count]
+                let alpha = 0.28 + 0.25 * abs(sin(phase))
+                context.draw(
+                    Text(symbol)
+                        .font(.system(size: 22))
+                        .foregroundStyle(.white.opacity(alpha * opacity)),
+                    at: CGPoint(x: x, y: y)
+                )
             }
         }
     }

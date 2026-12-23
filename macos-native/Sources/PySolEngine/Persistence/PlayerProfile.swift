@@ -159,11 +159,18 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     }
 
     public func dealNumber(for gameID: String) -> Int {
-        dealNumbers[gameID] ?? 1
+        DealNumberLimits.clamp(dealNumbers[gameID] ?? 1)
     }
 
     public mutating func noteDeal(_ number: Int, for gameID: String) {
-        dealNumbers[gameID] = max(0, number)
+        dealNumbers[gameID] = DealNumberLimits.clamp(number)
+    }
+
+    /// Brings deal numbers restored from a saved profile into the allowed range.
+    public mutating func clampDealNumbers() {
+        for (id, number) in dealNumbers {
+            dealNumbers[id] = DealNumberLimits.clamp(number)
+        }
     }
 
     public mutating func noteResult(gameID: String, won: Bool, moves: Int, seconds: Double) {

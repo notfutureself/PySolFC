@@ -65,6 +65,8 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<string>public.app-category.board-games</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.0</string>
+	<key>LSSupportsGameMode</key>
+	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

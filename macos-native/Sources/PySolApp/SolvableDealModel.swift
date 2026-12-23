@@ -7,19 +7,39 @@ extension AppModel {
     }
 
     var currentDealStartedSolvable: Bool {
-        mergedSolvableDeals.contains(game.state.dealNumber)
+        knownSolvableDealSet(for: game.metadata.id).contains(game.state.dealNumber)
     }
 
     var mergedSolvableDeals: [Int] {
         knownSolvableDeals(for: game.metadata.id)
     }
 
+    func invalidateSolvableDealCache() {
+        cachedMergedSolvableDeals.removeAll(keepingCapacity: true)
+        cachedMergedSolvableSets.removeAll(keepingCapacity: true)
+    }
+
     func knownSolvableDeals(for gameID: String) -> [Int] {
-        SolvableDealList.merged(
+        if let cached = cachedMergedSolvableDeals[gameID] {
+            return cached
+        }
+        let merged = SolvableDealList.merged(
             [bundledSolvableDeals[gameID] ?? SolvableDealList(gameID: gameID),
              localSolvableDeals[gameID] ?? SolvableDealList(gameID: gameID)],
             gameID: gameID
         ).deals
+        solvableDealMergeCount += 1
+        cachedMergedSolvableDeals[gameID] = merged
+        cachedMergedSolvableSets[gameID] = Set(merged)
+        return merged
+    }
+
+    func knownSolvableDealSet(for gameID: String) -> Set<Int> {
+        if let cached = cachedMergedSolvableSets[gameID] {
+            return cached
+        }
+        _ = knownSolvableDeals(for: gameID)
+        return cachedMergedSolvableSets[gameID] ?? []
     }
 
     func knownSolvableCount(for gameID: String) -> Int {

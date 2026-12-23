@@ -204,7 +204,8 @@ enum HelpContent {
                 HelpShortcut(keys: ["⇧", "⌘", "Z"], labelKey: "toolbar.redo"),
                 HelpShortcut(keys: ["H"], labelKey: "toolbar.hint"),
                 HelpShortcut(keys: ["␣"], labelKey: "menu.dealFromStock"),
-                HelpShortcut(keys: ["⇧", "⌘", "/"], labelKey: "toolbar.rules")
+                HelpShortcut(keys: ["⌥", "⌘", "R"], labelKey: "toolbar.rules"),
+                HelpShortcut(keys: ["⇧", "⌘", "/"], labelKey: "help.menu")
             ]),
             .callout("help.keys.noShortcut", symbol: "info.circle")
         ]),

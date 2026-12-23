@@ -83,9 +83,15 @@ enum MetalLibraryLoader {
         for bundle in bundles {
             if let url = bundle.url(forResource: "CardTableShaders", withExtension: "metal") { return url }
         }
+        // The source-tree fallback is only for development runs. Release builds ship default.metallib,
+        // and leaving #filePath out of them keeps the build machine path out of the binary.
+        #if DEBUG
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let dev = here.appendingPathComponent("Shaders/\(sourceFileName)")
         return FileManager.default.fileExists(atPath: dev.path) ? dev : nil
+        #else
+        return nil
+        #endif
     }
 }
 
@@ -110,8 +116,25 @@ final class MetalTableRenderer {
     private let clampSampler: MTLSamplerState
     private let repeatSampler: MTLSamplerState
     private let cardSampler: MTLSamplerState
+    static let maxCachedTiles = 4
     private var tileCache: [ObjectIdentifier: (NSImage, MTLTexture)] = [:]
+    private var tileCacheOrder: [ObjectIdentifier] = []
     private var cachedAtlas: CardTextureAtlas?
+
+    /// Reusable triple-buffered GPU storage for CardInstance arrays, eliminating per-frame
+    /// device.makeBuffer allocations when >= 37 cards exceed Metal's 4096 B setVertexBytes cap.
+    private var cardInstanceBuffers: [MTLBuffer?] = [nil, nil, nil]
+    private var cardBufferSlot = 0
+    private var stationaryScratch: [CardInstance] = []
+    private var movingScratch: [CardInstance] = []
+
+    /// Diagnostic counters inspected by unit tests.
+    private(set) var cardInstanceBufferAllocations = 0
+    private(set) var fullAtlasBuildCount = 0
+    private(set) var backOnlyAtlasUpdateCount = 0
+
+    /// Number of table textures currently cached. Tests read this.
+    var tileCacheCount: Int { tileCache.count }
     /// 1x1 transparent placeholder bound when there is no table image.
     private let emptyTexture: MTLTexture
 
@@ -202,8 +225,25 @@ final class MetalTableRenderer {
             theme: theme,
             backingScale: backingScale
         )
-        if let cachedAtlas, cachedAtlas.key == key {
-            return cachedAtlas
+        if let cachedAtlas {
+            if cachedAtlas.key == key {
+                return cachedAtlas
+            }
+            if cachedAtlas.key.cardsetID == key.cardsetID,
+               cachedAtlas.key.backingScale == key.backingScale,
+               let updated = cachedAtlas.updateBack(
+                   commandQueue: commandQueue,
+                   cardsetID: cardsetID,
+                   cardset: cardset,
+                   classicDeckURL: classicDeckURL,
+                   art: art,
+                   theme: theme,
+                   backingScale: backingScale
+               ) {
+                self.cachedAtlas = updated
+                backOnlyAtlasUpdateCount += 1
+                return updated
+            }
         }
         let built = CardTextureAtlas.build(
             device: device,
@@ -217,15 +257,22 @@ final class MetalTableRenderer {
         )
         if let built {
             cachedAtlas = built
+            fullAtlasBuildCount += 1
         }
         return built
     }
 
-    /// GPU texture for a table image, cached per NSImage instance.
+    /// GPU texture for a table image, cached per NSImage instance with an LRU cap.
     func texture(for image: NSImage?) -> MTLTexture? {
         guard let image else { return nil }
         let key = ObjectIdentifier(image)
-        if let cached = tileCache[key], cached.0 === image { return cached.1 }
+        if let cached = tileCache[key], cached.0 === image {
+            if let idx = tileCacheOrder.firstIndex(of: key) {
+                tileCacheOrder.remove(at: idx)
+            }
+            tileCacheOrder.append(key)
+            return cached.1
+        }
         var rect = CGRect(origin: .zero, size: image.size)
         guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
         let width = cg.width, height = cg.height
@@ -245,9 +292,16 @@ final class MetalTableRenderer {
             blit.generateMipmaps(for: loaded)
             blit.endEncoding()
             buffer.commit()
-            buffer.waitUntilCompleted()
         }
         tileCache[key] = (image, loaded)
+        if let idx = tileCacheOrder.firstIndex(of: key) {
+            tileCacheOrder.remove(at: idx)
+        }
+        tileCacheOrder.append(key)
+        while tileCacheOrder.count > Self.maxCachedTiles {
+            let evicted = tileCacheOrder.removeFirst()
+            tileCache.removeValue(forKey: evicted)
+        }
         return loaded
     }
 
@@ -307,37 +361,82 @@ final class MetalTableRenderer {
         // Empty-slot glyphs sit on the felt and slots, under every card.
         drawDecorators(slotGlyphs, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
 
-        // Stationary cards first, then badges, then dragged/flying cards. Cards are sorted by
-        // stacking order, and moving cards carry flagMoving, but split defensively so a moving
-        // card is never drawn before a badge.
-        let stationary = cards.filter { ($0.flags & CardInstance.flagMoving) == 0 }
-        let moving = cards.filter { ($0.flags & CardInstance.flagMoving) != 0 }
-        drawCards(stationary, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+        // Stationary cards first, then badges, then dragged/flying cards. Partition in one pass
+        // into reusable scratch arrays and upload both ranges into one ring-buffered MTLBuffer.
+        stationaryScratch.removeAll(keepingCapacity: true)
+        movingScratch.removeAll(keepingCapacity: true)
+        for card in cards {
+            if (card.flags & CardInstance.flagMoving) == 0 {
+                stationaryScratch.append(card)
+            } else {
+                movingScratch.append(card)
+            }
+        }
+        let stride = MemoryLayout<CardInstance>.stride
+        let stationaryCount = stationaryScratch.count
+        let movingCount = movingScratch.count
+        let totalCount = stationaryCount + movingCount
+        let totalBytes = totalCount * stride
+        let frameBuffer: MTLBuffer? = (totalBytes > 0 && cardAtlas != nil) ? acquireCardInstanceBuffer(bytes: totalBytes) : nil
+        if let frameBuffer {
+            let base = frameBuffer.contents()
+            if stationaryCount > 0 {
+                stationaryScratch.withUnsafeBytes { raw in
+                    if let src = raw.baseAddress {
+                        memcpy(base, src, stationaryCount * stride)
+                    }
+                }
+            }
+            if movingCount > 0 {
+                movingScratch.withUnsafeBytes { raw in
+                    if let src = raw.baseAddress {
+                        memcpy(base.advanced(by: stationaryCount * stride), src, movingCount * stride)
+                    }
+                }
+            }
+        }
+
+        if let frameBuffer, stationaryCount > 0, let cardAtlas {
+            drawCards(buffer: frameBuffer, offset: 0, count: stationaryCount, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+        }
         drawDecorators(pileBadges, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
-        drawCards(moving, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+        if let frameBuffer, movingCount > 0, let cardAtlas {
+            drawCards(buffer: frameBuffer, offset: stationaryCount * stride, count: movingCount, encoder: encoder, xform: &xform, cardAtlas: cardAtlas)
+        }
 
         encoder.endEncoding()
     }
 
+    private func acquireCardInstanceBuffer(bytes: Int) -> MTLBuffer? {
+        let slot = cardBufferSlot
+        cardBufferSlot = (cardBufferSlot + 1) % cardInstanceBuffers.count
+        if let existing = cardInstanceBuffers[slot], existing.length >= bytes {
+            return existing
+        }
+        // Round up to at least 16 KB (enough for >140 cards) so growth happens at most once.
+        let capacity = max(16_384, ((bytes + 4095) / 4096) * 4096)
+        guard let created = device.makeBuffer(length: capacity, options: .storageModeShared) else {
+            return nil
+        }
+        cardInstanceBuffers[slot] = created
+        cardInstanceBufferAllocations += 1
+        return created
+    }
+
     private func drawCards(
-        _ cards: [CardInstance],
+        buffer: MTLBuffer,
+        offset: Int,
+        count: Int,
         encoder: MTLRenderCommandEncoder,
         xform: inout TableTransform,
-        cardAtlas: CardTextureAtlas?
+        cardAtlas: CardTextureAtlas
     ) {
-        guard !cards.isEmpty, let cardAtlas else { return }
-        let cardBytes = MemoryLayout<CardInstance>.stride * cards.count
         encoder.setRenderPipelineState(cardPipeline)
-        if cardBytes <= 4096 {
-            var list = cards
-            encoder.setVertexBytes(&list, length: cardBytes, index: 0)
-        } else if let buf = device.makeBuffer(bytes: cards, length: cardBytes, options: .storageModeShared) {
-            encoder.setVertexBuffer(buf, offset: 0, index: 0)
-        }
+        encoder.setVertexBuffer(buffer, offset: offset, index: 0)
         encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
         encoder.setFragmentTexture(cardAtlas.texture, index: 0)
         encoder.setFragmentSamplerState(cardSampler, index: 0)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: cards.count)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
 
     private func drawDecorators(

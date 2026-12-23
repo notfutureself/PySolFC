@@ -5,12 +5,12 @@ import PySolEngine
 @testable import PySolApp
 
 @MainActor
-@Test func spiderDragGathersTheCompletedSuitOnTheColumn() async throws {
+@Test func spiderDragStartsSpreadAndFliesDirectlyToFoundation() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PySolNative-spider-gather-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
-    model.suitGatherPace = 1
+    model.suitGatherPace = 0.05
     let planted = try plantedSpiderJoin()
     model.installGame(planted.game)
     let area = CGSize(width: 1100, height: 800)
@@ -29,122 +29,137 @@ import PySolEngine
     #expect(housed == 13)
     #expect(model.game.state.score == 13)
     #expect(model.suitGather.count == 13)
+
+    // All 13 cards start at their actual spread tableau positions (NOT snapped to the King or column top).
     let xs = Set(model.suitGather.map { ($0.rect.minX * 10).rounded() })
     #expect(xs.count == 1)
     #expect(abs((model.suitGather.first?.rect.minX ?? 0) - destination.rect.minX) < 1)
+    let distinctYs = Set(model.suitGather.map { Int($0.rect.minY.rounded()) })
+    #expect(distinctYs.count == 13)
+    let kingFrame = try #require(model.suitGather.min { $0.index < $1.index })
+    // There is a Five above the King in plantedSpiderJoin, so the King must NOT snap to the column's top slot.
+    #expect(kingFrame.rect.minY > destination.rect.minY + 4)
     let aceFrame = try #require(model.suitGather.max { $0.index < $1.index })
     #expect(aceFrame.cardID == planted.ace)
     #expect(aceFrame.rect.minY == model.suitGather.map(\.rect.minY).max())
 
-    try await waitForSuitPile(model, column: planted.column, area: area)
-    try expectClosedPile(model, column: planted.column, area: area, ace: planted.ace)
-    try await holdClosedPile(model, column: planted.column, area: area)
-}
-
-@MainActor
-@Test func spiderGatherPilesAtTheTopOfTheColumn() async throws {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("PySolNative-spider-gather-top-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let model = AppModel(storeDirectory: directory)
-    model.suitGatherPace = 1
-    let planted = try plantedSpiderDeal()
-    model.installGame(planted)
-    let area = CGSize(width: 1100, height: 800)
-    model.updateTableArea(area)
-    model.dealStock()
-    #expect(model.suitGather.count == 13)
-    let column = try #require(model.game.layout.tableau.first)
-    try await waitForSuitPile(model, column: column, area: area)
-    try expectClosedPile(model, column: column, area: area, ace: 13)
-    try await holdClosedPile(model, column: column, area: area)
-}
-
-@MainActor
-@Test func spiderClosedPileHoldsAtTheTopBeforeFlyingHome() async throws {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("PySolNative-spider-gather-hold-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let model = AppModel(storeDirectory: directory)
-    model.suitGatherPace = 1
-    let planted = try plantedSpiderDeal()
-    model.installGame(planted)
-    let area = CGSize(width: 1100, height: 800)
-    model.updateTableArea(area)
-    model.dealStock()
-    let column = try #require(model.game.layout.tableau.first)
-    try await waitForSuitPile(model, column: column, area: area)
-    try expectClosedPile(model, column: column, area: area, ace: 13)
-    let slot = try #require(model.layout(in: area).slots.first { $0.pile == column })
-    try await Task.sleep(for: .milliseconds(280))
-    try expectClosedPile(model, column: column, area: area, ace: 13)
-    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - slot.rect.minY) < 1)
+    // Cards fly directly to the destination foundation slot (never collapsing to the column top slot).
     let foundation = try #require(model.game.layout.foundations.first)
     let home = try #require(model.layout(in: area).slots.first { $0.pile == foundation })
-    #expect(abs((model.suitGather.first?.rect.minY ?? 0) - home.rect.minY) > 20)
+    var reachedFoundation = false
+    for _ in 0..<80 {
+        if model.suitGather.isEmpty {
+            reachedFoundation = true
+            break
+        }
+        let allAtHome = model.suitGather.allSatisfy { frame in
+            abs(frame.rect.minX - home.rect.minX) < 1
+                && abs(frame.rect.minY - home.rect.minY) < 1
+                && frame.pile == foundation
+        }
+        if allAtHome {
+            reachedFoundation = true
+            break
+        }
+        // Must never collapse into a tight stack at the tableau column's top slot.
+        let collapsedAtColumnTop = model.suitGather.allSatisfy { frame in
+            abs(frame.rect.minX - destination.rect.minX) < 1
+                && abs(frame.rect.minY - destination.rect.minY) < 1
+        }
+        #expect(!collapsedAtColumnTop)
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(reachedFoundation)
 }
 
 @MainActor
-@Test func spiderStockDealGathersASuitThatCompletesWithoutADrag() throws {
+@Test func spiderStockDealStartsSpreadAndFliesDirectlyToFoundation() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("PySolNative-spider-deal-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let model = AppModel(storeDirectory: directory)
-    model.suitGatherPace = 0.01
+    model.suitGatherPace = 0.05
     let planted = try plantedSpiderDeal()
     model.installGame(planted)
-    model.updateTableArea(CGSize(width: 1100, height: 800))
+    let area = CGSize(width: 1100, height: 800)
+    model.updateTableArea(area)
     #expect(model.canDealStock)
     model.dealStock()
+
     let housed = model.game.layout.foundations.reduce(0) { $0 + model.game.state.piles[$1].cards.count }
     #expect(housed == 13)
     #expect(model.suitGather.count == 13)
-    let xs = Set(model.suitGather.map { ($0.rect.minX * 10).rounded() })
-    #expect(xs.count == 1)
-}
+    let distinctYs = Set(model.suitGather.map { Int($0.rect.minY.rounded()) })
+    #expect(distinctYs.count == 13)
 
-@MainActor
-private func waitForSuitPile(_ model: AppModel, column: Int, area: CGSize) async throws {
-    for _ in 0..<60 {
-        if closedPile(model, column: column, area: area) {
-            return
+    let foundation = try #require(model.game.layout.foundations.first)
+    let home = try #require(model.layout(in: area).slots.first { $0.pile == foundation })
+    var reachedFoundation = false
+    for _ in 0..<80 {
+        if model.suitGather.isEmpty {
+            reachedFoundation = true
+            break
         }
-        try await Task.sleep(for: .milliseconds(20))
+        if model.suitGather.allSatisfy({ abs($0.rect.minX - home.rect.minX) < 1 && abs($0.rect.minY - home.rect.minY) < 1 }) {
+            reachedFoundation = true
+            break
+        }
+        try await Task.sleep(for: .milliseconds(10))
     }
-    Issue.record("completed suit did not gather at the top of the column")
+    #expect(reachedFoundation)
 }
 
 @MainActor
-private func closedPile(_ model: AppModel, column: Int, area: CGSize) -> Bool {
-    guard model.suitGather.count == 13,
-          let slot = model.layout(in: area).slots.first(where: { $0.pile == column }),
-          let first = model.suitGather.first else {
-        return false
-    }
-    let sameRect = model.suitGather.allSatisfy { frame in
-        abs(frame.rect.minX - first.rect.minX) < 1
-            && abs(frame.rect.minY - first.rect.minY) < 1
-            && abs(frame.rect.width - first.rect.width) < 1
-            && abs(frame.rect.height - first.rect.height) < 1
-    }
-    return sameRect && abs(first.rect.minY - slot.rect.minY) < 1 && abs(first.rect.minX - slot.rect.minX) < 1
-}
+@Test func spiderFoundationPlaceholderPersistsDuringGatherAndAfterUndo() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PySolNative-spider-placeholder-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(storeDirectory: directory)
+    model.suitGatherPace = 1
+    let planted = try plantedSpiderJoin()
+    model.installGame(planted.game)
+    let area = CGSize(width: 1100, height: 800)
+    model.updateTableArea(area)
 
-@MainActor
-private func expectClosedPile(_ model: AppModel, column: Int, area: CGSize, ace: Int) throws {
-    #expect(closedPile(model, column: column, area: area))
-    let aceFrame = try #require(model.suitGather.first { $0.cardID == ace })
-    #expect(aceFrame.rect == model.suitGather.first?.rect)
-    #expect(aceFrame.z == model.suitGather.map(\.z).max())
-    let neighbor = try #require(model.game.layout.tableau.first { $0 != column })
-    let neighborSlot = try #require(model.layout(in: area).slots.first { $0.pile == neighbor })
-    #expect(abs(aceFrame.rect.minY - neighborSlot.rect.minY) < 1)
-}
+    let foundation = try #require(model.game.layout.foundations.first)
+    let beforeGeometry = model.layout(in: area)
+    let foundationSlot = try #require(beforeGeometry.slots.first { $0.pile == foundation })
+    let ace = try #require(beforeGeometry.cards.first { $0.cardID == planted.ace })
+    let destination = try #require(beforeGeometry.slots.first { $0.pile == planted.column })
 
-@MainActor
-private func holdClosedPile(_ model: AppModel, column: Int, area: CGSize) async throws {
-    try await Task.sleep(for: .milliseconds(240))
-    #expect(closedPile(model, column: column, area: area))
+    #expect(model.placeholder(for: foundationSlot) == "A")
+
+    // Complete the K->A run.
+    model.updateDrag(frame: ace, translation: CGSize(width: 18, height: 10))
+    model.endDrag(
+        at: CGPoint(x: destination.rect.midX + 16, y: destination.rect.maxY - 8),
+        area: area
+    )
+    #expect(model.suitGather.count == 13)
+
+    // While the 13 cards are still gathering/flying, the destination foundation MUST keep its "A" placeholder.
+    #expect(model.placeholder(for: foundationSlot) == "A")
+    let sceneDuringGather = TableCanvas.buildMetalScene(model: model, area: area)
+    let foundationGlyphsDuring = sceneDuringGather.slotGlyphs.filter { $0.text == "A" }
+    #expect(foundationGlyphsDuring.count == model.game.layout.foundations.count)
+    let hasFoundationSlotDuring = sceneDuringGather.slots.contains { slot in
+        abs(slot.center.x - Float(foundationSlot.rect.midX)) < 1
+            && abs(slot.center.y - Float(foundationSlot.rect.minY + beforeGeometry.metrics.height / 2)) < 1
+    }
+    #expect(hasFoundationSlotDuring)
+
+    // Undo immediately: foundation is empty again and MUST still show its "A" slot and glyph.
+    model.undo()
+    #expect(model.game.state.piles[foundation].cards.isEmpty)
+    #expect(model.placeholder(for: foundationSlot) == "A")
+    let sceneAfterUndo = TableCanvas.buildMetalScene(model: model, area: area)
+    let foundationGlyphsAfterUndo = sceneAfterUndo.slotGlyphs.filter { $0.text == "A" }
+    #expect(foundationGlyphsAfterUndo.count == model.game.layout.foundations.count)
+    let hasFoundationSlotAfterUndo = sceneAfterUndo.slots.contains { slot in
+        abs(slot.center.x - Float(foundationSlot.rect.midX)) < 1
+            && abs(slot.center.y - Float(foundationSlot.rect.minY + beforeGeometry.metrics.height / 2)) < 1
+    }
+    #expect(hasFoundationSlotAfterUndo)
 }
 
 private struct SpiderJoin {
@@ -194,7 +209,6 @@ private func plantedSpiderDeal() throws -> PlayableGame {
         game.state.piles[column].cards = [Card(id: 100 + column, suit: .spades, rank: .eight, faceUp: true)]
     }
     let talon = try #require(game.layout.talon.first)
-    // The row is dealt from the end of the stock, first card onto the first column.
     var stock: [Card] = []
     for column in tableau.dropFirst().reversed() {
         stock.append(Card(id: 200 + column, suit: .spades, rank: .seven, faceUp: false))

@@ -77,7 +77,9 @@ private func helpModel(_ tag: String) throws -> (AppModel, URL) {
             let order = ["ctrl", "opt", "shift", "cmd"]
             shown.insert((order.filter { mods.contains($0) } + [key]).joined(separator: "-"))
         }
-        let real = Set(MenuAction.allCases.compactMap { MenuCatalog.shortcut(for: $0)?.signature })
+        // The Help item is not a MenuAction; Command-? is Shift-Command-/ on the keyboard.
+        var real = Set(MenuAction.allCases.compactMap { MenuCatalog.shortcut(for: $0)?.signature })
+        real.insert("shift-cmd-/")
         #expect(shown == real, "help: \(shown.sorted()) menu: \(real.sorted())")
     }
 

@@ -18,7 +18,7 @@ import PySolEngine
         .redo: "shift-cmd-z",
         .hint: "h",
         .dealStock: "space",
-        .rules: "shift-cmd-/",
+        .rules: "opt-cmd-r",
         .find: "cmd-f",
         .showGame: "shift-cmd-0",
         .toggleSidebar: "ctrl-cmd-s",
