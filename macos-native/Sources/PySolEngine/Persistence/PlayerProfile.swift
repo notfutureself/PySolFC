@@ -1,11 +1,23 @@
 import Foundation
 
-/// Which card-handling samples the table plays. Casino is the default.
+/// Which card-handling samples the table plays. Deck ("Baralho") is the default for new players.
 public enum CardSoundSet: String, Codable, Equatable, Sendable, CaseIterable {
-    /// The original PySolFC samples in `data/sound`.
-    case classic
+    /// The bundled CC0 card recordings in `DeckSounds`.
+    case deck
     /// Kenney Casino Audio clips bundled with the native app.
     case casino
+
+    /// Older builds saved `"classic"` for the original PySolFC samples, which are no longer bundled.
+    /// That choice, and any unknown value, reads as Deck so the table never looks for a missing file.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = raw == CardSoundSet.casino.rawValue ? .casino : .deck
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 /// Legacy card motion choice. The table now always draws solid overlap: the card underneath
@@ -47,8 +59,10 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// `felt.<name>` selects a built-in felt. `tile.<relative path>` selects a file under `data/tiles`.
     public var tableID: String
     public var soundEnabled: Bool
-    /// Classic plays the original PySolFC card clips. Casino plays the Kenney clips. The win clip stays original in both.
+    /// Deck plays the bundled CC0 card recordings. Casino plays the Kenney clips.
     public var soundSet: CardSoundSet
+    /// Master volume, reversed undo, and the per-event choices.
+    public var soundSettings: SoundSettings
     /// Orange outlines on legal places while a card is selected. A hint the player asks for is separate.
     public var automaticHints: Bool
     /// Background winnability check for games that finished inside the automatic budget.
@@ -69,7 +83,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         cardsetID: String = AppearanceID.classicCardset,
         tableID: String = AppearanceID.defaultTable,
         soundEnabled: Bool = true,
-        soundSet: CardSoundSet = .casino,
+        soundSet: CardSoundSet = .deck,
+        soundSettings: SoundSettings = SoundSettings(),
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
         cardSpacing: CardSpacing = .relaxed,
@@ -83,6 +98,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.tableID = tableID
         self.soundEnabled = soundEnabled
         self.soundSet = soundSet
+        self.soundSettings = soundSettings
         self.automaticHints = automaticHints
         self.automaticSolver = automaticSolver
         self.cardSpacing = cardSpacing
@@ -99,6 +115,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case tableID
         case soundEnabled
         case soundSet
+        case soundSettings
         case automaticHints
         case automaticSolver
         case cardMotion
@@ -115,7 +132,8 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.classicCardset
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-        soundSet = try container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet) ?? .casino
+        soundSet = (try? container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet)) ?? .deck
+        soundSettings = (try? container.decodeIfPresent(SoundSettings.self, forKey: .soundSettings)) ?? SoundSettings()
         automaticHints = try container.decodeIfPresent(Bool.self, forKey: .automaticHints) ?? true
         automaticSolver = try container.decodeIfPresent(Bool.self, forKey: .automaticSolver) ?? false
         // Missing or unknown values fall back to the default spacing, Relaxed (Amplo).
@@ -139,6 +157,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(tableID, forKey: .tableID)
         try container.encode(soundEnabled, forKey: .soundEnabled)
         try container.encode(soundSet, forKey: .soundSet)
+        try container.encode(soundSettings, forKey: .soundSettings)
         try container.encode(automaticHints, forKey: .automaticHints)
         try container.encode(automaticSolver, forKey: .automaticSolver)
         try container.encode(cardSpacing, forKey: .cardSpacing)

@@ -8,6 +8,9 @@ public struct GameStats: Codable, Equatable, Sendable {
     public var fewestMoves: Int?
     public var currentStreak: Int
     public var bestStreak: Int
+    /// Moves and time of the most recent recorded win, used to pick the special win sound.
+    public var lastWinMoves: Int?
+    public var lastWinSeconds: Double?
 
     public init(
         played: Int = 0,
@@ -15,7 +18,9 @@ public struct GameStats: Codable, Equatable, Sendable {
         bestTimeSeconds: Double? = nil,
         fewestMoves: Int? = nil,
         currentStreak: Int = 0,
-        bestStreak: Int = 0
+        bestStreak: Int = 0,
+        lastWinMoves: Int? = nil,
+        lastWinSeconds: Double? = nil
     ) {
         self.played = played
         self.won = won
@@ -23,6 +28,8 @@ public struct GameStats: Codable, Equatable, Sendable {
         self.fewestMoves = fewestMoves
         self.currentStreak = currentStreak
         self.bestStreak = bestStreak
+        self.lastWinMoves = lastWinMoves
+        self.lastWinSeconds = lastWinSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -33,19 +40,35 @@ public struct GameStats: Codable, Equatable, Sendable {
         let fewestMoves = try container.decodeIfPresent(Int.self, forKey: .fewestMoves)
         let currentStreak = try container.decode(Int.self, forKey: .currentStreak)
         let bestStreak = try container.decode(Int.self, forKey: .bestStreak)
+        let lastWinMoves = try? container.decodeIfPresent(Int.self, forKey: .lastWinMoves)
+        let lastWinSeconds = (try? container.decodeIfPresent(Double.self, forKey: .lastWinSeconds)) ?? nil
         self.init(
             played: played,
             won: won,
             bestTimeSeconds: rawBestTime,
             fewestMoves: fewestMoves,
             currentStreak: currentStreak,
-            bestStreak: bestStreak
+            bestStreak: bestStreak,
+            lastWinMoves: lastWinMoves ?? nil,
+            lastWinSeconds: lastWinSeconds
         )
     }
 
     public var winRate: Double {
         guard played > 0 else { return 0 }
         return Double(won) / Double(played)
+    }
+
+    /// Whether a win with these moves and time earns the special win sound, compared with the
+    /// previous recorded win of this game. Call before `recordWin`, which replaces the previous win.
+    public func isSpecialWin(moves: Int, seconds: Double) -> Bool {
+        VictorySounds.isSpecialWin(
+            previousWins: won,
+            lastWinMoves: lastWinMoves,
+            lastWinSeconds: lastWinSeconds,
+            moves: moves,
+            seconds: seconds
+        )
     }
 
     public mutating func recordWin(moves: Int, seconds: Double) {
@@ -64,6 +87,10 @@ public struct GameStats: Codable, Equatable, Sendable {
             self.fewestMoves = min(fewestMoves, moves)
         } else {
             fewestMoves = moves
+        }
+        lastWinMoves = moves
+        if SavedSession.isValidDuration(seconds) {
+            lastWinSeconds = seconds
         }
     }
 

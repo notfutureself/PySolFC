@@ -6,7 +6,7 @@ import PySolEngine
 enum CasinoSounds {
     static let directoryName = "CasinoSounds"
 
-    /// Event name to the WAV files that may play for it. A missing folder falls back to `data/sound`.
+    /// Event name to the WAV files that may play for it. Both packs share the CC0 win sounds.
     static let eventFiles: [String: [String]] = [
         "deal01": ["cards-pack-take-out-1.wav", "cards-pack-take-out-2.wav", "card-fan-1.wav"],
         "dealwaste": ["card-slide-1.wav", "card-slide-2.wav", "card-slide-4.wav", "card-slide-5.wav"],

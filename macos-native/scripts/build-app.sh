@@ -186,37 +186,38 @@ if [[ "$sound_count" -lt 8 ]]; then
     exit 1
 fi
 
-# Original PySolFC samples. Classic uses them for every card event. Both sound sets
-# use gamewon.wav for a win. The downloaded app cannot see the repository tree.
-original_src="$root/../data/sound"
-original_dst="$app/Contents/Resources/data/sound"
-if [[ ! -d "$original_src" ]]; then
-    echo "Missing original PySolFC sounds at $original_src" >&2
+# CC0 sounds. Deck (Signature Sounds), Casino (Kenney), and the win sounds, plus the credits
+# for every source. The original PySolFC samples are not bundled.
+for pack in DeckSounds CasinoSounds VictorySounds; do
+    pack_src="$root/Resources/$pack"
+    pack_dst="$app/Contents/Resources/$pack"
+    if [[ ! -d "$pack_src" ]]; then
+        echo "Missing $pack at $pack_src" >&2
+        exit 1
+    fi
+    rm -rf "$pack_dst"
+    cp -R "$pack_src" "$pack_dst"
+done
+if [[ ! -f "$app/Contents/Resources/CasinoSounds/License.txt" ]]; then
+    echo "CasinoSounds is missing License.txt" >&2
     exit 1
 fi
-if [[ ! -f "$original_src/gamewon.wav" ]]; then
-    echo "Original sounds are missing gamewon.wav" >&2
+if [[ ! -f "$root/Resources/CREDITS.txt" ]]; then
+    echo "Missing sound credits at $root/Resources/CREDITS.txt" >&2
     exit 1
 fi
-rm -rf "$original_dst"
-mkdir -p "$original_dst"
-# Top-level WAV files are the bank the app loads. The extra folder is unused.
-find "$original_src" -maxdepth 1 -type f -name '*.wav' -exec cp {} "$original_dst/" \;
-original_count="$(find "$original_dst" -type f -name '*.wav' | wc -l | tr -d ' ')"
-if [[ "$original_count" -lt 8 ]]; then
-    echo "Original sounds should contain the Classic card WAV files, found ${original_count}." >&2
-    exit 1
-fi
-if [[ ! -f "$original_dst/gamewon.wav" ]]; then
-    echo "The packaged app is missing gamewon.wav" >&2
-    exit 1
-fi
-for classic in move.wav drop.wav deal01.wav dealwaste.wav turnwaste.wav undo.wav redo.wav droppair.wav; do
-    if [[ ! -f "$original_dst/$classic" ]]; then
-        echo "Classic sounds are missing $classic" >&2
+cp "$root/Resources/CREDITS.txt" "$app/Contents/Resources/CREDITS.txt"
+for required in DeckSounds/move-1-card-slide.wav DeckSounds/drop-1-card-slap.wav DeckSounds/deal01-1-card-deal.wav VictorySounds/06-steeldrum-subindo.wav VictorySounds/03-fanfarra-classica.wav CasinoSounds/card-slide-1.wav; do
+    if [[ ! -f "$app/Contents/Resources/$required" ]]; then
+        echo "The packaged app is missing $required" >&2
         exit 1
     fi
 done
+rm -rf "$app/Contents/Resources/data/sound"
+if find "$app/Contents" -type f -name '*.wav' -path '*data/sound*' | grep -q .; then
+    echo "The packaged app still contains original PySolFC sounds." >&2
+    exit 1
+fi
 
 # SwiftPM resource bundle (shader source for the runtime fallback). Bundle.module looks for it
 # in Contents/Resources of the app.

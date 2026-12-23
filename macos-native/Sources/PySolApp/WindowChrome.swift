@@ -145,6 +145,24 @@ enum GameWindows {
         opener?()
     }
 
+    /// True for ⌘? across keyboard layouts: direct ⌘?, or ⇧⌘/ on US and Brazilian layouts where
+    /// Shift+/ types "?". Leaves ⌥⌘W (Close All) and unrelated shortcuts untouched.
+    nonisolated static func isHelpShortcut(
+        flags: NSEvent.ModifierFlags,
+        characters: String?,
+        charactersIgnoringModifiers: String?
+    ) -> Bool {
+        let relevant = flags.intersection([.command, .shift, .option, .control])
+        if relevant == .command {
+            return characters == "?" || charactersIgnoringModifiers == "?"
+        }
+        if relevant == [.command, .shift] {
+            return characters == "?" || charactersIgnoringModifiers == "?" || charactersIgnoringModifiers == "/"
+        }
+        return false
+    }
+
+    /// Command-? opens Help across keyboard layouts (including Shift-Command-/ on US and Brazilian).
     /// Command-N deals while a window is open. With none, it reopens instead of beeping.
     /// Command-Shift-0 is Show Game and reopens even when the menu cannot take the key.
     static func installKeyMonitor() {
@@ -153,6 +171,14 @@ enum GameWindows {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let key = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
+                if isHelpShortcut(
+                    flags: flags,
+                    characters: event.characters,
+                    charactersIgnoringModifiers: event.charactersIgnoringModifiers
+                ) {
+                    HelpWindow.open()
+                    return true
+                }
                 guard !hasVisibleGameWindow else { return false }
                 if flags == .command, key == "n" {
                     reopen()

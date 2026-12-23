@@ -4,6 +4,22 @@ import PySolEngine
 
 enum HelpWindow {
     static let sceneID = "pysol-help"
+    @MainActor private static var opener: (() -> Void)?
+
+    @MainActor static func register(open: @escaping () -> Void) {
+        opener = open
+    }
+
+    @MainActor static func open() {
+        NSApp?.activate()
+        if let existing = NSApp?.windows.first(where: {
+            $0.identifier?.rawValue.hasPrefix(sceneID) == true && $0.contentView != nil
+        }) {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        opener?()
+    }
 }
 
 /// Native Help window: a sidebar of topics with search, and a scrolling detail page.
@@ -30,7 +46,7 @@ struct HelpView: View {
                 Label(t(topic.titleKey), systemImage: topic.symbol)
                     .tag(topic)
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+            .navigationSplitViewColumnWidth(min: 370, ideal: 390, max: 460)
             .overlay {
                 if visibleTopics.isEmpty {
                     ContentUnavailableView.search(text: query)
@@ -47,7 +63,8 @@ struct HelpView: View {
             }
         }
         .navigationTitle(t("help.window"))
-        .frame(minWidth: 640, minHeight: 440)
+        .frame(minWidth: 820, minHeight: 520)
+        .background(HelpSidebarWidthFix(minimum: 370, target: 390))
     }
 }
 
@@ -229,9 +246,41 @@ struct HelpMenuButton: View {
 
     var body: some View {
         Button(HelpContent.text("help.menu", model.catalogLanguage)) {
-            openWindow(id: HelpWindow.sceneID)
+            HelpWindow.register { openWindow(id: HelpWindow.sceneID) }
+            HelpWindow.open()
         }
         // Apple HIG keyboards: Command-Question mark opens the app's Help.
         .keyboardShortcut("?", modifiers: .command)
+    }
+}
+
+/// macOS restores the Help sidebar width saved by earlier versions (about 140 pt), which
+/// ignores the column minimum. When the Help window appears with a narrower sidebar, widen
+/// it to the target so long topic names fit.
+private struct HelpSidebarWidthFix: NSViewRepresentable {
+    var minimum: CGFloat
+    var target: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async { [weak view] in
+            guard let window = view?.window, let root = window.contentView else { return }
+            guard let split = Self.findSplitView(in: root), split.arrangedSubviews.count >= 2 else { return }
+            let sidebar = split.isVertical ? split.arrangedSubviews[0] : split.arrangedSubviews[0]
+            if sidebar.frame.width < minimum {
+                split.setPosition(target, ofDividerAt: 0)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private static func findSplitView(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView { return split }
+        for sub in view.subviews {
+            if let found = findSplitView(in: sub) { return found }
+        }
+        return nil
     }
 }

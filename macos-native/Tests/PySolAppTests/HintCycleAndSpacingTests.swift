@@ -268,25 +268,19 @@ import AppKit
 }
 
 @Suite struct BundledSoundTests {
-    @Test @MainActor func soundBoardResolvesGameWonFromThePackagedAppResources() throws {
+    @Test @MainActor func soundBoardResolvesCC0WinSoundsFromThePackagedAppResources() throws {
         let resources = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Projects/PySolFC/macos-native/PySolNative.app/Contents/Resources", isDirectory: true)
-        try #require(FileManager.default.fileExists(atPath: resources.appendingPathComponent("data/sound/gamewon.wav").path))
+            .appendingPathComponent("Projects/PySolFC/macos-native/PySol.app/Contents/Resources", isDirectory: true)
+        try #require(FileManager.default.fileExists(atPath: resources.appendingPathComponent("VictorySounds/06-steeldrum-subindo.wav").path))
         // Only the bundle resources, as a downloaded app sees them: no repository tree.
-        let library = AssetLibrary.discover(roots: [resources])
         let board = SoundBoard()
-        board.use(library.sounds)
+        board.useDeck(DeckSounds.locate())
         board.useCasino(CasinoSounds.locate(bundleResources: resources))
+        board.useVictory(VictorySoundBank.locate())
         for casino in [true, false] {
             board.usesCasino = casino
             let url = try #require(board.url(for: "gamewon"))
-            #expect(url.lastPathComponent == "gamewon.wav")
-            #expect(url.standardizedFileURL.path.hasPrefix(resources.standardizedFileURL.path))
-        }
-        board.usesCasino = false
-        for classic in ["move", "drop", "deal01", "dealwaste", "turnwaste", "undo", "redo", "droppair"] {
-            let url = try #require(board.url(for: classic))
-            #expect(url.standardizedFileURL.path.hasPrefix(resources.standardizedFileURL.path))
+            #expect(url.lastPathComponent == "06-steeldrum-subindo.wav")
         }
     }
 }

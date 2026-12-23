@@ -9,7 +9,7 @@ import Testing
     #expect(PlayerProfile().cardsetID == AppearanceID.classicCardset)
     #expect(profile.tableID == AppearanceID.defaultTable)
     #expect(profile.soundEnabled)
-    #expect(profile.soundSet == .casino)
+    #expect(profile.soundSet == .deck)
     #expect(profile.language == .system)
     #expect(profile.automaticHints)
     #expect(profile.automaticSolver == false)
@@ -19,7 +19,7 @@ import Testing
     chosen.cardsetID = "neo"
     chosen.tableID = AppearanceID.tile("Baize.png")
     chosen.soundEnabled = false
-    chosen.soundSet = .classic
+    chosen.soundSet = .casino
     chosen.automaticHints = false
     chosen.cardMotion = .overlap
     let data = try JSONEncoder().encode(chosen)
@@ -29,7 +29,7 @@ import Testing
     #expect(text.contains("\"cardsetID\""))
     #expect(text.contains("tile.Baize.png"))
     #expect(text.contains("\"soundEnabled\":false"))
-    #expect(text.contains("\"soundSet\":\"classic\""))
+    #expect(text.contains("\"soundSet\":\"casino\""))
     #expect(text.contains("\"automaticHints\":false"))
     #expect(text.contains("\"cardMotion\":\"overlap\""))
 }

@@ -129,10 +129,11 @@ import PySolEngine
     let library = AssetLibrary.discover(roots: AssetLibrary.searchRoots(start: start))
     board.use(library.sounds)
     board.useCasino(directory)
+    board.useVictory(VictorySoundBank.locate())
     board.usesCasino = true
     #expect(board.url(for: "move")?.path.contains("CasinoSounds") == true)
     #expect(board.url(for: "drop")?.lastPathComponent.hasPrefix("card-place") == true)
-    #expect(board.url(for: "gamewon")?.lastPathComponent == "gamewon.wav")
+    #expect(board.url(for: "gamewon")?.lastPathComponent == "06-steeldrum-subindo.wav")
     board.enabled = false
     board.play("move")
     #expect(board.enabled == false)

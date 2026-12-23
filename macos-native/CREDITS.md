@@ -57,7 +57,13 @@ Classic vector playing card artwork by Byron Knoll (https://code.google.com/p/ve
 
 ## Card sounds
 
-The Casino card-sound set uses Kenney's Casino Audio pack (https://kenney.nl/assets/casino-audio), by Kenney Vleugels, released into the Public Domain (CC0). The pack's `License.txt` is kept with the bundled sounds. The Classic set uses the original PySolFC samples in `data/sound`. Win, lose, and warning clips remain the original PySolFC samples in both sets.
+All bundled sounds are CC0. `Resources/CREDITS.txt` is copied into the app and lists every file.
+
+- Deck (Baralho) card sounds: Signature Sounds, Playing Card Sound Effects pack (https://signaturesounds.org/store/p/playing-card-sound-effects-free-download-cc0-wav-sample-pack-), CC0.
+- Casino (Cassino) card sounds: Casino Audio by Kenney Vleugels (https://kenney.nl/assets/casino-audio), CC0. The pack's `License.txt` is kept with the bundled sounds.
+- Win sounds: "Win Jingle" by FlabbyWalls (https://opengameart.org/content/win-jingle), "Classic fanfare lick" by MedicineStorm (https://opengameart.org/content/classic-fanfare-lick), and "Music Jingles" by Kenney Vleugels (https://kenney.nl/assets/music-jingles), all CC0.
+
+The original PySolFC samples in `data/sound` are no longer bundled.
 
 ## This port
 

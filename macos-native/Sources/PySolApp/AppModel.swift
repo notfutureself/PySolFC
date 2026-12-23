@@ -211,6 +211,7 @@ final class AppModel {
     var favoritesOnly = false
     var showStats = false
     var showAbout = false
+    var showWhatsNew = false
     /// The Find Solvable Deals sheet.
     var showSolvableSearch = false
     var aboutTab: AboutTab = .credits
@@ -441,9 +442,11 @@ final class AppModel {
         profile = loaded
         theme = Self.felt(in: loaded.tableID) ?? savedTheme
         sounds.enabled = loaded.soundEnabled
-        sounds.use(library.sounds)
+        sounds.useDeck(DeckSounds.locate())
         sounds.useCasino(CasinoSounds.locate())
-        sounds.usesCasino = loaded.soundSet == .casino
+        sounds.useVictory(VictorySoundBank.locate())
+        sounds.select(pack: loaded.soundSet)
+        sounds.settings = loaded.soundSettings
         game = restored
         elapsed = restoredElapsed
         resultRecorded = restoredRecorded
@@ -537,7 +540,7 @@ final class AppModel {
         }
     }
 
-    /// Shows the sidebar, then that page. Command-1, Command-2, and Command-3 use this.
+    /// Shows the sidebar, then that page. Command-1 and Command-2 use this.
     func showSidebarPage(_ page: SidebarPage) {
         setSidebarShown(true)
         sidebarPage = page
@@ -577,8 +580,9 @@ final class AppModel {
         }
     }
 
+    /// Settings are in the macOS Settings window. The menu item and ⌘, open it through SwiftUI.
     func openSettings() {
-        showSidebarPage(.settings)
+        setSidebarShown(true)
     }
 
     func focusGameSearch() {
@@ -764,15 +768,96 @@ final class AppModel {
 
     func setSoundSet(_ set: CardSoundSet) {
         profile.soundSet = set
-        sounds.usesCasino = set == .casino
+        sounds.select(pack: set)
         persist()
     }
 
     func soundSetTitle(_ set: CardSoundSet) -> String {
         switch set {
-        case .classic: text("settings.soundClassic")
+        case .deck: text("settings.soundDeck")
         case .casino: text("settings.soundCasino")
         }
+    }
+
+    // MARK: Sound settings
+
+    private func updateSoundSettings(_ change: (inout SoundSettings) -> Void) {
+        change(&profile.soundSettings)
+        sounds.settings = profile.soundSettings
+        persist()
+    }
+
+    func setMasterVolume(_ volume: Double) {
+        updateSoundSettings { $0.masterVolume = SoundSettings.clampVolume(volume) }
+    }
+
+    func setReversedUndoEnabled(_ enabled: Bool) {
+        updateSoundSettings { $0.reversedUndoEnabled = enabled }
+    }
+
+    /// Read outside `profile` mutations, so a settings change never reads `profile` while it is being modified.
+    private var soundPack: CardSoundSet { profile.soundSet }
+
+    func soundEventSettings(_ event: SoundEvent) -> SoundEventSettings {
+        profile.soundSettings.settings(for: event, pack: soundPack)
+    }
+
+    func setSoundEventEnabled(_ event: SoundEvent, _ enabled: Bool) {
+        let pack = soundPack
+        updateSoundSettings { settings in
+            var value = settings.settings(for: event, pack: pack)
+            value.enabled = enabled
+            settings.set(value, for: event, pack: pack)
+        }
+    }
+
+    func setSoundEventSelection(_ event: SoundEvent, _ selection: String) {
+        let pack = soundPack
+        updateSoundSettings { settings in
+            var value = settings.settings(for: event, pack: pack)
+            value.selection = selection
+            settings.set(value, for: event, pack: pack)
+        }
+    }
+
+    func setSoundEventVolume(_ event: SoundEvent, _ volume: Double) {
+        let pack = soundPack
+        updateSoundSettings { settings in
+            var value = settings.settings(for: event, pack: pack)
+            value.volume = SoundSettings.clampVolume(volume)
+            settings.set(value, for: event, pack: pack)
+        }
+    }
+
+    func resetSoundEvents() {
+        updateSoundSettings { $0.resetEvents() }
+    }
+
+    func previewSound(_ event: SoundEvent) {
+        sounds.preview(event)
+    }
+
+    /// Clip ids the picker offers for an event, in the current pack.
+    func soundClipChoices(for event: SoundEvent) -> [String] {
+        sounds.choices(for: event).map { SoundClipLists.clipID($0) }
+    }
+
+    /// The selection the picker shows: the saved clip if the current pack has it, else the default.
+    func soundEventSelectionForDisplay(_ event: SoundEvent) -> String {
+        let saved = soundEventSettings(event).selection
+        let choices = soundClipChoices(for: event)
+        if saved == SoundEventSettings.randomSelection, choices.count > 1 { return saved }
+        if choices.contains(saved) { return saved }
+        let fallback = SoundSettings.defaultSettings(for: event, pack: profile.soundSet).selection
+        if choices.contains(fallback) { return fallback }
+        return choices.count > 1 ? SoundEventSettings.randomSelection : (choices.first ?? saved)
+    }
+
+    /// Human name of a clip id for the Sound settings picker.
+    func soundClipTitle(_ id: String, event: SoundEvent) -> String {
+        let key = "sound.clip." + id
+        let title = text(key)
+        return title == key ? id : title
     }
 
     /// The clip that would play for this event. Tests read the chosen sound set from it.
@@ -1026,6 +1111,7 @@ final class AppModel {
         if !stockDeal.isEmpty || stockDealCover != nil || stockDealTask != nil { clearStockDeal() }
         if !suitGather.isEmpty { clearSuitGather() }
 
+        let undoneDepth = game.history.undoCount
         var movedIDs: Set<Int> = []
         if isRapidBurst {
             // Rapid Cmd+Z burst: skip intermediate SwiftUI settleOffsets/withAnimation/raise Task
@@ -1047,7 +1133,7 @@ final class AppModel {
         reloadMoves()
         noteSolverPositionChanged(debounce: true)
         schedulePersist()
-        play("undo")
+        playUndoSound(undoneDepth: undoneDepth)
         if !movedIDs.isEmpty {
             raise(movedIDs)
         }
@@ -1066,6 +1152,7 @@ final class AppModel {
         if !stockDeal.isEmpty || stockDealCover != nil || stockDealTask != nil { clearStockDeal() }
         if !suitGather.isEmpty { clearSuitGather() }
 
+        let redoDepth = game.history.undoCount + 1
         var movedIDs: Set<Int> = []
         if isRapidBurst {
             if drag != nil { drag = nil }
@@ -1094,7 +1181,7 @@ final class AppModel {
         finishIfWon(flightDuration: isRapidBurst ? 0 : TableMotion.flightDuration)
         schedulePersist()
         if !wonBefore {
-            play("redo")
+            playRedoSound(depth: redoDepth)
         }
         if !movedIDs.isEmpty {
             raise(movedIDs)
@@ -1624,6 +1711,11 @@ final class AppModel {
 
     private func beginFreshDeal() {
         dealSerial += 1
+        moveSoundClips = [:]
+        // A new deal cuts off whatever is still sounding, such as a victory fanfare, even when
+        // the new-deal sound itself is turned off.
+        sounds.stopPlayback()
+        specialVictoryForCurrentDeal = false
         elapsed = 0
         resultRecorded = false
         undoCount = 0
@@ -1705,10 +1797,17 @@ final class AppModel {
         resultRecorded = session.resultRecorded
     }
 
+    /// Whether the current deal's win gets the special win sound.
+    private var specialVictoryForCurrentDeal = false
+
     @discardableResult
     private func recordWinIfNeeded() -> Bool {
         guard game.state.won else { return false }
         let alreadyRecorded = resultRecorded
+        if !alreadyRecorded {
+            specialVictoryForCurrentDeal = profile.stats(for: game.metadata.id)
+                .isSpecialWin(moves: game.state.moveCount, seconds: elapsed)
+        }
         var session = currentSession()
         SessionBookkeeping.recordIfNeeded(profile: &profile, session: &session, won: true)
         resultRecorded = session.resultRecorded
@@ -1773,7 +1872,7 @@ final class AppModel {
         victoryCelebrationVisible = true
         if !victoryCelebratedForCurrentDeal {
             victoryCelebratedForCurrentDeal = true
-            play("gamewon")
+            play(specialVictoryForCurrentDeal ? "gamewonSpecial" : "gamewon")
             announceVictoryForAccessibility()
         }
     }
@@ -1913,7 +2012,7 @@ final class AppModel {
             absorbOverlap(before: beforeCards)
         }
         guard played else { return false }
-        recordApplied(move, flightDuration: TableMotion.settleDuration)
+        recordApplied(move, flightDuration: TableMotion.settleDuration, placedByDrag: true)
         raise(Set(visuals.keys).union(suitGather.map(\.cardID)))
         if !suitGather.isEmpty {
             scheduleSuitGather(afterSettle: !settleOffsets.isEmpty, generation: generation)
@@ -1942,7 +2041,11 @@ final class AppModel {
         }
     }
 
-    private func recordApplied(_ move: Move, flightDuration: TimeInterval = TableMotion.flightDuration) {
+    private func recordApplied(
+        _ move: Move,
+        flightDuration: TimeInterval = TableMotion.flightDuration,
+        placedByDrag: Bool = false
+    ) {
         selection = nil
         clearHint()
         if !isReplaying {
@@ -1950,7 +2053,7 @@ final class AppModel {
             noteSolverPositionChanged(played: move.action)
         }
         if !game.state.won {
-            noteMove(move)
+            noteMove(move, placedByDrag: placedByDrag)
         }
         finishIfWon(flightDuration: flightDuration)
         if !isReplaying {
@@ -2437,34 +2540,72 @@ final class AppModel {
         }
     }
 
-    private func noteMove(_ move: Move) {
+    /// The clip the last sound request started. Tests read it.
+    var lastStartedSoundClip: PlayedClip? { sounds.lastStartedClip }
+
+    /// The clip recorded for the move at an undo depth, which Undo plays backwards. Tests read it.
+    func recordedSoundClip(atDepth depth: Int) -> PlayedClip? { moveSoundClips[depth] }
+
+    /// Clip played for the move at each undo depth (1 = first move). Undo plays it backwards.
+    private var moveSoundClips: [Int: PlayedClip] = [:]
+
+    /// A card the player dragged and dropped on the table plays the drop ("Encaixar carta") slap.
+    /// A transfer the app makes by itself (double-click, click-to-move, VoiceOver) plays the
+    /// move ("Mover carta") slide. Removals keep their drop sounds either way.
+    private func noteMove(_ move: Move, placedByDrag: Bool = false) {
+        let name: String
         switch move.action {
         case .stockDeal:
-            play(move.label == "Turn the waste" ? "turnwaste" : "dealwaste")
+            name = move.label == "Turn the waste" ? "turnwaste" : "dealwaste"
         case .pairRemove:
-            play("droppair")
+            name = "droppair"
         case .singleRemove:
-            play("drop")
+            name = "drop"
         case .transfer, .accordion:
-            play("move")
+            name = placedByDrag ? "drop" : "move"
+        }
+        let depth = game.history.undoCount
+        // A new move drops the redo branch, and with it the clips recorded past this depth.
+        moveSoundClips = moveSoundClips.filter { $0.key < depth }
+        if let clip = play(name) {
+            moveSoundClips[depth] = clip
         }
     }
 
-    private func play(_ name: String) {
-        guard !isReplaying else { return }
-        sounds.play(name)
+    @discardableResult
+    private func play(_ name: String) -> PlayedClip? {
+        guard !isReplaying else { return nil }
+        return sounds.play(name)
     }
 
-    private var lastDealLandingSound: CFTimeInterval = -1
-    /// Initial-deal cards report landing as they touch down. The deal sound already marks the
-    /// departure, so only landings play, and never more than one every 110 ms, so a fast
-    /// staggered deal does not turn into audio spam. One cue batch plays at most one clip.
-    private func playDealMotionCues(_ cues: [CardMotionSoundCue]) {
-        guard cues.contains(.landing) else { return }
-        let now = CACurrentMediaTime()
-        guard lastDealLandingSound < 0 || now - lastDealLandingSound >= 0.11 else { return }
-        lastDealLandingSound = now
-        play("drop")
+    private func playUndoSound(undoneDepth: Int) {
+        guard !isReplaying else { return }
+        guard profile.soundSettings.reversedUndoEnabled else {
+            sounds.play("undo")
+            return
+        }
+        sounds.playReversed(moveSoundClips[undoneDepth])
+    }
+
+    private func playRedoSound(depth: Int) {
+        guard !isReplaying else { return }
+        guard profile.soundSettings.reversedUndoEnabled else {
+            sounds.play("redo")
+            return
+        }
+        sounds.playForward(moveSoundClips[depth])
+    }
+
+    /// The initial deal animation reports departures and landings as cards fly. It plays no
+    /// sound of its own: a new game plays only the "Nova partida" (deal01) clip, which already
+    /// covers the whole deal. Landing drops every 110 ms used to cut that clip off and rattle.
+    fileprivate func playDealMotionCues(_ cues: [CardMotionSoundCue]) {
+        _ = cues
+    }
+
+    /// Tests send the cues the deal animation would report.
+    func receiveDealMotionCuesForTesting(_ cues: [CardMotionSoundCue]) {
+        playDealMotionCues(cues)
     }
 
     private func handleClick(_ hit: TableHit?) {

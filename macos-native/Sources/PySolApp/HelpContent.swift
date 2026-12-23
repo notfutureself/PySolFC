@@ -221,7 +221,6 @@ enum HelpContent {
                 HelpShortcut(keys: ["⌃", "⌘", "S"], labelKey: "help.keys.toggleSidebar"),
                 HelpShortcut(keys: ["⌘", "1"], labelKey: "sidebar.games"),
                 HelpShortcut(keys: ["⌘", "2"], labelKey: "sidebar.current"),
-                HelpShortcut(keys: ["⌘", "3"], labelKey: "sidebar.settings"),
                 HelpShortcut(keys: ["⌘", ","], labelKey: "sidebar.settings"),
                 HelpShortcut(keys: ["⇧", "⌘", "0"], labelKey: "menu.showGame")
             ])
@@ -326,7 +325,14 @@ enum HelpContent {
             .paragraph("help.look.table.p1")
         ]),
         HelpSection(id: "look.sound", titleKey: "help.look.sound.title", blocks: [
-            .paragraph("help.look.sound.p1")
+            .paragraph("help.look.sound.p1"),
+            .bullets([
+                "help.look.sound.events",
+                "help.look.sound.moves",
+                "help.look.sound.undo",
+                "help.look.sound.victory",
+                "help.look.sound.single"
+            ])
         ]),
         HelpSection(id: "look.metal", titleKey: "help.look.metal.title", blocks: [
             .paragraph("help.look.metal.p1")

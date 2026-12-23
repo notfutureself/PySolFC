@@ -47,7 +47,6 @@ enum MenuAction: String, CaseIterable {
     case toggleSidebar
     case gamesPage
     case currentPage
-    case settingsPage
     case settings
     case stopSolver
 }
@@ -110,8 +109,6 @@ enum MenuCatalog {
             return MenuShortcut(key: "1", modifiers: .command)
         case .currentPage:
             return MenuShortcut(key: "2", modifiers: .command)
-        case .settingsPage:
-            return MenuShortcut(key: "3", modifiers: .command)
         case .settings:
             return MenuShortcut(key: ",", modifiers: .command)
         case .stopSolver:

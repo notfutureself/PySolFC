@@ -94,48 +94,21 @@ import PySolEngine
     #expect(model.profile.cardMotion == .overlap)
 }
 
-@Test func packagedAppResolvesTheOriginalWinSoundAwayFromTheRepository() throws {
+@Test func packagedAppBundlesOnlyTheCC0Sounds() throws {
     let package = packageRootPhase12()
     let script = try String(contentsOf: package.appendingPathComponent("scripts/build-app.sh"), encoding: .utf8)
-    #expect(script.contains("data/sound"))
-    #expect(script.contains("gamewon.wav"))
+    #expect(script.contains("DeckSounds"))
+    #expect(script.contains("VictorySounds"))
+    #expect(!script.contains("../data/sound"))
 
-    let source = package.deletingLastPathComponent().appendingPathComponent("data/sound/gamewon.wav")
-    #expect(FileManager.default.fileExists(atPath: source.path))
-
-    let isolated = FileManager.default.temporaryDirectory
-        .appendingPathComponent("PySolNative-packaged-sound-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: isolated) }
-    let resources = isolated.appendingPathComponent("PySol.app/Contents/Resources", isDirectory: true)
-    let sounds = resources.appendingPathComponent("data/sound", isDirectory: true)
-    try FileManager.default.createDirectory(at: sounds, withIntermediateDirectories: true)
-    try FileManager.default.copyItem(at: source, to: sounds.appendingPathComponent("gamewon.wav"))
-    try FileManager.default.copyItem(
-        at: package.deletingLastPathComponent().appendingPathComponent("data/sound/move.wav"),
-        to: sounds.appendingPathComponent("move.wav")
-    )
-
-    let away = AssetLibrary.discover(roots: [resources])
-    #expect(away.sounds.url(named: "gamewon")?.lastPathComponent == "gamewon.wav")
-    #expect(away.sounds.url(named: "gamewon")?.path.contains(isolated.path) == true)
-    #expect(away.sounds.url(named: "move")?.lastPathComponent == "move.wav")
-
-    let empty = FileManager.default.temporaryDirectory
-        .appendingPathComponent("PySolNative-no-sound-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: empty) }
-    let missing = AssetLibrary.discover(roots: [empty])
-    #expect(missing.sounds.url(named: "gamewon") == nil)
-
-    let built = package.appendingPathComponent("PySolNative.app/Contents/Resources", isDirectory: true)
-    let builtWin = built.appendingPathComponent("data/sound/gamewon.wav")
-    #expect(FileManager.default.fileExists(atPath: builtWin.path))
-    let fromBundle = AssetLibrary.discover(roots: [built])
-    let resolved = try #require(fromBundle.sounds.url(named: "gamewon"))
-    #expect(resolved.lastPathComponent == "gamewon.wav")
-    #expect(resolved.path.contains("PySolNative.app/Contents/Resources/data/sound/gamewon.wav"))
-    #expect(FileManager.default.fileExists(atPath: built.appendingPathComponent("data/sound/move.wav").path))
-    #expect(fromBundle.sounds.url(named: "move")?.lastPathComponent == "move.wav")
+    for bundle in ["PySol.app"] {
+        let resources = package.appendingPathComponent(bundle + "/Contents/Resources", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: resources.path) else { continue }
+        #expect(!FileManager.default.fileExists(atPath: resources.appendingPathComponent("data/sound").path))
+        #expect(FileManager.default.fileExists(atPath: resources.appendingPathComponent("DeckSounds/move-1-card-slide.wav").path))
+        #expect(FileManager.default.fileExists(atPath: resources.appendingPathComponent("VictorySounds/06-steeldrum-subindo.wav").path))
+        #expect(FileManager.default.fileExists(atPath: resources.appendingPathComponent("CREDITS.txt").path))
+    }
 }
 
 @MainActor

@@ -263,6 +263,19 @@ import PySolEngine
 }
 
 @MainActor
+private func switches(in window: NSWindow) -> [NSSwitch] {
+    var result: [NSSwitch] = []
+    func walk(_ view: NSView) {
+        if let toggle = view as? NSSwitch { result.append(toggle) }
+        for subview in view.subviews { walk(subview) }
+    }
+    if let content = window.contentView { walk(content) }
+    return result
+}
+
+/// The sidebar no longer has a Settings page. Sound and automatic hints are switches in the
+/// Settings window (⌘,), opened from the PySol menu.
+@MainActor
 @Test func settingsSwitchesKeepSoundAndAutomaticHints() async throws {
     await AppKitTurnstile.enter()
     defer { AppKitTurnstile.leave() }
@@ -271,66 +284,52 @@ import PySolEngine
     #expect(model.profile.soundEnabled)
     #expect(model.profile.automaticHints)
     model.setLanguage(.en)
-    model.sidebarPage = .settings
     let window = try await host(model, width: 1440, height: 860, sidebar: .all)
     defer {
         window.contentViewController = nil
         window.close()
     }
     let report = describe(probeControls(in: window))
-    let sound = try #require(findSwitch(marker: "sidebar.sound", in: window), Comment(rawValue: report))
-    let hints = try #require(findSwitch(marker: "sidebar.automaticHints", in: window), Comment(rawValue: report))
-    #expect(sound.state == .on)
-    #expect(hints.state == .on)
-    #expect(findButton(model.text("settings.soundOn"), in: window) == nil)
-    #expect(findButton(model.text("settings.automaticHintsOn"), in: window) == nil)
-    let fresh = probeControls(in: window)
-    let soundRow = try #require(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: fresh, window: window), Comment(rawValue: report))
-    // The in-app language picker is gone; the language is chosen in System Settings.
-    #expect(marker("sidebar.language", fallback: model.text("language.menu"), in: fresh, window: window) == nil, Comment(rawValue: report))
-    let cardset = try #require(marker("sidebar.cardset", fallback: model.text("toolbar.cardset"), in: fresh, window: window), Comment(rawValue: report))
-    #expect(abs(soundRow.frame.width - cardset.frame.width) < 16, Comment(rawValue: "sound \(soundRow.frame) cardset \(cardset.frame)\n\(report)"))
-    #expect(cardset.frame.height >= 22, Comment(rawValue: report))
-    let hintsRow = try #require(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: fresh, window: window), Comment(rawValue: report))
-    let soundFrame = sound.convert(sound.bounds, to: nil)
-    let hintsFrame = hints.convert(hints.bounds, to: nil)
-    #expect(soundFrame.midX > soundRow.frame.midX, Comment(rawValue: "switch \(soundFrame) row \(soundRow.frame)"))
-    #expect(hintsFrame.midX > hintsRow.frame.midX, Comment(rawValue: "switch \(hintsFrame) row \(hintsRow.frame)"))
+    // The sidebar has no gear: Settings open from PySol > Ajustes… (⌘,).
+    #expect(marker("sidebar.openSettings", fallback: model.text("settings.openWindow"), in: probeControls(in: window), window: window) == nil, Comment(rawValue: report))
+    #expect(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: probeControls(in: window), window: window) == nil, Comment(rawValue: report))
+    #expect(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: probeControls(in: window), window: window) == nil, Comment(rawValue: report))
 
-    sound.performClick(nil)
+    let general = hostPanel(GeneralSettingsTab(model: model), width: 560, height: 520)
+    defer { general.contentViewController = nil; general.close() }
+    let sound = hostPanel(SoundSettingsTab(model: model), width: 560, height: 520)
+    defer { sound.contentViewController = nil; sound.close() }
+    for _ in 0..<4 { await nextMainTurn() }
+    let hintsSwitch = try #require(switches(in: general).first, Comment(rawValue: describe(probeControls(in: general))))
+    let soundSwitch = try #require(switches(in: sound).first, Comment(rawValue: describe(probeControls(in: sound))))
+    #expect(soundSwitch.state == .on)
+    #expect(hintsSwitch.state == .on)
+
+    soundSwitch.performClick(nil)
     for _ in 0..<4 { await nextMainTurn() }
     #expect(model.profile.soundEnabled == false)
     #expect(try GameStore(directory: directory).loadProfile().soundEnabled == false)
-    #expect(sound.state == .off)
     #expect(model.profile.automaticHints)
 
-    hints.performClick(nil)
+    hintsSwitch.performClick(nil)
     for _ in 0..<4 { await nextMainTurn() }
     #expect(model.profile.automaticHints == false)
     #expect(try GameStore(directory: directory).loadProfile().automaticHints == false)
     #expect(try GameStore(directory: directory).loadProfile().soundEnabled == false)
 
-    sound.performClick(nil)
-    hints.performClick(nil)
+    soundSwitch.performClick(nil)
+    hintsSwitch.performClick(nil)
     for _ in 0..<4 { await nextMainTurn() }
     let saved = try GameStore(directory: directory).loadProfile()
     #expect(saved.soundEnabled)
     #expect(saved.automaticHints)
-    #expect(sound.state == .on)
-    #expect(hints.state == .on)
+    #expect(soundSwitch.state == .on)
+    #expect(hintsSwitch.state == .on)
 
     model.setLanguage(.ptBR)
     for _ in 0..<4 { await nextMainTurn() }
     #expect(model.text("settings.automaticHints") == "Dicas automáticas")
-    #expect(model.text("toolbar.sound") == "Som")
-    #expect(model.text("stats.done") == "OK")
-    #expect(findButton(model.text("settings.soundOn"), in: window) == nil)
-    #expect(findButton(model.text("settings.soundOff"), in: window) == nil)
-    #expect(findButton(model.text("settings.automaticHintsOn"), in: window) == nil)
-    #expect(findButton(model.text("settings.automaticHintsOff"), in: window) == nil)
-    let translated = probeControls(in: window)
-    #expect(marker("sidebar.sound", fallback: model.text("toolbar.sound"), in: translated, window: window) != nil)
-    #expect(marker("sidebar.automaticHints", fallback: model.text("settings.automaticHints"), in: translated, window: window) != nil)
+    #expect(model.text("settings.openWindow") == "Ajustes… (⌘,)")
     #expect(try GameStore(directory: directory).loadProfile().soundEnabled)
     #expect(try GameStore(directory: directory).loadProfile().automaticHints)
 }

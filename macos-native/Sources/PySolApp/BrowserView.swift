@@ -1,10 +1,13 @@
 import SwiftUI
 import PySolEngine
 
-/// The three sidebar pages. Launch stays on the game list. A new game or deal opens the current one.
+/// The two sidebar pages. Launch stays on the game list. A new game or deal opens the current one.
+/// Settings live in the macOS Settings window (⌘,).
 enum SidebarPage: Hashable {
     case games
     case current
+    /// No longer a sidebar page: settings moved to the Settings window. Kept so older review
+    /// captures still compile; choosing it shows the current game.
     case settings
 }
 
@@ -21,7 +24,6 @@ struct GameBrowser: View {
                 Picker(model.text("sidebar.games"), selection: $model.sidebarPage) {
                     Text(model.text("sidebar.games")).tag(SidebarPage.games)
                     Text(model.text("sidebar.current")).tag(SidebarPage.current)
-                    Text(model.text("sidebar.settings")).tag(SidebarPage.settings)
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.regular)
@@ -35,10 +37,8 @@ struct GameBrowser: View {
                 switch model.sidebarPage {
                 case .games:
                     GamesPage(model: model, searchFocused: $searchFocused)
-                case .current:
+                case .current, .settings:
                     CurrentGamePage(model: model, dealFocused: $dealFocused)
-                case .settings:
-                    SettingsPage(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -516,37 +516,6 @@ struct SolvableSearchSheet: View {
         }
         .padding(20)
         .frame(width: 380)
-    }
-}
-
-private struct SettingsPage: View {
-    var model: AppModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                SidebarGroupHeading(title: model.text("settings.appearance"))
-                CardsetPicker(model: model, inSidebar: true)
-                TablePicker(model: model, inSidebar: true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.text("settings.cardSpacing"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    CardSpacingPicker(model: model, inSidebar: true)
-                }
-                .accessibilityElement(children: .contain)
-                SidebarGroupBreak()
-                SoundPicker(model: model, inSidebar: true)
-                SoundSetPicker(model: model, inSidebar: true)
-                SidebarGroupBreak()
-                SidebarGroupHeading(title: model.text("settings.play"))
-                HintModePicker(model: model, inSidebar: true)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }
 

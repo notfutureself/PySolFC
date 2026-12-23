@@ -20,8 +20,13 @@ struct PySolNativeApp: App {
         Window(HelpContent.text("help.window", AppRuntime.model.catalogLanguage), id: HelpWindow.sceneID) {
             HelpView(model: AppRuntime.model)
         }
-        .defaultSize(width: 780, height: 580)
+        .defaultSize(width: 1000, height: 700)
         .windowResizability(.contentMinSize)
+        .commandsRemoved()
+
+        Settings {
+            SettingsWindowView(model: AppRuntime.model)
+        }
     }
 }
 
@@ -52,6 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    @objc func showHelp(_ sender: Any?) {
+        HelpWindow.open()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         AppRuntime.model.stopSolvableSearchForQuit()
         AppRuntime.model.persist()
@@ -73,6 +82,14 @@ struct ContentView: View {
             .onAppear { SidebarSearchFocus.install() }
             .sheet(isPresented: $model.showStats) {
                 StatsSheet(model: model)
+            }
+            .sheet(isPresented: $model.showWhatsNew, onDismiss: { WhatsNewRelease.markSeen() }) {
+                WhatsNewSheet(model: model)
+            }
+            .onAppear {
+                if WhatsNewRelease.shouldShowAutomatically() {
+                    model.showWhatsNew = true
+                }
             }
             .sheet(isPresented: $model.showAbout) {
                 AboutSheet(model: model)
@@ -133,10 +150,6 @@ struct GameCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button(model.text("about.menu")) { model.showAbout = true }
         }
-        CommandGroup(replacing: .appSettings) {
-            Button(model.text("sidebar.settings")) { model.openSettings() }
-                .modifier(MenuKey(action: .settings))
-        }
         CommandGroup(replacing: .newItem) {
             Button(model.text("toolbar.newDeal")) { GameWindowActions.newDealOrShow(model: model) }
                 .modifier(MenuKey(action: .newDeal))
@@ -183,8 +196,6 @@ struct GameCommands: Commands {
                 .modifier(MenuKey(action: .gamesPage))
             Button(model.text("sidebar.current")) { model.showSidebarPage(.current) }
                 .modifier(MenuKey(action: .currentPage))
-            Button(model.text("sidebar.settings")) { model.showSidebarPage(.settings) }
-                .modifier(MenuKey(action: .settingsPage))
         }
         CommandMenu(model.text("menu.game")) {
             Button(model.text("toolbar.hint")) { model.showHint() }
@@ -285,6 +296,8 @@ struct GameCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             HelpMenuButton(model: model)
+            Divider()
+            Button(model.text("whatsNew.menu")) { model.showWhatsNew = true }
         }
     }
 }
@@ -301,6 +314,9 @@ private struct GameWindowBridge: View {
             .onAppear {
                 GameWindows.register {
                     openWindow(id: GameWindows.sceneID)
+                }
+                HelpWindow.register {
+                    openWindow(id: HelpWindow.sceneID)
                 }
             }
     }

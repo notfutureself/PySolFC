@@ -156,3 +156,27 @@ private func helpModel(_ tag: String) throws -> (AppModel, URL) {
         #expect(HelpContent.spokenShortcut("⌘. stops", .en) == "Command . stops")
     }
 }
+
+
+@Suite struct HelpShortcutDispatchTests {
+    @Test func helpShortcutMatchesAcrossKeyboardLayouts() {
+        // Direct ⌘? (keyboards with an unshifted ? key).
+        #expect(GameWindows.isHelpShortcut(flags: .command, characters: "?", charactersIgnoringModifiers: "?"))
+        // US and Brazilian - Pro layouts where Shift+/ types "?".
+        #expect(GameWindows.isHelpShortcut(flags: [.command, .shift], characters: "?", charactersIgnoringModifiers: "?"))
+        #expect(GameWindows.isHelpShortcut(flags: [.command, .shift], characters: "?", charactersIgnoringModifiers: "/"))
+        #expect(GameWindows.isHelpShortcut(flags: [.command, .shift], characters: "/", charactersIgnoringModifiers: "/"))
+        // Unrelated shortcuts must not trigger Help.
+        #expect(!GameWindows.isHelpShortcut(flags: .command, characters: "/", charactersIgnoringModifiers: "/"))
+        #expect(!GameWindows.isHelpShortcut(flags: [.command, .option], characters: "?", charactersIgnoringModifiers: "w"))
+        #expect(!GameWindows.isHelpShortcut(flags: [.command, .control], characters: "?", charactersIgnoringModifiers: "?"))
+        #expect(!GameWindows.isHelpShortcut(flags: [], characters: "?", charactersIgnoringModifiers: "?"))
+    }
+
+    @Test @MainActor func helpWindowOpenInvokesRegisteredOpener() {
+        var opened = 0
+        HelpWindow.register { opened += 1 }
+        HelpWindow.open()
+        #expect(opened == 1)
+    }
+}

@@ -24,7 +24,6 @@ import PySolEngine
         .toggleSidebar: "ctrl-cmd-s",
         .gamesPage: "cmd-1",
         .currentPage: "cmd-2",
-        .settingsPage: "cmd-3",
         .settings: "cmd-,",
         .stopSolver: "cmd-."
     ]
@@ -60,7 +59,7 @@ import PySolEngine
     model.restartDeal()
     #expect(model.sidebarPage == SidebarPage.current)
 
-    model.showSidebarPage(.settings)
+    model.showSidebarPage(.games)
     model.dealField = "4"
     model.commitDealField()
     #expect(model.sidebarPage == SidebarPage.current)
@@ -71,7 +70,7 @@ import PySolEngine
     #expect(model.sidebarPage == SidebarPage.current)
     #expect(model.game.metadata.id == "freecell")
 
-    model.showSidebarPage(.settings)
+    model.showSidebarPage(.games)
     model.returnToPreviousGame()
     #expect(model.sidebarPage == SidebarPage.current)
     #expect(model.game.metadata.id != "freecell")
@@ -90,7 +89,7 @@ import PySolEngine
 
     model.columnVisibility = .detailOnly
     model.openSettings()
-    #expect(model.sidebarPage == SidebarPage.settings)
+    #expect(model.sidebarPage == SidebarPage.games)
     #expect(model.columnVisibility == .all)
 
     model.columnVisibility = .detailOnly
