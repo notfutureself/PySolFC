@@ -22,12 +22,17 @@ if [[ ! -x "$source_bin" ]]; then
     exit 1
 fi
 
-app="PySolNative.app"
+# Bundle file name. The executable inside stays PySolNative and the bundle identifier stays
+# org.pysolfc.native, so renaming the bundle does not change where macOS keeps the app data.
+APP_BUNDLE_NAME="${APP_BUNDLE_NAME:-PySol.app}"
+app="$APP_BUNDLE_NAME"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 cp "$source_bin" "$app/Contents/MacOS/PySolNative"
 chmod 755 "$app/Contents/MacOS/PySolNative"
+# Remove the linker debug map (STABS entries with build paths) before signing.
+strip -S "$app/Contents/MacOS/PySolNative"
 
 cat > "$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -58,9 +63,9 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1.0.2</string>
+	<string>1.1.0</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.board-games</string>
 	<key>LSMinimumSystemVersion</key>
@@ -220,6 +225,22 @@ if [[ -d "$resource_bundle" ]]; then
     cp -R "$resource_bundle" "$app/Contents/Resources/"
 fi
 
+# Container migration manifest: on the first sandboxed launch, macOS copies the saved games
+# and profile from ~/Library/Application Support/PySolNative into the app's container.
+migration_src="$root/Resources/container-migration.plist"
+if [[ ! -f "$migration_src" ]]; then
+    echo "Missing $migration_src" >&2
+    exit 1
+fi
+cp "$migration_src" "$app/Contents/Resources/container-migration.plist"
+
+# App Sandbox entitlements, applied to both the ad-hoc and the Developer ID signature.
+entitlements="$root/Resources/PySolNative.entitlements"
+if [[ ! -f "$entitlements" ]]; then
+    echo "Missing $entitlements" >&2
+    exit 1
+fi
+
 # Metal shaders. SwiftPM does not compile .metal files, so the table shaders are compiled
 # here into default.metallib, which MTLDevice.makeDefaultLibrary() loads from the app bundle.
 # The Metal compiler ships with Xcode; when the active developer directory is the Command
@@ -253,8 +274,52 @@ if [[ ! -s "$app/Contents/Resources/default.metallib" ]]; then
     exit 1
 fi
 
-# Ad-hoc signature so Finder can launch the local bundle.
-codesign --force --sign - --identifier org.pysolfc.native "$app"
+# Signing. By default the bundle gets an ad-hoc signature so Finder can launch it locally.
+# Set CODESIGN_IDENTITY to a Developer ID Application identity to sign with the Hardened
+# Runtime and a secure timestamp instead. Also set NOTARY_KEYCHAIN_PROFILE to a notarytool
+# keychain profile to submit the signed app to Apple for notarization and staple the ticket.
+# Both come only from the environment, so no account details are stored in this script.
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+NOTARY_KEYCHAIN_PROFILE="${NOTARY_KEYCHAIN_PROFILE:-}"
+
+if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+    codesign --force --entitlements "$entitlements" --sign - --identifier org.pysolfc.native "$app"
+    if [[ -n "$NOTARY_KEYCHAIN_PROFILE" ]]; then
+        echo "NOTARY_KEYCHAIN_PROFILE is set but CODESIGN_IDENTITY is ad-hoc; skipping notarization." >&2
+    fi
+else
+    # Sign nested code inside-out, then the app bundle itself. --deep is not used for signing.
+    while IFS= read -r -d "" nested; do
+        if file "$nested" | grep -q "Mach-O"; then
+            codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$nested"
+        fi
+    done < <(find "$app/Contents" -path "$app/Contents/MacOS/PySolNative" -prune -o -type f -print0)
+    codesign --force --options runtime --timestamp --entitlements "$entitlements" --identifier org.pysolfc.native --sign "$CODESIGN_IDENTITY" "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+
+    if [[ -n "$NOTARY_KEYCHAIN_PROFILE" ]]; then
+        notary_zip="$work/PySolNative-notary.zip"
+        ditto -c -k --keepParent "$app" "$notary_zip"
+        notary_out="$work/notarytool-submit.txt"
+        set +e
+        xcrun notarytool submit "$notary_zip" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" --wait 2>&1 | tee "$notary_out"
+        notary_status="${PIPESTATUS[0]}"
+        set -e
+        notary_result="$(awk '/^[[:space:]]*status:/ {print $2}' "$notary_out" | tail -n 1)"
+        if [[ "$notary_status" -ne 0 || "$notary_result" != "Accepted" ]]; then
+            submission_id="$(awk '/^[[:space:]]*id:/ {print $2; exit}' "$notary_out")"
+            echo "Notarization failed (exit $notary_status, status ${notary_result:-unknown})." >&2
+            if [[ -n "$submission_id" ]]; then
+                echo "Fetching the notarization log for submission $submission_id..." >&2
+                xcrun notarytool log "$submission_id" --keychain-profile "$NOTARY_KEYCHAIN_PROFILE" >&2 || true
+            fi
+            exit 1
+        fi
+        xcrun stapler staple "$app"
+        xcrun stapler validate "$app"
+        spctl --assess --type execute -vv "$app"
+    fi
+fi
 
 description="$(file "$app/Contents/MacOS/PySolNative")"
 echo "$description"
