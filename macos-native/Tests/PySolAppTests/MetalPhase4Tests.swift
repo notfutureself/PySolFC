@@ -1010,9 +1010,11 @@ import Testing
         model.stopSolver()
     }
 
-    @Test func freshProfileDefaultsToClassicDeckCardset() throws {
-        #expect(AppearanceID.defaultCardset == AppearanceID.classicCardset)
-        #expect(PlayerProfile().cardsetID == AppearanceID.classicCardset)
+    @Test func freshProfileDefaultsToSanFranciscoClassicCardset() throws {
+        #expect(AppearanceID.defaultCardset == AppearanceID.sanFranciscoClassic)
+        #expect(PlayerProfile().cardsetID == AppearanceID.sanFranciscoClassic)
+        #expect(PlayerProfile().sanFranciscoGlow == .solar)
+        #expect(PlayerProfile().sanFranciscoRayTracing == PlayerProfile.defaultRayTracingEnabled)
         // Explicit saved builtin preference is preserved on decode.
         let savedBuiltin = #"{"cardsetID":"builtin"}"#
         let decoded = try JSONDecoder().decode(PlayerProfile.self, from: Data(savedBuiltin.utf8))

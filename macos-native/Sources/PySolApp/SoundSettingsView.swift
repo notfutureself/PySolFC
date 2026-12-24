@@ -29,6 +29,7 @@ struct GeneralSettingsTab: View {
                 CardsetPicker(model: model)
                 TablePicker(model: model)
                 CardSpacingPicker(model: model)
+                SanFranciscoDeckOptions(model: model)
             }
             Section(model.text("settings.play")) {
                 HintModePicker(model: model)
@@ -298,6 +299,115 @@ private struct SoundVolumeSlider: NSViewRepresentable {
         init(_ parent: SoundVolumeSlider) { self.parent = parent }
         @objc func changed(_ sender: NSSlider) {
             parent.value = sender.doubleValue
+        }
+    }
+}
+
+/// San Francisco Liquid Glass options: internal light color and optional Metal ray tracing.
+/// Shown only while a San Francisco deck is selected.
+struct SanFranciscoDeckOptions: View {
+    @Bindable var model: AppModel
+    var inSidebar: Bool = false
+    @State private var hexDraft: String = ""
+    @FocusState private var hexFocused: Bool
+
+    private var isSanFrancisco: Bool {
+        AppearanceID.isSanFranciscoCardset(model.profile.cardsetID) && model.hasSanFranciscoDeck
+    }
+
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: {
+                let c = SanFranciscoGlowColor.srgb(fromHex: model.profile.sanFranciscoCustomGlowHex)
+                    ?? SanFranciscoGlowColor.solar.coreSRGB
+                return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: 1)
+            },
+            set: { newColor in
+                let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? NSColor(newColor)
+                let hex = SanFranciscoGlowColor.hex(fromSRGB: SIMD3(
+                    Float(ns.redComponent),
+                    Float(ns.greenComponent),
+                    Float(ns.blueComponent)
+                ))
+                MainActor.assumeIsolated {
+                    model.setSanFranciscoCustomGlowHex(hex)
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        if isSanFrancisco {
+            Picker(model.text("settings.sanFranciscoGlow"), selection: Binding(
+                get: { model.profile.sanFranciscoGlow },
+                set: { glow in MainActor.assumeIsolated { model.setSanFranciscoGlow(glow) } }
+            )) {
+                ForEach(SanFranciscoGlowColor.allCases, id: \.self) { glow in
+                    Text(model.text(glow.localizationKey)).tag(glow)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if !inSidebar && model.profile.sanFranciscoGlow == .custom {
+                LabeledContent(model.text("settings.sanFranciscoCustomGlow")) {
+                    HStack(spacing: 10) {
+                        ColorPicker("", selection: customColorBinding, supportsOpacity: false)
+                            .labelsHidden()
+                            .accessibilityLabel(model.text("settings.sanFranciscoCustomGlow"))
+                        TextField("#F5DF4D", text: $hexDraft)
+                            .font(.system(.body, design: .monospaced))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 96)
+                            .focused($hexFocused)
+                            .accessibilityLabel(model.text("settings.sanFranciscoCustomGlowHex"))
+                            .onAppear {
+                                hexDraft = model.profile.sanFranciscoCustomGlowHex
+                            }
+                            .onChange(of: hexDraft) { _, newValue in
+                                if let normalized = SanFranciscoGlowColor.normalizeHex(newValue) {
+                                    MainActor.assumeIsolated {
+                                        model.setSanFranciscoCustomGlowHex(normalized)
+                                    }
+                                }
+                            }
+                            .onChange(of: model.profile.sanFranciscoCustomGlowHex) { _, stored in
+                                if !hexFocused || SanFranciscoGlowColor.normalizeHex(hexDraft) != stored {
+                                    hexDraft = stored
+                                }
+                            }
+                            .onChange(of: hexFocused) { _, focused in
+                                if !focused {
+                                    hexDraft = model.profile.sanFranciscoCustomGlowHex
+                                }
+                            }
+                            .onSubmit {
+                                if let normalized = SanFranciscoGlowColor.normalizeHex(hexDraft) {
+                                    MainActor.assumeIsolated {
+                                        model.setSanFranciscoCustomGlowHex(normalized)
+                                    }
+                                    hexDraft = normalized
+                                } else {
+                                    hexDraft = model.profile.sanFranciscoCustomGlowHex
+                                }
+                            }
+                    }
+                }
+            }
+
+            if model.supportsMetalRayTracing {
+                VStack(alignment: inSidebar ? .leading : .trailing, spacing: 3) {
+                    Toggle(model.text("settings.sanFranciscoRayTracing"), isOn: Binding(
+                        get: { model.profile.sanFranciscoRayTracing },
+                        set: { on in MainActor.assumeIsolated { model.setSanFranciscoRayTracing(on) } }
+                    ))
+                    .toggleStyle(.switch)
+                    Text(model.text("settings.sanFranciscoRayTracingHelp"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(inSidebar ? .leading : .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }

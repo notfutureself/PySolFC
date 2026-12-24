@@ -55,3 +55,13 @@ VictorySounds/ - win sounds
   06-steeldrum-subindo.wav         "Music Jingles" by Kenney Vleugels (Kenney.nl)
                                    https://kenney.nl/assets/music-jingles
 License of all six: CC0 1.0
+
+
+Card artwork credits for PySol
+==============================
+
+ClassicDeck/ and SanFranciscoDeck/
+----------------------------------
+Vector playing card artwork by Byron Knoll:
+https://code.google.com/archive/p/vector-playing-cards/
+License: Public Domain (CC0 1.0)

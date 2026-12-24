@@ -168,6 +168,20 @@ if [[ "$png_count" != "52" ]]; then
     exit 1
 fi
 
+# San Francisco Liquid Glass deck (CC0-derived foreground layers for Metal refraction).
+sf_src="$root/Resources/SanFranciscoDeck"
+sf_dst="$app/Contents/Resources/SanFranciscoDeck"
+if [[ ! -d "$sf_src" ]]; then
+    echo "Missing San Francisco deck at $sf_src" >&2
+    exit 1
+fi
+cp -R "$sf_src" "$sf_dst"
+sf_count="$(find "$sf_dst" -type f -name '*.png' | wc -l | tr -d ' ')"
+if [[ "$sf_count" != "129" ]]; then
+    echo "SanFranciscoDeck should contain 129 card layer images and rank masks, found ${sf_count}." >&2
+    exit 1
+fi
+
 sounds_src="$root/Resources/CasinoSounds"
 sounds_dst="$app/Contents/Resources/CasinoSounds"
 if [[ ! -d "$sounds_src" ]]; then

@@ -12,6 +12,7 @@ final class MetalTableBridge {
         var cardsetID: String
         var cardset: CardsetInfo?
         var classicDeckURL: URL?
+        var sanFranciscoDeckURL: URL? = nil
         var art: CardArt
         var theme: FeltTheme
     }
@@ -199,7 +200,8 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             canvasOrigin: canvasOrigin,
             contentClipPixels: clipPixels,
             pixelWidth: pixelW,
-            pixelHeight: pixelH
+            pixelHeight: pixelH,
+            glass: scene.glassAppearance
         ) else { return }
         let cg = ctx.cgContext
         cg.saveGState()
@@ -432,18 +434,30 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             cardsetID: src.cardsetID,
             cardset: src.cardset,
             classicDeckURL: src.classicDeckURL,
+            sanFranciscoDeckURL: src.sanFranciscoDeckURL,
             art: src.art,
             theme: src.theme,
             backingScale: scale
         )
     }
 
+    /// Paces CPU encoding against the 3-slot ring buffers (TLAS, instance/info, card instances)
+    /// and maximumDrawableCount = 3, so the CPU can never lap the GPU and rewrite a buffer that
+    /// an in-flight frame still reads (Apple: "Synchronizing CPU and GPU work").
+    private let inFlightSemaphore = DispatchSemaphore(value: 3)
+
     private func draw(drawable: CAMetalDrawable, transactional: Bool, presentationTime: CFTimeInterval = CACurrentMediaTime()) {
         guard let renderer = MetalTableSupport.renderer, let metalLayer else { return }
+        inFlightSemaphore.wait()
         if metalLayer.presentsWithTransaction != transactional {
             metalLayer.presentsWithTransaction = transactional
         }
-        guard let commandBuffer = renderer.commandQueue.makeCommandBuffer() else { return }
+        guard let commandBuffer = renderer.commandQueue.makeCommandBuffer() else {
+            inFlightSemaphore.signal()
+            return
+        }
+        let semaphore = inFlightSemaphore
+        commandBuffer.addCompletedHandler { _ in semaphore.signal() }
         let scale = max(metalLayer.contentsScale, 1)
         let viewportPoints = CGSize(
             width: CGFloat(drawable.texture.width) / scale,
@@ -482,7 +496,8 @@ final class MetalTableNSView: NSView, @preconcurrency CAMetalDisplayLinkDelegate
             cardAtlas: atlas,
             viewportPoints: viewportPoints,
             canvasOrigin: canvasOrigin,
-            contentClipPixels: clipPixels
+            contentClipPixels: clipPixels,
+            glass: scene.glassAppearance
         )
         if transactional {
             commandBuffer.commit()

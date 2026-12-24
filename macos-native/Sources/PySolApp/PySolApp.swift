@@ -284,6 +284,7 @@ struct GameCommands: Commands {
             CardsetPicker(model: model)
             TablePicker(model: model)
             CardSpacingPicker(model: model)
+            SanFranciscoDeckOptions(model: model, inSidebar: true)
             Divider()
             SoundPicker(model: model)
             SoundSetPicker(model: model)

@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import PySolEngine
 
 /// How the table image is laid over the felt. Mirrors TileScale and FeltBackground.
 enum FeltTileMode: UInt32, Sendable, Equatable {
@@ -25,7 +26,7 @@ struct FeltUniforms: Equatable, Sendable {
     var grainStrength: Float = 0.018
     var vignetteStrength: Float = 0.10
     var pixelsPerPoint: Float = 2
-    var pad1: Float = 0
+    var maxCardZ: Float = 0
     var pad2: Float = 0
 }
 
@@ -94,6 +95,14 @@ struct CardInstance: Equatable, Sendable {
     /// Procedural paper-edge slice drawn beneath a multi-card stack (Stock, Waste, Foundations,
     /// Reserve) for physical deck thickness. Always stationary (never moving or held).
     static let flagStackEdge: UInt32 = 1 << 4
+    /// San Francisco only: the real face of the card directly beneath the top card of a face-up
+    /// single-rect pile (waste, foundations). Drawn behind the top card so it refracts it.
+    /// Never interactive; hidden while the victory cascade replaces that pile.
+    static let flagUnderStackFace: UInt32 = 1 << 5
+    /// San Francisco stack-edge slice drawn as a translucent glass rim instead of a paper slab.
+    static let flagGlassEdge: UInt32 = 1 << 6
+    /// Bits 8...12: resting card count of the pile this card tops (0 = unknown / single).
+    static let stackCountMask: UInt32 = 0x1F << 8
     /// No card identity (tests, anonymous instances). The motion engine draws these as given.
     static let noCardID: Int32 = -1
 
@@ -257,7 +266,57 @@ struct DealCardPlan: Equatable, Sendable {
 }
 
 /// Snapshot of the table's instanced Metal geometry, in canvas coordinates (top-left origin).
+/// San Francisco Liquid Glass look for one frame: internal light colors (linear RGB) and ray tracing.
+struct GlassAppearance: Equatable, Sendable {
+    var glowCoreLinear: SIMD3<Float> = GlassAppearance.linear(SanFranciscoGlowColor.solar.coreSRGB)
+    var glowHighlightLinear: SIMD3<Float> = GlassAppearance.linear(SanFranciscoGlowColor.solar.highlightSRGB)
+    var rayTracing: Bool = true
+    /// True for San Francisco 1 (Classic) & 2 (Monochrome): suits, numbers and artwork sit ON TOP
+    /// of the frosted glass in glossy onyx / colored Liquid Glass. False for 3 (Etched / Gravado),
+    /// where the center design stays embedded inside the glass (corner indices stay on top).
+    var foregroundOnTop: Bool = true
+
+    init() {}
+
+    init(glow: SanFranciscoGlowColor, customGlowHex: String = SanFranciscoGlowColor.defaultCustomHex, rayTracing: Bool) {
+        glowCoreLinear = Self.linear(glow.coreSRGB(customHex: customGlowHex))
+        glowHighlightLinear = Self.linear(glow.highlightSRGB(customHex: customGlowHex))
+        self.rayTracing = rayTracing
+        self.foregroundOnTop = true
+    }
+
+    init(glow: SanFranciscoGlowColor, customGlowHex: String = SanFranciscoGlowColor.defaultCustomHex, variation: SanFranciscoVariation?, rayTracing: Bool) {
+        glowCoreLinear = Self.linear(glow.coreSRGB(customHex: customGlowHex))
+        glowHighlightLinear = Self.linear(glow.highlightSRGB(customHex: customGlowHex))
+        self.rayTracing = rayTracing
+        self.foregroundOnTop = variation != .etched
+    }
+
+    static func linear(_ c: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3(lin(c.x), lin(c.y), lin(c.z))
+    }
+
+    private static func lin(_ c: Float) -> Float {
+        c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+}
+
+/// GPU mirror of the glass look plus per-frame ray tracing state. Keep in sync with the shader.
+struct GlassUniforms {
+    var glowCore: SIMD3<Float>
+    var rayTracing: Float
+    var glowHighlight: SIMD3<Float>
+    var pixelsPerPoint: Float
+    var canvasOrigin: SIMD2<Float>
+    var viewportPoints: SIMD2<Float>
+    var time: Float
+    var instanceCount: Float
+    var foregroundOnTop: Float = 1
+    var maxCardZ: Float = 0
+}
+
 struct MetalTableScene: Equatable, Sendable {
+    var glassAppearance = GlassAppearance()
     var slots: [SlotInstance] = []
     /// Empty-slot glyphs, drawn right after the slot outlines and before every card.
     var slotGlyphs: [TableDecorator] = []

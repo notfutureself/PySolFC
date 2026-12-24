@@ -206,6 +206,7 @@ final class AppModel {
     private(set) var dealSerial = 0
     private let sounds = SoundBoard()
     let classicDeckURL: URL?
+    let sanFranciscoDeckURL: URL?
 
     var searchText = ""
     var favoritesOnly = false
@@ -242,6 +243,7 @@ final class AppModel {
         return cachedLegalMoves
     }
     var isReplaying = false
+    private var isAutoCompleting = false
     /// Viewport the table last measured. Layout uses this when a gesture ends outside the canvas body.
     var tableArea = CGSize(width: 950, height: 700)
     /// Live split-view measurement. Nil until the detail column has been laid out.
@@ -385,6 +387,8 @@ final class AppModel {
         self.library = library
         let classicDeckURL = ClassicDeck.locate()
         self.classicDeckURL = classicDeckURL
+        let sanFranciscoDeckURL = SanFranciscoDeck.locate()
+        self.sanFranciscoDeckURL = sanFranciscoDeckURL
         var loaded: PlayerProfile
         do {
             loaded = try store.loadProfile()
@@ -402,8 +406,14 @@ final class AppModel {
             if classicDeckURL == nil {
                 loaded.cardsetID = AppearanceID.builtinCardset
             }
+        } else if AppearanceID.isSanFranciscoCardset(loaded.cardsetID) {
+            if sanFranciscoDeckURL == nil {
+                loaded.cardsetID = classicDeckURL != nil ? AppearanceID.classicCardset : AppearanceID.builtinCardset
+            }
         } else if loaded.cardsetID != AppearanceID.builtinCardset, library.cardset(id: loaded.cardsetID) == nil {
-            loaded.cardsetID = classicDeckURL != nil ? AppearanceID.classicCardset : AppearanceID.builtinCardset
+            loaded.cardsetID = sanFranciscoDeckURL != nil
+                ? AppearanceID.sanFranciscoClassic
+                : (classicDeckURL != nil ? AppearanceID.classicCardset : AppearanceID.builtinCardset)
         }
         if AppearanceID.tileRelativePath(in: loaded.tableID) != nil, library.tile(tableID: loaded.tableID) == nil {
             loaded.tableID = AppearanceID.felt(savedTheme.rawValue)
@@ -708,6 +718,7 @@ final class AppModel {
     }
 
     var hasClassicDeck: Bool { classicDeckURL != nil }
+    var hasSanFranciscoDeck: Bool { sanFranciscoDeckURL != nil }
 
     var activeTile: TableTileInfo? {
         library.tile(tableID: profile.tableID)
@@ -718,11 +729,17 @@ final class AppModel {
         if profile.cardsetID == AppearanceID.classicCardset, let classicDeckURL {
             return art.image(at: ClassicDeck.faceURL(rank: card.rank, suit: card.suit, in: classicDeckURL))
         }
+        if let variation = SanFranciscoVariation.from(cardsetID: profile.cardsetID), let sanFranciscoDeckURL {
+            return art.image(at: SanFranciscoDeck.faceURL(rank: card.rank, suit: card.suit, variation: variation, in: sanFranciscoDeckURL))
+        }
         guard let cardset = activeCardset else { return nil }
         return art.image(at: cardset.faceURL(rank: card.rank, suit: card.suit))
     }
 
     func backImage() -> NSImage? {
+        if AppearanceID.isSanFranciscoCardset(profile.cardsetID), let sanFranciscoDeckURL {
+            return art.image(at: SanFranciscoDeck.backURL(in: sanFranciscoDeckURL))
+        }
         guard profile.cardsetID != AppearanceID.classicCardset, let cardset = activeCardset else { return nil }
         return art.image(at: cardset.backURL)
     }
@@ -744,9 +761,35 @@ final class AppModel {
         persist()
     }
 
+    func setSanFranciscoGlow(_ glow: SanFranciscoGlowColor) {
+        guard profile.sanFranciscoGlow != glow else { return }
+        profile.sanFranciscoGlow = glow
+        persist()
+    }
+
+    func setSanFranciscoCustomGlowHex(_ raw: String) {
+        guard let normalized = SanFranciscoGlowColor.normalizeHex(raw) else { return }
+        guard profile.sanFranciscoCustomGlowHex != normalized else { return }
+        profile.sanFranciscoCustomGlowHex = normalized
+        persist()
+    }
+
+    func setSanFranciscoRayTracing(_ enabled: Bool) {
+        guard profile.sanFranciscoRayTracing != enabled else { return }
+        profile.sanFranciscoRayTracing = enabled
+        persist()
+    }
+
+    /// Hardware ray tracing from the render pipeline, available on Apple Silicon.
+    var supportsMetalRayTracing: Bool {
+        MetalTableSupport.renderer?.supportsRayTracing ?? false
+    }
+
     func selectCardset(_ id: String) {
         if id == AppearanceID.classicCardset {
             guard classicDeckURL != nil else { return }
+        } else if AppearanceID.isSanFranciscoCardset(id) {
+            guard sanFranciscoDeckURL != nil else { return }
         } else if id != AppearanceID.builtinCardset, library.cardset(id: id) == nil {
             return
         }
@@ -1334,6 +1377,7 @@ final class AppModel {
             return
         }
         clearHint()
+        isAutoCompleting = true
         replayTask = Task { @MainActor [weak self] in
             guard let self else { return }
             for move in moves {
@@ -1345,6 +1389,7 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             self.replayTask = nil
             self.isReplaying = false
+            self.isAutoCompleting = false
             self.holdAutomatic = false
             self.reloadMoves()
             self.schedulePersist(delay: .milliseconds(100))
@@ -2574,7 +2619,7 @@ final class AppModel {
 
     @discardableResult
     private func play(_ name: String) -> PlayedClip? {
-        guard !isReplaying else { return nil }
+        guard !isReplaying || isAutoCompleting else { return nil }
         return sounds.play(name)
     }
 
@@ -2778,6 +2823,7 @@ final class AppModel {
         replayTask?.cancel()
         replayTask = nil
         isReplaying = false
+        isAutoCompleting = false
         if wasReplaying {
             reloadMoves()
         }

@@ -893,7 +893,7 @@ final class CardMotionEngine {
                 if card.cardID != CardInstance.noCardID, cascade.cascadeCardIDs.contains(card.cardID) {
                     continue
                 }
-                if (card.flags & CardInstance.flagStackEdge) != 0,
+                if (card.flags & (CardInstance.flagStackEdge | CardInstance.flagUnderStackFace)) != 0,
                    cascade.cascadePileIndices.contains(Int(card.stackIndex)) {
                     continue
                 }

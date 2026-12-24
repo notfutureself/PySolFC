@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Metal)
+import Metal
+#endif
 
 /// Which card-handling samples the table plays. Deck ("Baralho") is the default for new players.
 public enum CardSoundSet: String, Codable, Equatable, Sendable, CaseIterable {
@@ -46,6 +49,112 @@ public enum CardSpacing: String, Codable, Equatable, Sendable, CaseIterable {
     }
 }
 
+/// Internal light color of the San Francisco Liquid Glass deck.
+public enum SanFranciscoGlowColor: String, Codable, Equatable, Sendable, CaseIterable {
+    /// Warm sunlit yellow (default).
+    case solar
+    /// Soft sea-glass cyan.
+    case seaGlass
+    /// Frosted pearl white.
+    case cloud
+    /// User-chosen custom hex / ColorPicker color.
+    case custom
+
+    public static let defaultCustomHex = "#F5DF4D"
+
+    public var localizationKey: String {
+        switch self {
+        case .solar: "settings.sanFranciscoGlow.solar"
+        case .seaGlass: "settings.sanFranciscoGlow.seaGlass"
+        case .cloud: "settings.sanFranciscoGlow.cloud"
+        case .custom: "settings.sanFranciscoGlow.custom"
+        }
+    }
+
+    /// Core internal light, sRGB 0...1 (for .custom, uses defaultCustomHex; prefer coreSRGB(customHex:)).
+    public var coreSRGB: SIMD3<Float> {
+        switch self {
+        case .solar: SIMD3(245 / 255, 223 / 255, 77 / 255)
+        case .seaGlass: SIMD3(135 / 255, 206 / 255, 210 / 255)
+        case .cloud: SIMD3(240 / 255, 238 / 255, 233 / 255)
+        case .custom: Self.customCoreSRGB(fromHex: Self.defaultCustomHex)
+        }
+    }
+
+    /// Bright highlight of the internal light, sRGB 0...1 (for .custom, uses defaultCustomHex; prefer highlightSRGB(customHex:)).
+    public var highlightSRGB: SIMD3<Float> {
+        switch self {
+        case .solar: SIMD3(1, 245 / 255, 184 / 255)
+        case .seaGlass: SIMD3(204 / 255, 245 / 255, 247 / 255)
+        case .cloud: SIMD3(1, 1, 1)
+        case .custom: Self.customHighlightSRGB(fromHex: Self.defaultCustomHex)
+        }
+    }
+
+    /// Core internal light resolved with the profile custom hex when .custom is selected.
+    public func coreSRGB(customHex: String) -> SIMD3<Float> {
+        switch self {
+        case .custom: Self.customCoreSRGB(fromHex: customHex)
+        default: coreSRGB
+        }
+    }
+
+    /// Highlight internal light resolved with the profile custom hex when .custom is selected.
+    public func highlightSRGB(customHex: String) -> SIMD3<Float> {
+        switch self {
+        case .custom: Self.customHighlightSRGB(fromHex: customHex)
+        default: highlightSRGB
+        }
+    }
+
+    /// Normalizes #RRGGBB or RRGGBB (case-insensitive, trimmed) into uppercase #RRGGBB.
+    public static func normalizeHex(_ raw: String) -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, s.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return "#\(s.uppercased())"
+    }
+
+    /// Parses #RRGGBB or RRGGBB into sRGB components in 0...1.
+    public static func srgb(fromHex raw: String) -> SIMD3<Float>? {
+        guard let norm = normalizeHex(raw) else { return nil }
+        let hex = String(norm.dropFirst())
+        guard let value = UInt32(hex, radix: 16) else { return nil }
+        let r = Float((value >> 16) & 0xFF) / 255.0
+        let g = Float((value >> 8) & 0xFF) / 255.0
+        let b = Float(value & 0xFF) / 255.0
+        return SIMD3(r, g, b)
+    }
+
+    /// Formats sRGB components in 0...1 as uppercase #RRGGBB.
+    public static func hex(fromSRGB c: SIMD3<Float>) -> String {
+        let r = Int((min(max(c.x, 0), 1) * 255).rounded())
+        let g = Int((min(max(c.y, 0), 1) * 255).rounded())
+        let b = Int((min(max(c.z, 0), 1) * 255).rounded())
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+
+    /// Derives a luminous glass core sRGB color from a custom hex, with a gentle luminance floor
+    /// so even very dark picked colors still produce a clean tinted glow instead of muddy black.
+    public static func customCoreSRGB(fromHex raw: String) -> SIMD3<Float> {
+        guard let c = srgb(fromHex: raw) else { return SanFranciscoGlowColor.solar.coreSRGB }
+        let peak = max(c.x, max(c.y, c.z))
+        if peak < 0.28 {
+            let lift = (0.28 - peak) * 0.65
+            return SIMD3(min(c.x + lift, 1), min(c.y + lift, 1), min(c.z + lift, 1))
+        }
+        return c
+    }
+
+    /// Derives a soft luminous highlight sRGB color from a custom hex, matching the highlight
+    /// lift proportion of the curated presets.
+    public static func customHighlightSRGB(fromHex raw: String) -> SIMD3<Float> {
+        let core = customCoreSRGB(fromHex: raw)
+        let white = SIMD3<Float>(1, 1, 1)
+        return core + (white - core) * 0.52
+    }
+}
+
 /// Statistics, favorites, the deal number last chosen for each game, the interface language,
 /// and the optional cardset, table, sound, hint, and motion choices.
 public struct PlayerProfile: Codable, Equatable, Sendable {
@@ -70,6 +179,22 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
     /// Always `.overlap`. Kept so older saved profiles keep their key; a stored `"fade"` reads as overlap.
     /// Cascade fan spacing. Compact fits long Spider and Klondike columns; relaxed shows more of each card.
     public var cardSpacing: CardSpacing
+    /// Default Ray Tracing preference for fresh profiles: enabled on Macs whose GPU supports
+    /// Metal ray tracing, disabled otherwise.
+    public static var defaultRayTracingEnabled: Bool {
+        #if canImport(Metal)
+        MTLCreateSystemDefaultDevice()?.supportsRaytracing ?? false
+        #else
+        false
+        #endif
+    }
+
+    /// San Francisco internal light color.
+    public var sanFranciscoGlow: SanFranciscoGlowColor
+    /// User-chosen hex color (#RRGGBB) used when sanFranciscoGlow == .custom.
+    public var sanFranciscoCustomGlowHex: String
+    /// San Francisco hardware ray tracing (soft shadows, glass reflections, caustics).
+    public var sanFranciscoRayTracing: Bool
     public var cardMotion: CardMotionStyle {
         get { .overlap }
         set { _ = newValue }
@@ -80,7 +205,7 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         favorites: [String] = [],
         dealNumbers: [String: Int] = [:],
         language: AppLanguage = .system,
-        cardsetID: String = AppearanceID.classicCardset,
+        cardsetID: String = AppearanceID.defaultCardset,
         tableID: String = AppearanceID.defaultTable,
         soundEnabled: Bool = true,
         soundSet: CardSoundSet = .deck,
@@ -88,6 +213,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         automaticHints: Bool = true,
         automaticSolver: Bool = false,
         cardSpacing: CardSpacing = .relaxed,
+        sanFranciscoGlow: SanFranciscoGlowColor = .solar,
+        sanFranciscoCustomGlowHex: String = SanFranciscoGlowColor.defaultCustomHex,
+        sanFranciscoRayTracing: Bool = PlayerProfile.defaultRayTracingEnabled,
         cardMotion: CardMotionStyle = .overlap
     ) {
         self.stats = stats
@@ -102,6 +230,10 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         self.automaticHints = automaticHints
         self.automaticSolver = automaticSolver
         self.cardSpacing = cardSpacing
+        self.sanFranciscoGlow = sanFranciscoGlow
+        self.sanFranciscoCustomGlowHex = SanFranciscoGlowColor.normalizeHex(sanFranciscoCustomGlowHex)
+            ?? SanFranciscoGlowColor.defaultCustomHex
+        self.sanFranciscoRayTracing = sanFranciscoRayTracing
         self.cardMotion = .overlap
         _ = cardMotion
     }
@@ -121,6 +253,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         case cardMotion
         case cardMotionStyle
         case cardSpacing
+        case sanFranciscoGlow
+        case sanFranciscoCustomGlowHex
+        case sanFranciscoRayTracing
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,7 +264,12 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         favorites = try container.decodeIfPresent([String].self, forKey: .favorites) ?? []
         dealNumbers = try container.decodeIfPresent([String: Int].self, forKey: .dealNumbers) ?? [:]
         language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
-        cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.classicCardset
+        cardsetID = try container.decodeIfPresent(String.self, forKey: .cardsetID) ?? AppearanceID.defaultCardset
+        // San Francisco 4 (Vitral / Layered) was removed; profiles that saved it fall back to
+        // San Francisco 1 (Classic) and keep every other setting.
+        if cardsetID == AppearanceID.legacySanFranciscoLayered {
+            cardsetID = AppearanceID.sanFranciscoClassic
+        }
         tableID = try container.decodeIfPresent(String.self, forKey: .tableID) ?? AppearanceID.defaultTable
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         soundSet = (try? container.decodeIfPresent(CardSoundSet.self, forKey: .soundSet)) ?? .deck
@@ -139,6 +279,12 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         // Missing or unknown values fall back to the default spacing, Relaxed (Amplo).
         // A profile that saved a spacing keeps that choice.
         cardSpacing = (try? container.decodeIfPresent(CardSpacing.self, forKey: .cardSpacing)) ?? .relaxed
+        sanFranciscoGlow = (try? container.decodeIfPresent(SanFranciscoGlowColor.self, forKey: .sanFranciscoGlow)) ?? .solar
+        let decodedHex = (try? container.decodeIfPresent(String.self, forKey: .sanFranciscoCustomGlowHex)) ?? nil
+        sanFranciscoCustomGlowHex = decodedHex.flatMap(SanFranciscoGlowColor.normalizeHex)
+            ?? SanFranciscoGlowColor.defaultCustomHex
+        sanFranciscoRayTracing = (try? container.decodeIfPresent(Bool.self, forKey: .sanFranciscoRayTracing))
+            ?? PlayerProfile.defaultRayTracingEnabled
         // Older builds saved "fade" (or used the key cardMotionStyle). Both read without error,
         // and the table always uses solid overlap now.
         if (try? container.decodeIfPresent(String.self, forKey: .cardMotion)) == nil {
@@ -161,6 +307,9 @@ public struct PlayerProfile: Codable, Equatable, Sendable {
         try container.encode(automaticHints, forKey: .automaticHints)
         try container.encode(automaticSolver, forKey: .automaticSolver)
         try container.encode(cardSpacing, forKey: .cardSpacing)
+        try container.encode(sanFranciscoGlow, forKey: .sanFranciscoGlow)
+        try container.encode(sanFranciscoCustomGlowHex, forKey: .sanFranciscoCustomGlowHex)
+        try container.encode(sanFranciscoRayTracing, forKey: .sanFranciscoRayTracing)
         try container.encode(CardMotionStyle.overlap, forKey: .cardMotion)
     }
 

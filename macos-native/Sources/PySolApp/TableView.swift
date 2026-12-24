@@ -563,6 +563,7 @@ struct TableCanvas: View {
             cardsetID: model.profile.cardsetID,
             cardset: model.activeCardset,
             classicDeckURL: model.classicDeckURL,
+            sanFranciscoDeckURL: model.sanFranciscoDeckURL,
             art: model.art,
             theme: model.theme
         )
@@ -743,6 +744,20 @@ struct TableCanvas: View {
                 stackRestingCounts[slot.pile] = DragReveal.restingCards(piles[slot.pile], held: absentFromResting).count
             }
         }
+        // Stock deal in flight: a dealt card still sitting on (or flipping over) the stock counts as
+        // part of the stock until it leaves, so the stock keeps its depth instead of flashing thinner.
+        // Dealt cards join the waste only when they land, so the waste keeps its previous depth.
+        let dealtStillOnStock: [StockDealCard] = dealing.filter { item in
+            guard let stockSlot = geometry.slots.first(where: { $0.kind == .talon }) else { return false }
+            let dx = abs(item.rect.midX - stockSlot.rect.midX)
+            let dy = abs(item.rect.midY - stockSlot.rect.midY)
+            return dx < metrics.width * 0.5 && dy < metrics.height * 0.5
+        }
+        let startedDealIDs = Set(dealing.map(\.cardID))
+        let dealtNotStarted = dealingIDs.subtracting(startedDealIDs).count
+        if !dealingIDs.isEmpty, let stockSlot = geometry.slots.first(where: { $0.kind == .talon }) {
+            stackRestingCounts[stockSlot.pile, default: 0] += dealtStillOnStock.count + dealtNotStarted
+        }
 
         var pileBadges: [TableDecorator] = []
         for slot in geometry.slots {
@@ -757,10 +772,11 @@ struct TableCanvas: View {
             ))
         }
 
+        let isSanFrancisco = AppearanceID.isSanFranciscoCardset(model.profile.cardsetID) && model.hasSanFranciscoDeck
         let isClassic = model.profile.cardsetID == AppearanceID.classicCardset && model.hasClassicDeck
-        let usesPaperBorder = isClassic
+        let usesPaperBorder = !isSanFrancisco && (isClassic
             || model.profile.cardsetID == AppearanceID.builtinCardset
-            || model.activeCardset == nil
+            || model.activeCardset == nil)
         let borderAlpha: Float = usesPaperBorder ? 0.28 : 0
         let cardScale = Float(metrics.scale)
         let cardSize = SIMD2<Float>(Float(metrics.width), Float(metrics.height))
@@ -781,7 +797,7 @@ struct TableCanvas: View {
             let offset = (role == .keeper || role == .linger) ? .zero : model.presentationOffset(for: frame)
             // Relaxed (Amplo) spacing already shows each covered card's own corner index,
             // so the extra far-right suit mark is only drawn for Compact and Normal.
-            let covered = isClassic && model.profile.cardSpacing != .relaxed
+            let covered = (isClassic || isSanFrancisco) && model.profile.cardSpacing != .relaxed
                 && card.faceUp && (role == .resting || role == .gather) && verticallyCovered(frame, among: homeFrames, metrics: metrics)
             let ring: Color? = {
                 if model.isSelected(pile: frame.pile, index: frame.index) { return TableHighlight.selectionColor }
@@ -829,8 +845,49 @@ struct TableCanvas: View {
             )
             let count = slices.count
             for (idx, slice) in slices.enumerated() {
+                var slice = slice
+                if isSanFrancisco { slice.flags |= CardInstance.flagGlassEdge }
+                slice.motionPad = Float(restingCount)
                 let layer = count - idx
                 entries.append((slot.z + 0.1 - Double(layer) * 0.01, order, slice))
+                order += 1
+            }
+        }
+
+        // San Francisco Liquid Glass: face-up single-rect piles (waste, foundations) draw the real
+        // face of the card directly beneath the top card, so the translucent top card refracts the
+        // blurred colors and pips of the card underneath instead of the frosted stack slabs.
+        // Face-down piles (stock) never get this, so nothing underneath a back is ever revealed.
+        if isSanFrancisco {
+            for slot in geometry.slots where piles.indices.contains(slot.pile) {
+                guard (drawnCountsByPile[slot.pile] ?? 0) <= 1 else { continue }
+                let resting = DragReveal.restingCards(piles[slot.pile], held: absentFromResting)
+                guard resting.count >= 2 else { continue }
+                let top = resting[resting.count - 1]
+                let beneath = resting[resting.count - 2]
+                guard top.faceUp, beneath.faceUp else { continue }
+                // Only when the drawn top card really is that resting top card. During a stock deal the
+                // previous waste top (the cover) is drawn as a linger while the new top is still flying,
+                // so the cover also counts as the visible top.
+                let drawnTop = geometry.cards.contains(where: { $0.pile == slot.pile && $0.cardID == top.id && !held.contains($0.cardID) })
+                let coverTop = model.stockDealCover.map { $0.pile == slot.pile && $0.cardID == top.id } ?? false
+                guard drawnTop || coverTop else { continue }
+                let face = CardSliceLayout.faceSlice(suit: beneath.suit, rank: beneath.rank)
+                var under = CardInstance(
+                    center: SIMD2(Float(slot.rect.midX), Float(slot.rect.minY + metrics.height / 2)),
+                    size: cardSize,
+                    cornerRadius: cornerRadius,
+                    sliceIndex: face,
+                    overlaySlice: CardInstance.noOverlay,
+                    opacity: 1,
+                    borderAlpha: 0,
+                    cardScale: cardScale,
+                    flags: CardInstance.flagUnderStackFace
+                )
+                under.cardID = CardInstance.noCardID
+                under.faceSlice = face
+                under.stackIndex = Int32(slot.pile)
+                entries.append((slot.z + 0.3, order, under))
                 order += 1
             }
         }
@@ -890,6 +947,27 @@ struct TableCanvas: View {
             entries.append((CardStacking.flight + 100 + item.z, order, inst))
             order += 1
         }
+        // Draw-three: dealt cards whose turn has not started yet still rest face down on the stock.
+        if dealtNotStarted > 0, let stockSlot = geometry.slots.first(where: { $0.kind == .talon }) {
+            for id in dealingIDs.subtracting(startedDealIDs).sorted() {
+                guard let card = model.card(id: id) else { continue }
+                var waiting = CardInstance(
+                    center: SIMD2(Float(stockSlot.rect.midX), Float(stockSlot.rect.minY + metrics.height / 2)),
+                    size: cardSize,
+                    cornerRadius: cornerRadius,
+                    sliceIndex: CardSliceLayout.backSlice,
+                    overlaySlice: CardInstance.noOverlay,
+                    opacity: 1,
+                    borderAlpha: borderAlpha,
+                    cardScale: cardScale,
+                    flags: 0
+                )
+                waiting.cardID = Int32(id)
+                waiting.faceSlice = CardSliceLayout.faceSlice(suit: card.suit, rank: card.rank)
+                entries.append((stockSlot.z + 0.6, order, waiting))
+                order += 1
+            }
+        }
         for frame in revealed {
             if let card = model.card(at: frame) {
                 entries.append((frame.z, order, makeCardInstance(card, frame: frame, homeFrames: home, role: .linger)))
@@ -917,6 +995,12 @@ struct TableCanvas: View {
             return instance
         }
         var scene = MetalTableScene(slots: slots, slotGlyphs: slotGlyphs, cards: instances, pileBadges: pileBadges)
+        scene.glassAppearance = GlassAppearance(
+            glow: model.profile.sanFranciscoGlow,
+            customGlowHex: model.profile.sanFranciscoCustomGlowHex,
+            variation: SanFranciscoVariation.from(cardsetID: model.profile.cardsetID),
+            rayTracing: model.profile.sanFranciscoRayTracing
+        )
         scene.won = model.victoryCelebrationVisible
         scene.spawnTransitions = model.spawnTransitions
         scene.dealSerial = model.dealSerial
@@ -1268,8 +1352,16 @@ struct CardsetPicker: View {
             if model.hasClassicDeck {
                 Text(model.text("settings.classicCards")).tag(AppearanceID.classicCardset)
             }
+            if model.hasSanFranciscoDeck {
+                Divider()
+                ForEach(SanFranciscoVariation.allCases, id: \.self) { variation in
+                    Text(model.text(variation.localizationKey)).tag(variation.cardsetID)
+                }
+            }
             let discovered = model.library.cardsets.filter {
-                $0.id != AppearanceID.builtinCardset && $0.id != AppearanceID.classicCardset
+                $0.id != AppearanceID.builtinCardset
+                    && $0.id != AppearanceID.classicCardset
+                    && !AppearanceID.isSanFranciscoCardset($0.id)
             }
             if !discovered.isEmpty {
                 Divider()

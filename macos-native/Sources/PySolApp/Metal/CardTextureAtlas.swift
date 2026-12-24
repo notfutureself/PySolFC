@@ -34,6 +34,7 @@ final class CardTextureAtlas {
     let sliceHeight: Int
     let hasCoveredSuitOverlays: Bool
     let usesPaperBorder: Bool
+    let usesLiquidGlass: Bool
 
     init(
         key: CardAtlasKey,
@@ -41,7 +42,8 @@ final class CardTextureAtlas {
         sliceWidth: Int,
         sliceHeight: Int,
         hasCoveredSuitOverlays: Bool,
-        usesPaperBorder: Bool
+        usesPaperBorder: Bool,
+        usesLiquidGlass: Bool = false
     ) {
         self.key = key
         self.texture = texture
@@ -49,6 +51,7 @@ final class CardTextureAtlas {
         self.sliceHeight = sliceHeight
         self.hasCoveredSuitOverlays = hasCoveredSuitOverlays
         self.usesPaperBorder = usesPaperBorder
+        self.usesLiquidGlass = usesLiquidGlass
     }
 
     static func sliceDimensions(backingScale: Int) -> (width: Int, height: Int) {
@@ -68,9 +71,10 @@ final class CardTextureAtlas {
     ) -> CardAtlasKey {
         let scale = max(1, min(Int(backingScale.rounded()), 3))
         // External bitmap cardsets with their own back image do not depend on the felt theme.
-        let usesThemedBack = cardsetID == AppearanceID.builtinCardset
+        let isSanFrancisco = AppearanceID.isSanFranciscoCardset(cardsetID)
+        let usesThemedBack = !isSanFrancisco && (cardsetID == AppearanceID.builtinCardset
             || cardsetID == AppearanceID.classicCardset
-            || cardset == nil
+            || cardset == nil)
         return CardAtlasKey(
             cardsetID: cardsetID,
             backTheme: usesThemedBack ? theme : .classicGreen,
@@ -84,6 +88,7 @@ final class CardTextureAtlas {
         cardsetID: String,
         cardset: CardsetInfo?,
         classicDeckURL: URL?,
+        sanFranciscoDeckURL: URL? = nil,
         art: CardArt,
         theme: FeltTheme,
         backingScale: CGFloat
@@ -122,8 +127,10 @@ final class CardTextureAtlas {
             return nil
         }
 
-        let isClassic = cardsetID == AppearanceID.classicCardset && classicDeckURL != nil
-        let isExternal = !isClassic && cardsetID != AppearanceID.builtinCardset && cardset != nil
+        let sfVariation = SanFranciscoVariation.from(cardsetID: cardsetID)
+        let isSanFrancisco = sfVariation != nil && sanFranciscoDeckURL != nil
+        let isClassic = !isSanFrancisco && cardsetID == AppearanceID.classicCardset && classicDeckURL != nil
+        let isExternal = !isSanFrancisco && !isClassic && cardsetID != AppearanceID.builtinCardset && cardset != nil
         let size = CGSize(width: CGFloat(width), height: CGFloat(height))
         let scale = size.width / CardMetrics.design.width
 
@@ -156,8 +163,15 @@ final class CardTextureAtlas {
             for rank in Rank.allCases {
                 let slice = Int(CardSliceLayout.faceSlice(suit: suit, rank: rank))
                 drawInFlippedContext { ctx in
-                    if isClassic, let classicDeckURL,
-                       let image = art.image(at: ClassicDeck.faceURL(rank: rank, suit: suit, in: classicDeckURL)) {
+                    if isSanFrancisco, let sfVariation, let sanFranciscoDeckURL,
+                       let image = art.image(at: SanFranciscoDeck.faceURL(rank: rank, suit: suit, variation: sfVariation, in: sanFranciscoDeckURL)) {
+                        drawTransparentLayer(image: image, in: size)
+                        // Corner ranks in Apple New York Bold, drawn at runtime (no font files bundled).
+                        SanFranciscoCornerIndices.replaceCornerRanks(
+                            in: ctx, rank: rank, suit: suit, deckURL: sanFranciscoDeckURL
+                        )
+                    } else if isClassic, let classicDeckURL,
+                              let image = art.image(at: ClassicDeck.faceURL(rank: rank, suit: suit, in: classicDeckURL)) {
                         drawClassicFace(image: image, in: ctx, size: size, scale: scale)
                     } else if isExternal, let cardset,
                               let image = art.image(at: cardset.faceURL(rank: rank, suit: suit)) {
@@ -172,7 +186,10 @@ final class CardTextureAtlas {
 
         // 2. Card back (slice 52).
         drawInFlippedContext { ctx in
-            if isExternal, let cardset, let back = art.image(at: cardset.backURL) {
+            if isSanFrancisco, let sanFranciscoDeckURL,
+               let back = art.image(at: SanFranciscoDeck.backURL(in: sanFranciscoDeckURL)) {
+                drawTransparentLayer(image: back, in: size)
+            } else if isExternal, let cardset, let back = art.image(at: cardset.backURL) {
                 drawBitmapCard(image: back, in: size)
             } else {
                 drawVectorBack(theme: theme, in: ctx, size: size, scale: scale)
@@ -185,7 +202,9 @@ final class CardTextureAtlas {
             let slice = Int(CardSliceLayout.coveredSuitSlice(suit: suit))
             drawInFlippedContext { ctx in
                 if isClassic {
-                    drawCoveredSuitMark(suit: suit, in: ctx, size: size, scale: scale)
+                    drawCoveredSuitMark(suit: suit, in: ctx, size: size, scale: scale, usePaperShadow: true)
+                } else if isSanFrancisco {
+                    drawCoveredSuitMark(suit: suit, in: ctx, size: size, scale: scale, usePaperShadow: false)
                 }
             }
             uploadSlice(slice)
@@ -207,8 +226,9 @@ final class CardTextureAtlas {
             texture: texture,
             sliceWidth: width,
             sliceHeight: height,
-            hasCoveredSuitOverlays: isClassic,
-            usesPaperBorder: !isExternal
+            hasCoveredSuitOverlays: isClassic || isSanFrancisco,
+            usesPaperBorder: !isExternal && !isSanFrancisco,
+            usesLiquidGlass: isSanFrancisco
         )
     }
 
@@ -219,6 +239,7 @@ final class CardTextureAtlas {
         cardsetID: String,
         cardset: CardsetInfo?,
         classicDeckURL: URL?,
+        sanFranciscoDeckURL: URL? = nil,
         art: CardArt,
         theme: FeltTheme,
         backingScale: CGFloat
@@ -246,8 +267,10 @@ final class CardTextureAtlas {
             return nil
         }
 
-        let isClassic = cardsetID == AppearanceID.classicCardset && classicDeckURL != nil
-        let isExternal = !isClassic && cardsetID != AppearanceID.builtinCardset && cardset != nil
+        let sfVariation = SanFranciscoVariation.from(cardsetID: cardsetID)
+        let isSanFrancisco = sfVariation != nil && sanFranciscoDeckURL != nil
+        let isClassic = !isSanFrancisco && cardsetID == AppearanceID.classicCardset && classicDeckURL != nil
+        let isExternal = !isSanFrancisco && !isClassic && cardsetID != AppearanceID.builtinCardset && cardset != nil
         let size = CGSize(width: CGFloat(width), height: CGFloat(height))
         let scale = size.width / CardMetrics.design.width
 
@@ -258,7 +281,10 @@ final class CardTextureAtlas {
         let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: true)
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = nsCtx
-        if isExternal, let cardset, let back = art.image(at: cardset.backURL) {
+        if isSanFrancisco, let sanFranciscoDeckURL,
+           let back = art.image(at: SanFranciscoDeck.backURL(in: sanFranciscoDeckURL)) {
+            Self.drawTransparentLayer(image: back, in: size)
+        } else if isExternal, let cardset, let back = art.image(at: cardset.backURL) {
             Self.drawBitmapCard(image: back, in: size)
         } else {
             Self.drawVectorBack(theme: theme, in: ctx, size: size, scale: scale)
@@ -289,7 +315,8 @@ final class CardTextureAtlas {
             sliceWidth: sliceWidth,
             sliceHeight: sliceHeight,
             hasCoveredSuitOverlays: hasCoveredSuitOverlays,
-            usesPaperBorder: usesPaperBorder
+            usesPaperBorder: usesPaperBorder,
+            usesLiquidGlass: usesLiquidGlass
         )
     }
 
@@ -301,6 +328,17 @@ final class CardTextureAtlas {
         suit.isRed
             ? NSColor(srgbRed: 0.76, green: 0.09, blue: 0.16, alpha: 1)
             : NSColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1)
+    }
+
+    private static func drawTransparentLayer(image: NSImage, in size: CGSize) {
+        image.draw(
+            in: CGRect(origin: .zero, size: size),
+            from: .zero,
+            operation: .copy,
+            fraction: 1.0,
+            respectFlipped: true,
+            hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)]
+        )
     }
 
     private static func drawBitmapCard(image: NSImage, in size: CGSize) {
@@ -341,18 +379,26 @@ final class CardTextureAtlas {
         )
     }
 
-    private static func drawCoveredSuitMark(suit: Suit, in ctx: CGContext, size: CGSize, scale: CGFloat) {
+    private static func drawCoveredSuitMark(
+        suit: Suit,
+        in ctx: CGContext,
+        size: CGSize,
+        scale: CGFloat,
+        usePaperShadow: Bool = true
+    ) {
         let font = NSFont.systemFont(ofSize: 13 * scale, weight: .bold)
         let ink = inkColor(for: suit)
-        let shadow = NSShadow()
-        shadow.shadowColor = paperColor
-        shadow.shadowBlurRadius = scale
-        shadow.shadowOffset = .zero
-        let attrs: [NSAttributedString.Key: Any] = [
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: ink,
-            .shadow: shadow
+            .foregroundColor: ink
         ]
+        if usePaperShadow {
+            let shadow = NSShadow()
+            shadow.shadowColor = paperColor
+            shadow.shadowBlurRadius = scale
+            shadow.shadowOffset = .zero
+            attrs[.shadow] = shadow
+        }
         let str = NSAttributedString(string: suit.symbol, attributes: attrs)
         let strSize = str.size()
         let x = size.width - 4 * scale - strSize.width

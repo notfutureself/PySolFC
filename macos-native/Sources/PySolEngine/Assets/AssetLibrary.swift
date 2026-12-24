@@ -5,8 +5,24 @@ public enum AppearanceID {
     public static let builtinCardset = "builtin"
     /// Public-domain faces in `Resources/ClassicDeck`. Saved on the player profile.
     public static let classicCardset = "classic"
+    /// San Francisco Liquid Glass cardset variations (`Resources/SanFranciscoDeck`).
+    public static let sanFranciscoClassic = "sanFrancisco.classic"
+    public static let sanFranciscoMonochrome = "sanFrancisco.monochrome"
+    public static let sanFranciscoEtched = "sanFrancisco.etched"
+    /// Legacy id of the removed San Francisco 4 (Vitral / Layered). Kept only so profiles saved
+    /// by older builds that selected it migrate to San Francisco 1 (Classic).
+    public static let legacySanFranciscoLayered = "sanFrancisco.layered"
+    public static let sanFranciscoCardsets: [String] = [
+        sanFranciscoClassic,
+        sanFranciscoMonochrome,
+        sanFranciscoEtched
+    ]
     /// Default cardset for fresh installs and profiles without a saved choice.
-    public static let defaultCardset = classicCardset
+    public static let defaultCardset = sanFranciscoClassic
+
+    public static func isSanFranciscoCardset(_ id: String) -> Bool {
+        sanFranciscoCardsets.contains(id)
+    }
     public static let defaultTable = "felt.classicGreen"
 
     public static func felt(_ rawValue: String) -> String { "felt.\(rawValue)" }

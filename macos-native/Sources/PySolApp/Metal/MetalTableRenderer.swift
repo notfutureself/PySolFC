@@ -111,8 +111,29 @@ final class MetalTableRenderer {
     let feltPipeline: MTLRenderPipelineState
     let slotPipeline: MTLRenderPipelineState
     let cardPipeline: MTLRenderPipelineState
+    let liquidGlassCardPipeline: MTLRenderPipelineState
+    let copyPipeline: MTLRenderPipelineState
+    /// Premultiplied fullscreen copy with blending, used to composite the half-resolution
+    /// table ray tracing result onto the full-Retina scene.
+    let copyBlendPipeline: MTLRenderPipelineState
+    let kawaseDownPipeline: MTLRenderPipelineState
+    let kawaseUpPipeline: MTLRenderPipelineState
     let decoratorPipeline: MTLRenderPipelineState
     let decoratorAtlas: TableDecoratorAtlas
+    /// Hardware ray tracing in render stages (Apple Silicon).
+    let supportsRayTracing: Bool
+    /// San Francisco glass look for the frame being encoded.
+    var glassAppearance = GlassAppearance()
+    let rayTracingScene: RayTracingScene?
+    let tableRayTracePipeline: MTLRenderPipelineState?
+    private let rayTracingStart = CACurrentMediaTime()
+    private var frameGlassUniforms = GlassUniforms(
+        glowCore: GlassAppearance().glowCoreLinear, rayTracing: 0,
+        glowHighlight: GlassAppearance().glowHighlightLinear, pixelsPerPoint: 1,
+        canvasOrigin: .zero, viewportPoints: .zero, time: 0, instanceCount: 0
+    )
+    private var frameRayTracingActive = false
+    private let dummyRTBuffer: MTLBuffer
     private let clampSampler: MTLSamplerState
     private let repeatSampler: MTLSamplerState
     private let cardSampler: MTLSamplerState
@@ -127,6 +148,14 @@ final class MetalTableRenderer {
     private var cardBufferSlot = 0
     private var stationaryScratch: [CardInstance] = []
     private var movingScratch: [CardInstance] = []
+    /// Lazily allocated offscreen scene + Dual Kawase blur pyramid, used only when a
+    /// San Francisco Liquid Glass deck is active.
+    private var glassSceneTexture: MTLTexture?
+    private var glassBlurHalf: MTLTexture?
+    private var glassBlurQuarter: MTLTexture?
+    private var glassBlurEighth: MTLTexture?
+    /// Half-resolution (W/2 x H/2) target for the felt ray tracing pass (soft shadows + radial glow).
+    private var glassTableRT: MTLTexture?
 
     /// Diagnostic counters inspected by unit tests.
     private(set) var cardInstanceBufferAllocations = 0
@@ -170,7 +199,18 @@ final class MetalTableRenderer {
         feltPipeline = try pipeline(vertex: "feltVertex", fragment: "feltFragment", blend: false)
         slotPipeline = try pipeline(vertex: "slotVertex", fragment: "slotFragment", blend: true)
         cardPipeline = try pipeline(vertex: "cardVertex", fragment: "cardFragment", blend: true)
+        liquidGlassCardPipeline = try pipeline(vertex: "cardVertex", fragment: "liquidGlassCardFragment", blend: true)
+        copyPipeline = try pipeline(vertex: "fullscreenCopyVertex", fragment: "fullscreenCopyFragment", blend: false)
+        copyBlendPipeline = try pipeline(vertex: "fullscreenCopyVertex", fragment: "fullscreenCopyFragment", blend: true)
+        kawaseDownPipeline = try pipeline(vertex: "fullscreenCopyVertex", fragment: "kawaseDownFragment", blend: false)
+        kawaseUpPipeline = try pipeline(vertex: "fullscreenCopyVertex", fragment: "kawaseUpFragment", blend: false)
         decoratorPipeline = try pipeline(vertex: "decoratorVertex", fragment: "decoratorFragment", blend: true)
+        supportsRayTracing = device.supportsRaytracing && device.supportsRaytracingFromRender
+        rayTracingScene = supportsRayTracing ? RayTracingScene(device: device) : nil
+        tableRayTracePipeline = supportsRayTracing
+            ? try? pipeline(vertex: "fullscreenCopyVertex", fragment: "glassTableRayTraceFragment", blend: true)
+            : nil
+        dummyRTBuffer = device.makeBuffer(length: 256, options: .storageModeShared)!
         decoratorAtlas = TableDecoratorAtlas(device: device)
 
         let clamp = MTLSamplerDescriptor()
@@ -215,6 +255,7 @@ final class MetalTableRenderer {
         cardsetID: String,
         cardset: CardsetInfo?,
         classicDeckURL: URL?,
+        sanFranciscoDeckURL: URL? = nil,
         art: CardArt,
         theme: FeltTheme,
         backingScale: CGFloat
@@ -236,6 +277,7 @@ final class MetalTableRenderer {
                    cardsetID: cardsetID,
                    cardset: cardset,
                    classicDeckURL: classicDeckURL,
+                   sanFranciscoDeckURL: sanFranciscoDeckURL,
                    art: art,
                    theme: theme,
                    backingScale: backingScale
@@ -251,6 +293,7 @@ final class MetalTableRenderer {
             cardsetID: cardsetID,
             cardset: cardset,
             classicDeckURL: classicDeckURL,
+            sanFranciscoDeckURL: sanFranciscoDeckURL,
             art: art,
             theme: theme,
             backingScale: backingScale
@@ -318,8 +361,28 @@ final class MetalTableRenderer {
         cardAtlas: CardTextureAtlas? = nil,
         viewportPoints: CGSize,
         canvasOrigin: SIMD2<Float> = .zero,
-        contentClipPixels: MTLScissorRect? = nil
+        contentClipPixels: MTLScissorRect? = nil,
+        glass: GlassAppearance? = nil
     ) {
+        if let glass { glassAppearance = glass }
+        if let cardAtlas, cardAtlas.usesLiquidGlass, !cards.isEmpty {
+            encodeLiquidGlass(
+                into: target,
+                commandBuffer: commandBuffer,
+                uniforms: uniforms,
+                tile: tile,
+                slots: slots,
+                slotGlyphs: slotGlyphs,
+                cards: cards,
+                pileBadges: pileBadges,
+                cardAtlas: cardAtlas,
+                viewportPoints: viewportPoints,
+                canvasOrigin: canvasOrigin,
+                contentClipPixels: contentClipPixels
+            )
+            return
+        }
+
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         // The felt covers every pixel, so the previous contents are never read.
@@ -407,6 +470,442 @@ final class MetalTableRenderer {
         encoder.endEncoding()
     }
 
+
+    // MARK: San Francisco Liquid Glass multi-pass backdrop refraction
+
+    private func ensureGlassTextures(width: Int, height: Int) -> (scene: MTLTexture, half: MTLTexture, quarter: MTLTexture, eighth: MTLTexture, tableRT: MTLTexture)? {
+        if let s = glassSceneTexture, s.width == width, s.height == height,
+           let h = glassBlurHalf, let q = glassBlurQuarter, let e = glassBlurEighth,
+           let t = glassTableRT {
+            return (s, h, q, e, t)
+        }
+        func makeRT(w: Int, h: Int) -> MTLTexture? {
+            let td = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Self.pixelFormat,
+                width: max(w, 1),
+                height: max(h, 1),
+                mipmapped: false
+            )
+            td.usage = [.renderTarget, .shaderRead]
+            td.storageMode = .private
+            return device.makeTexture(descriptor: td)
+        }
+        guard let s = makeRT(w: width, h: height),
+              let h = makeRT(w: max(width / 2, 1), h: max(height / 2, 1)),
+              let q = makeRT(w: max(width / 4, 1), h: max(height / 4, 1)),
+              let e = makeRT(w: max(width / 8, 1), h: max(height / 8, 1)),
+              let t = makeRT(w: max(width / 2, 1), h: max(height / 2, 1)) else {
+            return nil
+        }
+        glassSceneTexture = s
+        glassBlurHalf = h
+        glassBlurQuarter = q
+        glassBlurEighth = e
+        glassTableRT = t
+        return (s, h, q, e, t)
+    }
+
+    private func encodeKawasePass(
+        pipeline: MTLRenderPipelineState,
+        source: MTLTexture,
+        destination: MTLTexture,
+        offsetScale: Float,
+        commandBuffer: MTLCommandBuffer
+    ) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = destination
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        var halfPixel = SIMD2<Float>(
+            offsetScale / Float(max(source.width, 1)),
+            offsetScale / Float(max(source.height, 1))
+        )
+        enc.setRenderPipelineState(pipeline)
+        enc.setFragmentTexture(source, index: 0)
+        enc.setFragmentSamplerState(clampSampler, index: 0)
+        enc.setFragmentBytes(&halfPixel, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        enc.endEncoding()
+    }
+
+    private func encodeBackdropBlur(
+        scene: MTLTexture,
+        half: MTLTexture,
+        quarter: MTLTexture,
+        eighth: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        shallow: Bool = false
+    ) {
+        // Dual Kawase 3-level downsample + 2-level upsample -> silky wide frosted glass diffusion.
+        _ = shallow
+        encodeKawasePass(pipeline: kawaseDownPipeline, source: scene, destination: half, offsetScale: 1.0, commandBuffer: commandBuffer)
+        encodeKawasePass(pipeline: kawaseDownPipeline, source: half, destination: quarter, offsetScale: 1.5, commandBuffer: commandBuffer)
+        encodeKawasePass(pipeline: kawaseDownPipeline, source: quarter, destination: eighth, offsetScale: 1.75, commandBuffer: commandBuffer)
+        encodeKawasePass(pipeline: kawaseUpPipeline, source: eighth, destination: quarter, offsetScale: 1.5, commandBuffer: commandBuffer)
+        encodeKawasePass(pipeline: kawaseUpPipeline, source: quarter, destination: half, offsetScale: 1.25, commandBuffer: commandBuffer)
+    }
+
+    /// Groups cards into non-overlapping depth layers while strictly preserving painter's-algorithm
+    /// overlap order, so each card in a cascade refracts the actual card rendered underneath it.
+    private static func partitionDepthLayers(_ cards: [CardInstance], maxLayers: Int = 14) -> [[CardInstance]] {
+        guard !cards.isEmpty else { return [] }
+        struct Box {
+            var minX: Float
+            var maxX: Float
+            var minY: Float
+            var maxY: Float
+            func overlaps(_ other: Box) -> Bool {
+                minX < other.maxX && maxX > other.minX && minY < other.maxY && maxY > other.minY
+            }
+        }
+        var layers: [[CardInstance]] = []
+        var layerBoxes: [[Box]] = []
+        for card in cards {
+            let hx = card.size.x * 0.5 * max(card.scaleX, 0.05) + 4.0
+            let hy = card.size.y * 0.5 * max(card.scaleY, 0.05) + 4.0
+            let box = Box(minX: card.center.x - hx, maxX: card.center.x + hx, minY: card.center.y - hy, maxY: card.center.y + hy)
+            var targetLayer = 0
+            for (li, boxes) in layerBoxes.enumerated() {
+                if boxes.contains(where: { $0.overlaps(box) }) {
+                    targetLayer = li + 1
+                }
+            }
+            if targetLayer >= maxLayers {
+                targetLayer = maxLayers - 1
+            }
+            while layers.count <= targetLayer {
+                layers.append([])
+                layerBoxes.append([])
+            }
+            layers[targetLayer].append(card)
+            layerBoxes[targetLayer].append(box)
+        }
+        return layers
+    }
+
+    private func encodeLiquidGlass(
+        into target: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        uniforms: FeltUniforms,
+        tile: MTLTexture?,
+        slots: [SlotInstance],
+        slotGlyphs: [TableDecorator],
+        cards: [CardInstance],
+        pileBadges: [TableDecorator],
+        cardAtlas: CardTextureAtlas,
+        viewportPoints: CGSize,
+        canvasOrigin: SIMD2<Float>,
+        contentClipPixels: MTLScissorRect?
+    ) {
+        guard let tex = ensureGlassTextures(width: target.width, height: target.height) else { return }
+        let scissor = clampedScissor(contentClipPixels, width: target.width, height: target.height)
+        var xform = TableTransform(
+            viewportSize: SIMD2(Float(viewportPoints.width), Float(viewportPoints.height)),
+            canvasOrigin: canvasOrigin
+        )
+        let backingScale = Int(max(uniforms.pixelsPerPoint, 1).rounded())
+        var viewportPixels = SIMD2<Float>(Float(target.width), Float(target.height))
+
+        // Pass 0: Felt + empty slots + slot glyphs into glassSceneTexture.
+        do {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = tex.scene
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+            var u = uniforms
+            encoder.setRenderPipelineState(feltPipeline)
+            encoder.setFragmentBytes(&u, length: MemoryLayout<FeltUniforms>.stride, index: 0)
+            encoder.setFragmentTexture(tile ?? emptyTexture, index: 0)
+            encoder.setFragmentSamplerState(u.tileMode == FeltTileMode.tile.rawValue ? repeatSampler : clampSampler, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+            if let scissor { encoder.setScissorRect(scissor) }
+            if !slots.isEmpty {
+                let slotBytes = MemoryLayout<SlotInstance>.stride * slots.count
+                encoder.setRenderPipelineState(slotPipeline)
+                if slotBytes <= 4096 {
+                    var list = slots
+                    encoder.setVertexBytes(&list, length: slotBytes, index: 0)
+                } else if let buf = device.makeBuffer(bytes: slots, length: slotBytes, options: .storageModeShared) {
+                    encoder.setVertexBuffer(buf, offset: 0, index: 0)
+                }
+                encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: slots.count)
+            }
+            drawDecorators(slotGlyphs, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
+            encoder.endEncoding()
+        }
+
+        // Partition stationary and moving cards, and encode multi-card stack thickness
+        // into CardInstance.borderAlpha (unused by Liquid Glass) so thick stacks (Waste,
+        // Stock, Foundations) compound into luminous milky glass without green felt bleed.
+        stationaryScratch.removeAll(keepingCapacity: true)
+        movingScratch.removeAll(keepingCapacity: true)
+        var edgeCenters: [(center: SIMD2<Float>, count: Float)] = []
+        for card in cards where (card.flags & CardInstance.flagStackEdge) != 0 {
+            edgeCenters.append((card.center, card.motionPad))
+        }
+        for var card in cards {
+            if (card.flags & CardInstance.flagMoving) == 0 {
+                if (card.flags & CardInstance.flagStackEdge) == 0 {
+                    var edgeHits = 0
+                    var restingCards = 0
+                    for ec in edgeCenters {
+                        if abs(ec.center.x - card.center.x) < 12.0 && abs(ec.center.y - card.center.y) < 12.0 {
+                            edgeHits += 1
+                            restingCards = max(restingCards, Int(ec.count.rounded()))
+                        }
+                    }
+                    if edgeHits > 0 && restingCards == 0 { restingCards = edgeHits + 1 }
+                    // Real resting card count of the pile (1...31) in flag bits 8...12, read by the
+                    // ray tracing so stacked piles accumulate light smoothly with depth.
+                    card.flags = (card.flags & ~CardInstance.stackCountMask) | ((UInt32(min(max(restingCards, 1), 31)) & 31) << 8)
+                    // Gentle progression: a 2-card face-up stack (1 edge slice) stays almost as
+                    // clear as a single card; only very deep stacks thicken toward ~0.53 milk.
+                    card.borderAlpha = min(Float(edgeHits) / 5.0, 1.0)
+                }
+                stationaryScratch.append(card)
+            } else {
+                // Smoothly blend borderAlpha (frosted stack thickness & resting height) as a card
+                // settles onto a multi-card pile in BOTH Ray Tracing and non-RT modes. This keeps
+                // the landing card Z strictly above the cover card beneath it (preventing a
+                // 1-frame shadow/milk snap on the waste pile) while still keeping stackCount = 1
+                // in Ray Tracing mode so there is zero artificial stackCount light boost.
+                let elev = min(max(card.elevation, 0), 1)
+                var edgeHits = 0
+                var restingCards = 1
+                if elev < 0.45 {
+                    let settleBlend = 1.0 - elev / 0.45
+                    for ec in edgeCenters {
+                        if abs(ec.center.x - card.center.x) < 18.0 && abs(ec.center.y - card.center.y) < 18.0 {
+                            edgeHits += 1
+                            restingCards = max(restingCards, Int(ec.count.rounded()))
+                        }
+                    }
+                    if edgeHits > 0 && restingCards <= 1 { restingCards = edgeHits + 1 }
+                    card.borderAlpha = min(Float(edgeHits) / 5.0, 1.0) * settleBlend
+                    if glassAppearance.rayTracing {
+                        card.flags = (card.flags & ~CardInstance.stackCountMask) | (1 << 8)
+                    } else {
+                        let blendedCount = max(1, Int((1.0 + Float(restingCards - 1) * settleBlend).rounded()))
+                        card.flags = (card.flags & ~CardInstance.stackCountMask) | ((UInt32(min(blendedCount, 31)) & 31) << 8)
+                    }
+                } else {
+                    card.borderAlpha = 0
+                    card.flags = (card.flags & ~CardInstance.stackCountMask) | (1 << 8)
+                }
+                movingScratch.append(card)
+            }
+        }
+
+        // Ray tracing resources for this frame (San Francisco only, when enabled and supported).
+        // Built after the stack factors land in borderAlpha so thick stacks sit higher.
+        prepareGlassFrame(
+            stationary: stationaryScratch,
+            moving: movingScratch,
+            viewportPoints: viewportPoints,
+            canvasOrigin: canvasOrigin,
+            pixelsPerPoint: uniforms.pixelsPerPoint,
+            commandBuffer: commandBuffer
+        )
+
+
+        // Pass 0b (after this frame's TLAS and uniforms are built, so the felt traces the
+        // current cards in the current canvas coordinates, never the previous frame's): ray-traced felt shadows, ambient occlusion and caustics.
+        // v5: the felt ray tracing (soft shadows + wide radial glow, purely low-frequency) renders at
+        // half resolution into tex.tableRT, then is upsampled with hardware bilinear filtering and
+        // premultiplied-blended onto the full-Retina scene. Cards and typography stay native Retina.
+        if frameRayTracingActive, let tableRayTracePipeline,
+           let tlas = rayTracingScene?.currentTLAS, let info = rayTracingScene?.currentInfo {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = tex.tableRT
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+                var halfUniforms = frameGlassUniforms
+                halfUniforms.pixelsPerPoint = Float(tex.tableRT.width) / Float(max(viewportPoints.width, 1))
+                if let scissor {
+                    let sx = scissor.x / 2
+                    let sy = scissor.y / 2
+                    let sw = min(tex.tableRT.width - sx, (scissor.width + 1) / 2 + 1)
+                    let sh = min(tex.tableRT.height - sy, (scissor.height + 1) / 2 + 1)
+                    if let halfScissor = clampedScissor(MTLScissorRect(x: sx, y: sy, width: sw, height: sh), width: tex.tableRT.width, height: tex.tableRT.height) {
+                        encoder.setScissorRect(halfScissor)
+                    }
+                }
+                encoder.setRenderPipelineState(tableRayTracePipeline)
+                encoder.setFragmentBytes(&halfUniforms, length: MemoryLayout<GlassUniforms>.stride, index: 0)
+                encoder.setFragmentAccelerationStructure(tlas, bufferIndex: 1)
+                encoder.setFragmentBuffer(info, offset: 0, index: 2)
+                encoder.useResource(tlas, usage: .read, stages: .fragment)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                encoder.endEncoding()
+            }
+            let composite = MTLRenderPassDescriptor()
+            composite.colorAttachments[0].texture = tex.scene
+            composite.colorAttachments[0].loadAction = .load
+            composite.colorAttachments[0].storeAction = .store
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: composite) {
+                if let scissor { encoder.setScissorRect(scissor) }
+                encoder.setRenderPipelineState(copyBlendPipeline)
+                encoder.setFragmentTexture(tex.tableRT, index: 0)
+                encoder.setFragmentSamplerState(clampSampler, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                encoder.endEncoding()
+            }
+        }
+
+
+        // Always preserve full stationary depth layers so dragging 3+ cards never shifts
+        // refraction or backdrop layering on stationary cards anywhere on the table.
+        let layers = Self.partitionDepthLayers(stationaryScratch, maxLayers: 14)
+        let stride = MemoryLayout<CardInstance>.stride
+        let totalCount = stationaryScratch.count + movingScratch.count
+        guard let frameBuffer = acquireCardInstanceBuffer(bytes: totalCount * stride) else { return }
+        let base = frameBuffer.contents()
+        var layerRanges: [(offset: Int, count: Int)] = []
+        var cursor = 0
+        for layer in layers {
+            let bytes = layer.count * stride
+            layer.withUnsafeBytes { raw in
+                if let src = raw.baseAddress {
+                    memcpy(base.advanced(by: cursor), src, bytes)
+                }
+            }
+            layerRanges.append((offset: cursor, count: layer.count))
+            cursor += bytes
+        }
+        let movingOffset = cursor
+        if !movingScratch.isEmpty {
+            movingScratch.withUnsafeBytes { raw in
+                if let src = raw.baseAddress {
+                    memcpy(base.advanced(by: movingOffset), src, movingScratch.count * stride)
+                }
+            }
+        }
+
+        // Render each stationary depth layer over a freshly blurred live backdrop.
+        for range in layerRanges where range.count > 0 {
+            encodeBackdropBlur(scene: tex.scene, half: tex.half, quarter: tex.quarter, eighth: tex.eighth, commandBuffer: commandBuffer)
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = tex.scene
+            pass.colorAttachments[0].loadAction = .load
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+            if let scissor { encoder.setScissorRect(scissor) }
+            encoder.setRenderPipelineState(liquidGlassCardPipeline)
+            encoder.setVertexBuffer(frameBuffer, offset: range.offset, index: 0)
+            encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+            encoder.setFragmentTexture(cardAtlas.texture, index: 0)
+            encoder.setFragmentTexture(tex.half, index: 1)
+            encoder.setFragmentSamplerState(cardSampler, index: 0)
+            encoder.setFragmentSamplerState(clampSampler, index: 1)
+            encoder.setFragmentBytes(&viewportPixels, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            bindGlassRayTracing(encoder)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count)
+            encoder.endEncoding()
+        }
+
+        // Pile count badges over stationary cards.
+        if !pileBadges.isEmpty {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = tex.scene
+            pass.colorAttachments[0].loadAction = .load
+            pass.colorAttachments[0].storeAction = .store
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+                if let scissor { encoder.setScissorRect(scissor) }
+                drawDecorators(pileBadges, encoder: encoder, xform: &xform, backingScale: backingScale, canvasOrigin: canvasOrigin)
+                encoder.endEncoding()
+            }
+        }
+
+        // Moving (dragged / flying) cards refract the complete stationary board live!
+        if !movingScratch.isEmpty {
+            encodeBackdropBlur(scene: tex.scene, half: tex.half, quarter: tex.quarter, eighth: tex.eighth, commandBuffer: commandBuffer)
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = tex.scene
+            pass.colorAttachments[0].loadAction = .load
+            pass.colorAttachments[0].storeAction = .store
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
+                if let scissor { encoder.setScissorRect(scissor) }
+                encoder.setRenderPipelineState(liquidGlassCardPipeline)
+                encoder.setVertexBuffer(frameBuffer, offset: movingOffset, index: 0)
+                encoder.setVertexBytes(&xform, length: MemoryLayout<TableTransform>.stride, index: 1)
+                encoder.setFragmentTexture(cardAtlas.texture, index: 0)
+                encoder.setFragmentTexture(tex.half, index: 1)
+                encoder.setFragmentSamplerState(cardSampler, index: 0)
+                encoder.setFragmentSamplerState(clampSampler, index: 1)
+                encoder.setFragmentBytes(&viewportPixels, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            bindGlassRayTracing(encoder)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: movingScratch.count)
+                encoder.endEncoding()
+            }
+        }
+
+        // Final fullscreen copy from glassSceneTexture into target drawable (compatible with framebufferOnly = true).
+        let copyPass = MTLRenderPassDescriptor()
+        copyPass.colorAttachments[0].texture = target
+        copyPass.colorAttachments[0].loadAction = .dontCare
+        copyPass.colorAttachments[0].storeAction = .store
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: copyPass) {
+            encoder.setRenderPipelineState(copyPipeline)
+            encoder.setFragmentTexture(tex.scene, index: 0)
+            encoder.setFragmentSamplerState(clampSampler, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+    }
+
+    private func prepareGlassFrame(
+        stationary: [CardInstance],
+        moving: [CardInstance],
+        viewportPoints: CGSize,
+        canvasOrigin: SIMD2<Float>,
+        pixelsPerPoint: Float,
+        commandBuffer: MTLCommandBuffer
+    ) {
+        var u = GlassUniforms(
+            glowCore: glassAppearance.glowCoreLinear,
+            rayTracing: 0,
+            glowHighlight: glassAppearance.glowHighlightLinear,
+            pixelsPerPoint: Float(max(pixelsPerPoint, 1)),
+            canvasOrigin: canvasOrigin,
+            viewportPoints: SIMD2(Float(viewportPoints.width), Float(viewportPoints.height)),
+            time: Float(CACurrentMediaTime() - rayTracingStart),
+            instanceCount: 0,
+            foregroundOnTop: glassAppearance.foregroundOnTop ? 1 : 0
+        )
+        frameRayTracingActive = false
+        if glassAppearance.rayTracing, let rayTracingScene, tableRayTracePipeline != nil {
+            let scale = stationary.first?.cardScale ?? moving.first?.cardScale ?? 1
+            if rayTracingScene.update(stationary: stationary, moving: moving, cardScale: scale, viewportPoints: viewportPoints, commandBuffer: commandBuffer) {
+                frameRayTracingActive = true
+                u.rayTracing = 1
+                u.instanceCount = Float(rayTracingScene.totalInfoCount)
+                u.maxCardZ = rayTracingScene.maxCardZ
+            }
+        }
+        frameGlassUniforms = u
+    }
+
+    /// Binds glass uniforms and, when active, the TLAS. Dummy buffers keep every slot bound otherwise.
+    private func bindGlassRayTracing(_ encoder: MTLRenderCommandEncoder) {
+        encoder.setFragmentBytes(&frameGlassUniforms, length: MemoryLayout<GlassUniforms>.stride, index: 1)
+        var selfIndex: UInt32 = 0xFFFF_FFFF
+        if frameRayTracingActive, let tlas = rayTracingScene?.currentTLAS, let info = rayTracingScene?.currentInfo {
+            encoder.setFragmentAccelerationStructure(tlas, bufferIndex: 2)
+            encoder.setFragmentBuffer(info, offset: 0, index: 3)
+            encoder.useResource(tlas, usage: .read, stages: .fragment)
+        } else {
+            encoder.setFragmentBuffer(dummyRTBuffer, offset: 0, index: 2)
+            encoder.setFragmentBuffer(dummyRTBuffer, offset: 0, index: 3)
+        }
+        encoder.setFragmentBytes(&selfIndex, length: MemoryLayout<UInt32>.stride, index: 4)
+    }
+
     private func acquireCardInstanceBuffer(bytes: Int) -> MTLBuffer? {
         let slot = cardBufferSlot
         cardBufferSlot = (cardBufferSlot + 1) % cardInstanceBuffers.count
@@ -483,7 +982,8 @@ final class MetalTableRenderer {
         canvasOrigin: SIMD2<Float> = .zero,
         contentClipPixels: MTLScissorRect? = nil,
         pixelWidth: Int,
-        pixelHeight: Int
+        pixelHeight: Int,
+        glass: GlassAppearance? = nil
     ) -> [UInt8]? {
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat, width: pixelWidth, height: pixelHeight, mipmapped: false)
         td.usage = [.renderTarget, .shaderRead]
@@ -506,7 +1006,8 @@ final class MetalTableRenderer {
             cardAtlas: cardAtlas,
             viewportPoints: points,
             canvasOrigin: canvasOrigin,
-            contentClipPixels: contentClipPixels
+            contentClipPixels: contentClipPixels,
+            glass: glass
         )
         buffer.commit()
         buffer.waitUntilCompleted()
@@ -529,7 +1030,8 @@ final class MetalTableRenderer {
         canvasOrigin: SIMD2<Float>,
         contentClipPixels: MTLScissorRect?,
         pixelWidth: Int,
-        pixelHeight: Int
+        pixelHeight: Int,
+        glass: GlassAppearance? = nil
     ) -> CGImage? {
         guard pixelWidth > 0, pixelHeight > 0,
               let bytes = renderOffscreen(
@@ -543,7 +1045,8 @@ final class MetalTableRenderer {
                   canvasOrigin: canvasOrigin,
                   contentClipPixels: contentClipPixels,
                   pixelWidth: pixelWidth,
-                  pixelHeight: pixelHeight
+                  pixelHeight: pixelHeight,
+                  glass: glass
               ),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let provider = CGDataProvider(data: Data(bytes) as CFData) else {

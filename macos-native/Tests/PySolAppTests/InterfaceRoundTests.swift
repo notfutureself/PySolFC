@@ -300,7 +300,7 @@ private func switches(in window: NSWindow) -> [NSSwitch] {
     let sound = hostPanel(SoundSettingsTab(model: model), width: 560, height: 520)
     defer { sound.contentViewController = nil; sound.close() }
     for _ in 0..<4 { await nextMainTurn() }
-    let hintsSwitch = try #require(switches(in: general).first, Comment(rawValue: describe(probeControls(in: general))))
+    let hintsSwitch = try #require(switches(in: general).last, Comment(rawValue: describe(probeControls(in: general))))
     let soundSwitch = try #require(switches(in: sound).first, Comment(rawValue: describe(probeControls(in: sound))))
     #expect(soundSwitch.state == .on)
     #expect(hintsSwitch.state == .on)
